@@ -8,6 +8,8 @@ Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật
 
 Repo này là fork engine, không phải chỗ viết editor. Editor là `cocos-editor-rust`. Dashboard là `cocos-dashboard-rust`.
 
+Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồi Dashboard lấy **editor** (release, git `main`, hoặc folder). Engine vẫn là folder project trỏ tới (Cocos Creator đã cài hoặc custom engine). Dashboard không clone repo này trong phase D0.
+
 ## Nguyên tắc (không phá)
 
 - Không viết lại `cocos/`, renderer, physics, animation. Sửa tối thiểu, có lý do, kèm test hoặc bước tái hiện.
@@ -70,6 +72,7 @@ Chỉ thêm feature engine mới khi editor plan có phase yêu cầu. Không th
 - Port engine sang Rust.
 - Đổi render pipeline sang URP/HDRP (đó là Unity).
 - Tag release, gói native đầy đủ, cho đến khi chủ repo chốt.
+- Trình cài engine nằm trong Dashboard. D0 của Dashboard chỉ tải editor, không tải repo này.
 
 ## Định nghĩa xong một việc
 
