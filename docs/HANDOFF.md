@@ -5,14 +5,14 @@
 ## State (2026-12-03)
 
 - Repo: [cc-engine-custom](https://github.com/PhuNope/cc-engine-custom). Fork runtime Cocos Creator, không phải editor.
+- Người dùng không clone repo này trước. Họ tải Dashboard; Dashboard (D0) chỉ lấy editor. Engine vẫn là folder gắn với project.
 - Editor Rust và Dashboard là repo khác. Source of truth phần TypeScript thêm vào là `cocos-editor-rust/cocos-shared/engine-features/`. Thư mục `engine-features/` ở đây là bản sync.
 - Workflow chủ repo: push `main`. Tag và release chỉ khi chủ repo chốt.
 - Phiên này chỉ thêm docs, không `npm install`, không sửa `cocos/`.
 
 ## Phiên này đã làm
 
-- Thêm `docs/DEVELOPMENT_PLAN.md` (E1 biên giới sync, E2 load scene từ editor, E3 preview entry, E4 giữ feature custom).
-- Tạo handoff này.
+- Ghi rõ D0 của Dashboard không tải repo engine. Không đổi phase E1–E4.
 
 ## Chưa kiểm chứng
 
@@ -24,6 +24,7 @@
 1. E1: xác nhận `exports/base.ts` export những gì từ `engine-features/`, thêm README ngắn trong `engine-features/` nếu chưa cấm sửa tay.
 2. Không viết preview entry (E3) trước khi editor chốt format export (phase 3 editor) trừ khi chủ repo bảo làm song song.
 3. Không sửa file trong `engine-features/` như thể đó là nguồn.
+4. Không thêm downloader engine vào repo này.
 
 ## Bẫy
 
@@ -33,4 +34,5 @@
 
 ## Log
 
+- 2026-12-03 — Plan: user chỉ tải Dashboard; repo engine không nằm trong bước cài editor.
 - 2026-12-03 — Thêm development plan + handoff. Không đổi runtime.
