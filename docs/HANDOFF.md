@@ -5,34 +5,35 @@
 ## State (2026-12-03)
 
 - Repo: [cc-engine-custom](https://github.com/PhuNope/cc-engine-custom). Fork runtime Cocos Creator, không phải editor.
-- Người dùng không clone repo này trước. Họ tải Dashboard; Dashboard (D0) chỉ lấy editor. Engine vẫn là folder gắn với project.
-- Editor Rust và Dashboard là repo khác. Source of truth phần TypeScript thêm vào là `cocos-editor-rust/cocos-shared/engine-features/`. Thư mục `engine-features/` ở đây là bản sync.
-- Workflow chủ repo: push `main`. Tag và release chỉ khi chủ repo chốt.
-- Phiên này chỉ thêm docs, không `npm install`, không sửa `cocos/`.
+- `engine-features/` là bản sync. README ở đó cấm sửa tay. Nguồn: `cocos-editor-rust/cocos-shared/engine-features/`.
+- `exports/base.ts` có `export * from '../engine-features'`. `engine-features/index.ts` export: ScriptableObject, Serialization, ComponentQuery, SceneFormat, InspectorAttributes, EditorApi.
+- Dashboard D0 không tải repo này.
+- Workflow: push `main`. Không tag.
+- Phiên này không `npm install`, không sửa `cocos/`.
 
 ## Phiên này đã làm
 
-- Ghi rõ D0 của Dashboard không tải repo engine. Không đổi phase E1–E4.
+- E1.1 và E1.2: README synced-copy, danh sách file khớp `index.ts`.
 
 ## Chưa kiểm chứng
 
-- `npm run build` / `build:declaration` trên máy này.
-- Scene do editor xuất có load được hay chưa (editor chưa có exporter Cocos `.scene`, phase 3 của editor).
+- `npm run build` / `build:declaration`.
+- Scene do editor xuất (editor chưa có exporter `.scene`, phase 3).
 
 ## Việc kế
 
-1. E1: xác nhận `exports/base.ts` export những gì từ `engine-features/`, thêm README ngắn trong `engine-features/` nếu chưa cấm sửa tay.
-2. Không viết preview entry (E3) trước khi editor chốt format export (phase 3 editor) trừ khi chủ repo bảo làm song song.
-3. Không sửa file trong `engine-features/` như thể đó là nguồn.
-4. Không thêm downloader engine vào repo này.
+1. E1.3 khi có máy chạy được `npm run build:declaration`. Ghi phiên bản Node (`.nvmrc` đang là 18.17.0).
+2. Không viết preview (E3) trước phase 3 của editor.
+3. Không sửa file feature ở repo này như thể đó là nguồn.
 
 ## Bẫy
 
-- Sửa `engine-features/` ở repo này rồi sync đè từ editor sẽ mất. Sửa phía `cocos-shared` trước.
+- Sửa `engine-features/` ở đây rồi sync từ editor sẽ mất.
 - Đừng commit `node_modules`.
-- Đừng refactor `cocos/` "cho sạch" khi không có bug.
+- Đừng refactor `cocos/` khi không có bug.
 
 ## Log
 
+- 2026-12-03 — README `engine-features`: bản sync, đủ 6 file. `exports/base.ts` đã re-export.
 - 2026-12-03 — Plan: user chỉ tải Dashboard; repo engine không nằm trong bước cài editor.
 - 2026-12-03 — Thêm development plan + handoff. Không đổi runtime.

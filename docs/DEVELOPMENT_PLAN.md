@@ -30,6 +30,8 @@ Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồ
 
 ### Phase E1 — Chốt biên giới feature (làm trước khi sửa logic)
 
+E1.1 và E1.2 xong 2026-12-03: `exports/base.ts` re-export `engine-features`, `index.ts` export 6 file, README cấm sửa bản sync. E1.3 (build declaration) chưa chạy.
+
 | # | Việc | Xong khi |
 |---|---|---|
 | E1.1 | Liệt kê file `engine-features/` đang được `exports/base.ts` export | Một mục trong HANDOFF hoặc đầu file plan này được cập nhật nếu danh sách lệch. |
