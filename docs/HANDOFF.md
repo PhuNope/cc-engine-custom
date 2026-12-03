@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- Chủ repo yêu cầu Engine dùng được thư viện JS/TS portable (CommonJS/ESM/MJS/CJS) và Editor build game đa nền tảng. Đã thêm E5/E6 vào Development Plan, đồng bộ với Editor 4.0/8 và [roadmap chi tiết](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/MODULE_AND_PLATFORM_BUILD_PLAN.md). Docs-only, không sửa runtime/bundler, chưa test mới.
+
 - E2.1–E2.3: `scripts/editor-export-smoke/{run,browser}.mjs`, npm script `test:editor-export`. Build web ESM bằng ccbuild (base/2d/ui/gfx-webgl/legacy-pipeline), local HTTP loopback + Chromium. Register test ccclass, deserialize scene/prefab qua native API, resolve deferred asset refs bằng fixture asset map, check graph/TRS/Quat/Size/Canvas/script nested+array, prefab clone isolation và missing class/asset. Không dùng fake deserializer. Xem [EDITOR_EXPORT_SMOKE.md](EDITOR_EXPORT_SMOKE.md).
 
 - E1.1 và E1.2: README synced-copy, danh sách file khớp `index.ts`.
@@ -24,6 +26,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+0. Thứ tự ưu tiên mới: E1.3/E2 acceptance → E5 module baseline → E3 real preview + E5 parity → editor Phase 5 asset import/bundle → E6 multi-platform build → E4 mở rộng. Node chỉ host tooling, không Node runtime trong game; capability validation theo target. Template không đồng nghĩa supported. Game Release build khác tag/release Engine.
 
 1. E1.3 khi có máy chạy được `npm run build:declaration`. Ghi phiên bản Node (`.nvmrc` đang là 18.17.0).
 2. Chạy Rust fixture generator và `npm run test:editor-export -- <fixture-dir>` theo docs; fix bất tương thích, chạy cargo tests. E3 chỉ sau khi smoke pass; import/bundle và runtime render còn cần nghiệm thu.
@@ -36,6 +40,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — Roadmap portable JS/TS libraries + multi-platform game build (E5/E6), docs-only, không tag.
 
 - 2026-12-03 — E2 smoke harness và hướng dẫn chạy chéo repo; chưa chạy thực tế, không tag.
 

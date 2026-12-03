@@ -4,7 +4,7 @@ Ngày: 2026-12-03. Context phiên: [HANDOFF.md](HANDOFF.md).
 
 ## Mục tiêu
 
-Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật chạy được, và thêm đúng phần editor Rust cần: feature TypeScript dùng chung, load scene/prefab do editor xuất, entry preview cho Game panel.
+Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật chạy được, và thêm đúng phần editor Rust cần: feature TypeScript dùng chung, load scene/prefab do editor xuất, entry preview cho Game panel, import thư viện JS/TS portable (CommonJS/ESM/MJS/CJS) và runtime build đa nền tảng.
 
 Repo này là fork engine, không phải chỗ viết editor. Editor là `cocos-editor-rust`. Dashboard là `cocos-dashboard-rust`.
 
@@ -28,6 +28,8 @@ Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồ
 
 ## Thứ tự làm
 
+Thứ tự ưu tiên mới theo yêu cầu chủ repo 2026-12-03: E1.3/E2 acceptance → E5 module pipeline baseline → E3 real preview (hoàn thiện E5 runtime parity cùng E3) → editor Phase 5 asset import/meta/bundle → E6 multi-platform game build → E4 regression mở rộng. E4 regression cơ bản vẫn chạy khi thay đổi feature. Giữ số hiệu cũ. Roadmap chi tiết chung: [MODULE_AND_PLATFORM_BUILD_PLAN.md (editor)](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/MODULE_AND_PLATFORM_BUILD_PLAN.md).
+
 ### Phase E1 — Chốt biên giới feature (làm trước khi sửa logic)
 
 E1.1 và E1.2 xong 2026-12-03: `exports/base.ts` re-export `engine-features`, `index.ts` export 6 file, README cấm sửa bản sync. E1.3 (build declaration) chưa chạy.
@@ -50,7 +52,7 @@ Phụ thuộc editor phase 3 (exporter). Engine không đoán format riêng củ
 
 ### Phase E3 — Entry cho preview của editor
 
-Editor phase 4 gọi entry này.
+Editor phase 4 gọi entry này. Phụ thuộc E2 runtime acceptance và E5 module pipeline baseline; preview dùng cùng module/asset policy với game build.
 
 | # | Việc | Xong khi |
 |---|---|---|
@@ -66,6 +68,35 @@ Editor phase 4 gọi entry này.
 | ISerializable / callback | `deserializeValue` vẫn chạy | Không regress đường deserialize hiện có. |
 | getComponent theo interface | Registry class implement interface | Helper trong `engine-features` còn được export từ `cc`. |
 
+### Phase E5 — Portable JavaScript / TypeScript module pipeline
+
+Đồng bộ Editor Phase 4.0. Developer được import local hoặc npm dependency không phụ thuộc Node.js runtime, bao gồm ESM, CommonJS, .js/.mjs/.cjs, TS (.ts/.mts/.cts), JSON và UMD/IIFE qua adapter. Node/npm/ccbuild/bundler chỉ là host tools. Không nhúng Node vào game và không giả lập vô điều kiện API Node.
+
+| # | Việc | Xong khi |
+|---|---|---|
+| E5.1 | Module/package resolution contract | Editor orchestrates lockfile/install + shared resolution policy: relative/bare/subpaths/aliases, package type/main/module/browser/exports/imports, transitive dependencies, target conditions. IDE và build resolve nhất quán. |
+| E5.2 | Bundler/transpiler spike | Chọn tool sau thử nghiệm (Rollup plugins hoặc esbuild là ứng viên, chưa chốt). Dùng Cocos-compatible decorators, class IDs, source maps, side effects/cycles; ESM/CJS interop, JSON, static require, dynamic import, no duplicate cc. Giữ custom transforms cần thiết. |
+| E5.3 | Target module runtime | Audit Web ESM, SystemJS/JSB/native/minigame loader; bundle static CommonJS require hoặc module registry; UMD/IIFE wrapper. Dynamic require chỉ khi finite mapping; diagnose unsupported TLA/dynamic paths. |
+| E5.4 | Compatibility diagnostics | Detect reachable Node-only APIs, native .node addons và unsupported platform capabilities theo target. Conditional exports và safe branches được phép; polyfill chỉ explicit khi đúng semantics. DOM/Web Worker/WASM/WebGL/crypto/network không mặc định có trên mọi target. |
+| E5.5 | Runtime smoke and parity | Real Cocos scene/script dùng .mjs, .cjs, portable npm dependencies, nested dependencies, interop and class registration. Preview và packaged game assert cùng kết quả; negative fixtures fail có import chain/target. Không cần Node runtime. |
+
+Không cam kết mọi npm package chạy nguyên trạng trên mọi nền tảng: giới hạn là API/JS feature level của target và module semantics, không phải chỉ extension. Engine tooling có thể dùng Node trong quá trình build; game không được phụ thuộc vào nó.
+
+### Phase E6 — Multi-platform game runtime/build adapters
+
+Đồng bộ Editor Phase 8. Editor sở hữu build orchestration/profiles/job UI; Engine sở hữu runtime, feature/module output, native/JSB bridge, platform templates/SDK integration. Không thêm dependency ngược vào Rust Editor, không viết lại renderer/physics/native runtime. Audit existing templates, external deps, SDK/license requirements before enabling targets. Các template đã có không đồng nghĩa build target đã được nghiệm thu.
+
+| # | Việc | Xong khi |
+|---|---|---|
+| E6.1 | Runtime target contract | Platform/architecture/features/module format/capability/toolchain inputs, engine build artifacts, runtime startup and asset bundle manifest. Versioned contract với editor. |
+| E6.2 | Web | Real game build for desktop/mobile browser, startup/render/scripts/assets and portable library smoke. Debug/Release. |
+| E6.3 | Desktop native | Windows x64, Linux x64, macOS arm64/x64 theo host SDK; reuse Cocos templates/CMake/JSB. ARM64 Windows/Linux sau audit. Package và launch thật. |
+| E6.4 | Mobile native | Android Gradle/CMake SDK/NDK APK/AAB; iOS Xcode project/archive/IPA khi đủ signing; device/emulator smoke. Không hứa cross-compile iOS trên Windows. |
+| E6.5 | Mini-game / HarmonyOS | Audit WeChat, ByteDance, Alipay, Xiaomi wrappers và OHOS/HarmonyOS NEXT templates/SDK. Chỉ enable từng target khi verified. XR/khác sau audit riêng. |
+| E6.6 | Quality gates | Same JS/TS module fixture + scene/prefab/asset reference + platform input/audio/render smoke trên mỗi target; version-pinned toolchain, report, reproducible build. Unsupported target diagnostic, no automatic store publish. |
+
+Native game Debug/Release packaging thuộc phạm vi mới; khác với phát hành binary editor/engine hay tag GitHub. E6 cần E2/E5/E3 và editor asset import/bundle thực tế. Dùng host toolchain phù hợp hoặc project export nếu feasible, remote/CI build là milestone sau.
+
 Chỉ thêm feature engine mới khi editor plan có phase yêu cầu. Không thêm hệ ECS thứ hai.
 
 ## Ngoài phạm vi
@@ -73,8 +104,8 @@ Chỉ thêm feature engine mới khi editor plan có phase yêu cầu. Không th
 - Viết editor bằng TypeScript lần nữa.
 - Port engine sang Rust.
 - Đổi render pipeline sang URP/HDRP (đó là Unity).
-- Tag release, gói native đầy đủ, cho đến khi chủ repo chốt.
-- Trình cài engine nằm trong Dashboard. D0 của Dashboard chỉ tải editor, không tải repo này.
+- Tag / phân phối release của Engine, Editor hoặc Dashboard khi chủ repo chưa chốt. Native game packaging là mục tiêu E6, không phải release của các tool.
+- Trình cài engine nằm trong Dashboard. D0 chỉ tải editor; D4.4 tải/cập nhật engine riêng. Không thêm installer trong runtime.
 
 ## Định nghĩa xong một việc
 
