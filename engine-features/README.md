@@ -1,18 +1,30 @@
-# Engine features (synced copy — do not edit)
+# Engine features (source of truth)
 
-This folder is copied from `cocos-editor-rust/cocos-shared/engine-features/`.
-Edit it there, then sync. A change made only here is lost on the next sync.
+This folder, in `cocos-editor-rust/cocos-shared/engine-features/`, is the only copy to edit.
+The Dashboard and the editor sync it into `cc-engine-custom/engine-features/`. Do not edit that
+synced copy: the next sync overwrites it.
 
-`exports/base.ts` re-exports this folder (`export * from '../engine-features'`).
-`index.ts` exports:
+`exports/base.ts` in the engine re-exports the folder (`export * from '../engine-features'`),
+and `engine-features/index.ts` exports the files below. Games import them from `'cc'`:
+
+```ts
+import { _decorator, Component, ScriptableObject, ISerializable, ISerializationCallbackReceiver } from 'cc';
+```
 
 | file | feature |
 |---|---|
-| `ScriptableObject.ts` | Data assets like Unity's ScriptableObject |
-| `Serialization.ts` | `ISerializable`, `ISerializationCallbackReceiver`, `deserializeValue` / `serializeValue` |
-| `ComponentQuery.ts` | `getComponent` by interface |
-| `SceneFormat.ts` | Shape of the editor's scene JSON |
-| `InspectorAttributes.ts` | Decorator metadata the Inspector reads |
-| `EditorApi.ts` | TypeScript calls into the editor |
+| `ScriptableObject.ts` | Data assets like Unity's ScriptableObject: `.asset` files made in the editor, loaded with `ScriptableObject.fromJson(Type, json)` |
+| `Serialization.ts` | `ISerializable` (nested data classes edited inline, like `[Serializable]`), `ISerializationCallbackReceiver` hooks, `deserializeValue` / `serializeValue` |
+| `ComponentQuery.ts` | `getComponent<Interface>()`: the editor's build rewrites the call to `getComponentByInterface` and registers which classes implement which interface |
+| `SceneFormat.ts` | Shape of the editor's scene JSON, for loaders |
+| `InspectorAttributes.ts` | Decorator metadata the Inspector reads (`@ccclass`, property hints) |
+| `EditorApi.ts` | TypeScript calls into the editor (`Editor.Message`, selection, asset) |
 
-Games import them from `'cc'` after the engine is compiled.
+Until a custom engine is compiled, the editor gives the IDE `temp/declarations/cc-features.d.ts`, and
+builds route these imports to a generated copy, so games work with the built-in engine too.
+
+## Planned additions (not available in cc yet)
+`SerializeReference` and `SerializeRecord`: see [serialization roadmap](../../docs/SERIALIZATION_ROADMAP.md). Implement metadata, codecs and declarations in this source-of-truth folder then sync to engine; preserve existing ISerializable by-value behavior. No new exports in this docs-only update.
+
+## S1/S2 runtime baseline (2026-12-03)
+`SerializationMetadata.ts` implements zero-argument SerializeReference/SerializeRecord/SerializeMap decorators with inherited metadata. `SerializableMap.ts` implements a native Map-backed iterable dictionary. `ManagedGraph.ts` is an independent explicit-binding managed-reference graph codec, primitive/array/ref fields only. Not connected to Cocos deserialization or ScriptableObject.fromJson, existing value codec unchanged. No automatic registration, no Record/Map persistence yet. See editor `tools/serialization-runtime/README.md` for actual test command and limitations. Old compiled custom engine declarations must be rebuilt before new exports are visible. Earlier planned sections are superseded only for these baseline APIs.

@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- E8.2-S1/S2: sync public zero-arg decorators, SerializableMap and ManagedGraphCodec from Editor 5009448; strict TS5.8.3 ES2015 compile + 7/7 standalone Node tests, identical blobs. No native engine execution.
+
 - S1a automatic interface metadata, đồng bộ Editor 6af54d0: semantic scan + generated runtime registrations, stable IDs, @SerializeReference() inference, optional generic ComponentQuery transform. Docs-only.
 
 - Owner yêu cầu type riêng cho Object key: bổ sung E8.2-S3b SerializableMap<K,V>/SerializeMap theo editor shared contract (dfeb115). Ordered entry + reference identity, native hydration/clone acceptance. Docs-only, chưa sửa runtime.
@@ -36,6 +38,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- S3/S3b typed collection persistence; generated registry and native load integration later. E2/actual engine TS4.9 declarations still blocked; no automatic runtime graph load. Keep source-of-truth Editor and sync.
 
 - S1a phụ thuộc M2/M3 và S1; register constructors trước deserialize, giữ class qua tree shaking, runtime không cần compiler. Verify clean build/editor metadata parity.
 
@@ -60,6 +64,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — S1/S2 shared runtime sync, standalone tests pass; native not accepted, no tag.
 
 - 2026-12-03 — S1a automatic interface metadata roadmap, docs-only, không tag.
 
