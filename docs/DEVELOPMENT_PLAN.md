@@ -129,3 +129,15 @@ Chi tiết official research, gap matrix, dependency/acceptance từng task tron
 
 ## E9-R — Rendering refinement (planned)
 [RENDER_PIPELINE_ROADMAP.md](RENDER_PIPELINE_ROADMAP.md): R0 real CRP smoke, R1 profiles, R2 pass registry, R3 lighting/shadows, R4 post, R5 volumes, R6 camera compositor, R7 2D lighting, R8 Forward+/Deferred/decals, R9 shaders/materials, R10 diagnostics, R11 target optimization. Existing E9 IDs retained. Early CRP baseline G1, advanced paths after G2/G3 dependencies; no runtime claim.
+
+## E8.2-S — SerializeReference and SerializeRecord (planned)
+
+Shared contract and S0–S7 work packages: [SERIALIZATION_ROADMAP.md in Editor](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/SERIALIZATION_ROADMAP.md) (initial commit 3b865547e4670d4d1b90b3fc8e4e46370de3bea7). Paired Editor Phase 9.6. SerializeReference follows Unity-inspired managed references; SerializeRecord is our TypeScript dictionary extension, not a Unity attribute.
+
+- S0/S1: audit Cocos dynamic/compiled serializer and clone, explicit decorator/schema metadata, stable class and interface IDs, class registration before scene load. Extend exports/declarations; edit shared source in Editor cocos-shared/engine-features and sync, not hand-edit downstream copy.
+- S2: host-local managed graph (Component/SO), polymorphism/null/aliasing/cycles; allocate then hydrate; resolve external refs before once-per-object post callbacks and lifecycle. Preserve unknown type payload in authoring, strict export/runtime diagnostic, no arbitrary class/eval or silent {} fallback. Clone independent host with same internal aliasing.
+- S3: typed Record keys/values, string/numeric/enum keys, nested values and managed ref composition, canonical key normalization, reject collisions/unsafe prototype keys; Map/Set/symbol keys deferred. Explicit descriptors for erased TS types.
+- S4/S5: compatible Inspector/schema and Prefab/SO contract; stable ref ID and typed record key override paths, deep clone, migration and undo; no cross-host managed identity (shared SO uses asset UUID).
+- S6/S7: prove native table reference indices and record/clone behavior in actual Cocos; if direct encoding fails, versioned hydration adapter before lifecycle. Extend E2 fixtures to assert shared identity/cycles, subclass, dictionary, prefab isolation, missing class and malformed keys. Real AssetManager/lifecycle acceptance after E7/E3; target and performance validation. Preserve legacy by-value ISerializable semantics and old files.
+
+S0/S1 independent of runtime blocker; G0/E2/M2 priority remains. Rendering R1/R2 may consume managed graph and typed Record configuration, but no automatic cross-asset sharing or new SO render pipeline API is approved by this plan. No implementation yet.

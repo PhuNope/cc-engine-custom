@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- Owner yêu cầu SerializeReference/SerializeRecord. Đã bổ sung E8.2-S (S0–S7), đồng bộ Editor 9.6 và [shared contract](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/SERIALIZATION_ROADMAP.md). Managed graph host-local, typed Record, two-pass hydration/callbacks, native table/clone spike, preserve legacy. Docs-only; chưa thêm decorator/codec hoặc sync runtime.
+
 - Owner yêu cầu benchmark URP. Thêm RENDER_PIPELINE_ROADMAP.md (E9-R0–R11), source Unity 6.0/URP17 + Cocos 3.8, audit CRP/Builtin/legacy/post-process/cluster effects/cc.config. Smoke E2 vẫn legacy-pipeline; cần riêng real-render CRP, dependentScripts/effects và native qualification. Plan-only, chưa test/runtime thay đổi.
 
 - Owner yêu cầu nghiên cứu Unity Engine/Cocos Engine và nâng cấp toàn diện. Thêm [ENGINE_CAPABILITY_ROADMAP.md](ENGINE_CAPABILITY_ROADMAP.md), source links + inventory fork, E7–E15 work packages, G0–G3 acceptance, mapping Editor 5/9–17. Cocos đã có nhiều subsystem, ưu tiên audit/reuse/extend, không rewrite runtime hay port Unity. Docs-only, chưa sửa runtime hoặc test mới.
@@ -30,6 +32,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- S0/S1 serialization contract/schema có thể làm độc lập; G0/E2/M2 vẫn ưu tiên. S6 cần native deserialization/instantiate, asset/lifecycle acceptance E7/E3. Chỉ sửa TS source-of-truth ở Editor rồi sync.
 
 - G0/E2 + M2 tiếp tục như cũ. R0/R1 sau E3/E5/E7 minimum, rồi R2–R6/R9; 2D lights G2, clustered/deferred G3 theo benchmark. R10/R11 đo từ baseline. Không coi source có sẵn là support đã nghiệm thu.
 
@@ -48,6 +52,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — SerializeReference/SerializeRecord E8.2-S roadmap, docs-only, không tag.
 
 - 2026-12-03 — URP 17 benchmark, E9-R roadmap, docs-only; không tag.
 
