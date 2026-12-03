@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- S3/S3b sync inline object codec + transitive scope from Editor 4ea4fb2, exact-class by-value, managed nested identity, 20/20 standalone TS tests PASS. Legacy/native loaders unchanged.
+
 - S3b sync external reference port from Editor 745ee86; canonical preloaded objects, map key/value and scope validation. 16/16 standalone TS tests passed, native loader unchanged.
 
 - S3/S3b sync typed Record/SerializableMap persistence from Editor cb84411; shared managed key identity/order, preflight, 12/12 standalone TS tests PASS. Native/legacy loader unchanged.
@@ -42,6 +44,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- Generated metadata binding adapter, inherited/@property fields, typed Rust consumer. Native E2/E7 and TS4.9 build pending; conservative asset-scope checks registered subtype candidates. No tag.
 
 - Inline object codec, generated bindings and typed Rust consumer; E7 actual asset resolver/scene IDs and E2 native load pending. Resolver pure synchronous, preloaded objects only; no async/native acceptance.
 
@@ -72,6 +76,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — Inline object and scope validation sync, 20 standalone tests pass, no native acceptance.
 
 - 2026-12-03 — S3b external resolver sync, standalone tests pass, no tag.
 
