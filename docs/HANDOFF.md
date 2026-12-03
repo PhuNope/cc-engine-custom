@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- Owner yêu cầu type riêng cho Object key: bổ sung E8.2-S3b SerializableMap<K,V>/SerializeMap theo editor shared contract (dfeb115). Ordered entry + reference identity, native hydration/clone acceptance. Docs-only, chưa sửa runtime.
+
 - Owner yêu cầu SerializeReference/SerializeRecord. Đã bổ sung E8.2-S (S0–S7), đồng bộ Editor 9.6 và [shared contract](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/SERIALIZATION_ROADMAP.md). Managed graph host-local, typed Record, two-pass hydration/callbacks, native table/clone spike, preserve legacy. Docs-only; chưa thêm decorator/codec hoặc sync runtime.
 
 - Owner yêu cầu benchmark URP. Thêm RENDER_PIPELINE_ROADMAP.md (E9-R0–R11), source Unity 6.0/URP17 + Cocos 3.8, audit CRP/Builtin/legacy/post-process/cluster effects/cc.config. Smoke E2 vẫn legacy-pipeline; cần riêng real-render CRP, dependentScripts/effects và native qualification. Plan-only, chưa test/runtime thay đổi.
@@ -32,6 +34,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- S3b sau S1/S2/S3, nối S4–S7. Không stringify object key, giữ identity/order; verify native encoding và canonical resolver.
 
 - S0/S1 serialization contract/schema có thể làm độc lập; G0/E2/M2 vẫn ưu tiên. S6 cần native deserialization/instantiate, asset/lifecycle acceptance E7/E3. Chỉ sửa TS source-of-truth ở Editor rồi sync.
 
@@ -52,6 +56,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — E8.2-S3b SerializableMap roadmap, docs-only, không tag.
 
 - 2026-12-03 — SerializeReference/SerializeRecord E8.2-S roadmap, docs-only, không tag.
 
