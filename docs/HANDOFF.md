@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- S1a automatic interface metadata, đồng bộ Editor 6af54d0: semantic scan + generated runtime registrations, stable IDs, @SerializeReference() inference, optional generic ComponentQuery transform. Docs-only.
+
 - Owner yêu cầu type riêng cho Object key: bổ sung E8.2-S3b SerializableMap<K,V>/SerializeMap theo editor shared contract (dfeb115). Ordered entry + reference identity, native hydration/clone acceptance. Docs-only, chưa sửa runtime.
 
 - Owner yêu cầu SerializeReference/SerializeRecord. Đã bổ sung E8.2-S (S0–S7), đồng bộ Editor 9.6 và [shared contract](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/SERIALIZATION_ROADMAP.md). Managed graph host-local, typed Record, two-pass hydration/callbacks, native table/clone spike, preserve legacy. Docs-only; chưa thêm decorator/codec hoặc sync runtime.
@@ -34,6 +36,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- S1a phụ thuộc M2/M3 và S1; register constructors trước deserialize, giữ class qua tree shaking, runtime không cần compiler. Verify clean build/editor metadata parity.
 
 - S3b sau S1/S2/S3, nối S4–S7. Không stringify object key, giữ identity/order; verify native encoding và canonical resolver.
 
@@ -56,6 +60,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — S1a automatic interface metadata roadmap, docs-only, không tag.
 
 - 2026-12-03 — E8.2-S3b SerializableMap roadmap, docs-only, không tag.
 
