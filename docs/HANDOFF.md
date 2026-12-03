@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- S3b sync external reference port from Editor 745ee86; canonical preloaded objects, map key/value and scope validation. 16/16 standalone TS tests passed, native loader unchanged.
+
 - S3/S3b sync typed Record/SerializableMap persistence from Editor cb84411; shared managed key identity/order, preflight, 12/12 standalone TS tests PASS. Native/legacy loader unchanged.
 
 - E8.2-S1/S2: sync public zero-arg decorators, SerializableMap and ManagedGraphCodec from Editor 5009448; strict TS5.8.3 ES2015 compile + 7/7 standalone Node tests, identical blobs. No native engine execution.
@@ -40,6 +42,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- Inline object codec, generated bindings and typed Rust consumer; E7 actual asset resolver/scene IDs and E2 native load pending. Resolver pure synchronous, preloaded objects only; no async/native acceptance.
 
 - External resolver/canonical identity, inline object codec and generated registry; G0/E2 still pending. No automatic native load.
 
@@ -68,6 +72,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — S3b external resolver sync, standalone tests pass, no tag.
 
 - 2026-12-03 — S3/S3b collection persistence sync, standalone tests pass, no tag.
 
