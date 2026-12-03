@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- S1a generated binding CLI in Editor fcfba16, static constructor imports and inherited schema, 13 semantic/generator + 20 runtime tests PASS. Engine runtime unchanged; docs only.
+
 - S3/S3b sync inline object codec + transitive scope from Editor 4ea4fb2, exact-class by-value, managed nested identity, 20/20 standalone TS tests PASS. Legacy/native loaders unchanged.
 
 - S3b sync external reference port from Editor 745ee86; canonical preloaded objects, map key/value and scope validation. 16/16 standalone TS tests passed, native loader unchanged.
@@ -44,6 +46,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- Typed Rust metadata consumer/opt-in Build integration, actual Cocos property descriptors and module scope, E2/E7. Standalone generator requires separate bootstrap and compile. No native acceptance/tag.
 
 - Generated metadata binding adapter, inherited/@property fields, typed Rust consumer. Native E2/E7 and TS4.9 build pending; conservative asset-scope checks registered subtype candidates. No tag.
 
@@ -76,6 +80,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — Generated metadata binding checkpoint, Editor tooling only, Engine docs, no tag.
 
 - 2026-12-03 — Inline object and scope validation sync, 20 standalone tests pass, no native acceptance.
 
