@@ -4,7 +4,7 @@ Ngày: 2026-12-03. Context phiên: [HANDOFF.md](HANDOFF.md).
 
 ## Mục tiêu
 
-Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật chạy được, và thêm đúng phần editor Rust cần: feature TypeScript dùng chung, load scene/prefab do editor xuất, entry preview cho Game panel, import thư viện JS/TS portable (CommonJS/ESM/MJS/CJS) và runtime build đa nền tảng.
+Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật chạy được, và thêm đúng phần editor Rust cần: feature TypeScript dùng chung, load scene/prefab do editor xuất, entry preview cho Game panel, import thư viện JS/TS portable (CommonJS/ESM/MJS/CJS) và runtime build đa nền tảng. Theo yêu cầu mới, mở rộng toàn diện runtime 2D/3D, asset, render, animation, physics/input/audio, profiler và gameplay modules theo [ENGINE_CAPABILITY_ROADMAP.md](ENGINE_CAPABILITY_ROADMAP.md).
 
 Repo này là fork engine, không phải chỗ viết editor. Editor là `cocos-editor-rust`. Dashboard là `cocos-dashboard-rust`.
 
@@ -12,7 +12,7 @@ Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồ
 
 ## Nguyên tắc (không phá)
 
-- Không viết lại `cocos/`, renderer, physics, animation. Sửa tối thiểu, có lý do, kèm test hoặc bước tái hiện.
+- Tái sử dụng `cocos/`, renderer, physics, animation hiện có; được nâng cấp từng subsystem theo E7–E15 có lý do, benchmark/test, API compatibility và migration rõ ràng. Không rewrite toàn bộ hoặc port Unity.
 - Feature của mình (ScriptableObject, serialization, editor API, scene format phụ) có source of truth ở repo editor: `cocos-shared/engine-features/`. Bản trong `engine-features/` của repo này là bản đã sync. Sửa ở editor rồi sync. Không sửa bản sync rồi quên phía editor.
 - Re-export cho `import { ... } from 'cc'` đi qua `exports/base.ts` như hiện tại.
 - Theo style TypeScript của engine (`docs` coding style của Cocos nếu đụng file `cocos/`).
@@ -28,7 +28,7 @@ Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồ
 
 ## Thứ tự làm
 
-Thứ tự ưu tiên mới theo yêu cầu chủ repo 2026-12-03: E1.3/E2 acceptance → E5 module pipeline baseline → E3 real preview (hoàn thiện E5 runtime parity cùng E3) → editor Phase 5 asset import/meta/bundle → E6 multi-platform game build → E4 regression mở rộng. E4 regression cơ bản vẫn chạy khi thay đổi feature. Giữ số hiệu cũ. Roadmap chi tiết chung: [MODULE_AND_PLATFORM_BUILD_PLAN.md (editor)](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/MODULE_AND_PLATFORM_BUILD_PLAN.md).
+Thứ tự ưu tiên mở rộng 2026-12-03: G0 toolchain/CI + E1.3/E2/E4 acceptance → E5 module pipeline → E3 real preview → E7/editor 5 asset import/bundle → E6 Web + E10/14 minimum → E6 native targets + E11/E13/E14 → E9/E12 full 3D/VFX/terrain + E8/E15 advanced. Task độc lập làm song song theo dependency; xem [ENGINE_CAPABILITY_ROADMAP.md](ENGINE_CAPABILITY_ROADMAP.md). E4 regression cơ bản vẫn chạy khi thay đổi feature. Giữ số hiệu cũ. Roadmap chi tiết chung: [MODULE_AND_PLATFORM_BUILD_PLAN.md (editor)](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/MODULE_AND_PLATFORM_BUILD_PLAN.md).
 
 ### Phase E1 — Chốt biên giới feature (làm trước khi sửa logic)
 
@@ -97,7 +97,21 @@ Không cam kết mọi npm package chạy nguyên trạng trên mọi nền tả
 
 Native game Debug/Release packaging thuộc phạm vi mới; khác với phát hành binary editor/engine hay tag GitHub. E6 cần E2/E5/E3 và editor asset import/bundle thực tế. Dùng host toolchain phù hợp hoặc project export nếu feasible, remote/CI build là milestone sau.
 
-Chỉ thêm feature engine mới khi editor plan có phase yêu cầu. Không thêm hệ ECS thứ hai.
+## Phase E7–E15 — Nâng cấp toàn diện (planned)
+
+| Phase | Scope | Editor counterpart |
+|---|---|---|
+| E7 | Runtime asset identity, import/bundle/cache, streaming | 5 |
+| E8 | Scene/lifecycle, schema/serialization, helpers, editor bridge | 9/16 |
+| E9 | Render tiers, materials/shaders, lighting, 3D viewport bridge | 10/13 |
+| E10 | 2D, tilemap, UI, text/localization | 11 |
+| E11 | Animation graph, skeletal/procedural, timeline/camera | 6/12 |
+| E12 | VFX, particle, terrain | 13 |
+| E13 | Physics 2D/3D, input, audio | 14 |
+| E14 | Profiler, debugger, performance and diagnostics | 15/17 |
+| E15 | Optional navigation, networking, XR, modules/plugins/jobs | 14/16 |
+
+Chi tiết official research, gap matrix, dependency/acceptance từng task trong [ENGINE_CAPABILITY_ROADMAP.md](ENGINE_CAPABILITY_ROADMAP.md). Không thêm hệ ECS thứ hai. Engine features có thể phát triển độc lập nếu có benchmark và contract, không bắt buộc mọi runtime module phải có editor UI ngay.
 
 ## Ngoài phạm vi
 
