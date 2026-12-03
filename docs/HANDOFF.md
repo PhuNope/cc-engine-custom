@@ -14,6 +14,8 @@
 
 ## Phiên này đã làm
 
+- Owner yêu cầu benchmark URP. Thêm RENDER_PIPELINE_ROADMAP.md (E9-R0–R11), source Unity 6.0/URP17 + Cocos 3.8, audit CRP/Builtin/legacy/post-process/cluster effects/cc.config. Smoke E2 vẫn legacy-pipeline; cần riêng real-render CRP, dependentScripts/effects và native qualification. Plan-only, chưa test/runtime thay đổi.
+
 - Owner yêu cầu nghiên cứu Unity Engine/Cocos Engine và nâng cấp toàn diện. Thêm [ENGINE_CAPABILITY_ROADMAP.md](ENGINE_CAPABILITY_ROADMAP.md), source links + inventory fork, E7–E15 work packages, G0–G3 acceptance, mapping Editor 5/9–17. Cocos đã có nhiều subsystem, ưu tiên audit/reuse/extend, không rewrite runtime hay port Unity. Docs-only, chưa sửa runtime hoặc test mới.
 
 - Chủ repo yêu cầu Engine dùng được thư viện JS/TS portable (CommonJS/ESM/MJS/CJS) và Editor build game đa nền tảng. Đã thêm E5/E6 vào Development Plan, đồng bộ với Editor 4.0/8 và [roadmap chi tiết](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/MODULE_AND_PLATFORM_BUILD_PLAN.md). Docs-only, không sửa runtime/bundler, chưa test mới.
@@ -28,6 +30,8 @@
 - E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
+
+- G0/E2 + M2 tiếp tục như cũ. R0/R1 sau E3/E5/E7 minimum, rồi R2–R6/R9; 2D lights G2, clustered/deferred G3 theo benchmark. R10/R11 đo từ baseline. Không coi source có sẵn là support đã nghiệm thu.
 
 - Roadmap mới: G0 E1.3/E2/E4 + toolchain/CI; E5 M2/M3 làm độc lập nếu blocker, E3 real preview, E7 asset import, E6 Web trước native. E8–E15 theo dependency và acceptance trong ENGINE_CAPABILITY_ROADMAP.md. Không coi thư mục source là target đã supported.
 
@@ -44,6 +48,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — URP 17 benchmark, E9-R roadmap, docs-only; không tag.
 
 - 2026-12-03 — Nghiên cứu Unity 6/Cocos 3.8 và mở rộng roadmap Engine E7–E15; docs-only, không tag.
 

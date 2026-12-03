@@ -117,7 +117,7 @@ Chi tiết official research, gap matrix, dependency/acceptance từng task tron
 
 - Viết editor bằng TypeScript lần nữa.
 - Port engine sang Rust.
-- Đổi render pipeline sang URP/HDRP (đó là Unity).
+- Port trực tiếp Unity URP/HDRP hoặc API/shader độc quyền Unity. Nâng cấp Cocos CRP lấy URP làm benchmark thuộc E9-R, xem [RENDER_PIPELINE_ROADMAP.md](RENDER_PIPELINE_ROADMAP.md).
 - Tag / phân phối release của Engine, Editor hoặc Dashboard khi chủ repo chưa chốt. Native game packaging là mục tiêu E6, không phải release của các tool.
 - Trình cài engine nằm trong Dashboard. D0 chỉ tải editor; D4.4 tải/cập nhật engine riêng. Không thêm installer trong runtime.
 
@@ -126,3 +126,6 @@ Chi tiết official research, gap matrix, dependency/acceptance từng task tron
 1. Diff nhỏ, đúng biên giới sync.
 2. Lệnh build đã ghi trong HANDOFF chạy được, hoặc HANDOFF nói rõ chưa chạy và lý do.
 3. Push `main`. Không tag.
+
+## E9-R — Rendering refinement (planned)
+[RENDER_PIPELINE_ROADMAP.md](RENDER_PIPELINE_ROADMAP.md): R0 real CRP smoke, R1 profiles, R2 pass registry, R3 lighting/shadows, R4 post, R5 volumes, R6 camera compositor, R7 2D lighting, R8 Forward+/Deferred/decals, R9 shaders/materials, R10 diagnostics, R11 target optimization. Existing E9 IDs retained. Early CRP baseline G1, advanced paths after G2/G3 dependencies; no runtime claim.
