@@ -24,6 +24,7 @@
     "clear": "node ./scripts/clear-cache.js",
     "clear:platform": "node ./native/utils/clear-platform.js && node ./scripts/clear-file.js",
     "test": "tsc --noEmit && jest",
+    "test:editor-export": "node ./scripts/editor-export-smoke/run.mjs",
     "test:dts": "npx tsc ./scripts/test-declarations/test.d.ts",
     "update:engine-version": "node ./scripts/checkout-engine-version.js",
     "update:native-external": "node ./native/utils/update-external.js",

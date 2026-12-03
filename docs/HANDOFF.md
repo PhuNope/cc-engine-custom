@@ -7,23 +7,26 @@
 - Repo: [cc-engine-custom](https://github.com/PhuNope/cc-engine-custom). Fork runtime Cocos Creator, không phải editor.
 - `engine-features/` là bản sync. README ở đó cấm sửa tay. Nguồn: `cocos-editor-rust/cocos-shared/engine-features/`.
 - `exports/base.ts` có `export * from '../engine-features'`. `engine-features/index.ts` export: ScriptableObject, Serialization, ComponentQuery, SceneFormat, InspectorAttributes, EditorApi.
-- Dashboard D0 không tải repo này.
+- Dashboard D0 không tải repo này; D4.4 có thao tác Get/update engine riêng.
 - Workflow: push `main`. Không tag.
-- Phiên này không `npm install`, không sửa `cocos/`.
+- Phiên này không `npm install`, không sửa `cocos/` hoặc synced `engine-features/`.
+- E2: browser smoke harness dùng Cocos ESM build + deserialize/Details/instantiate; nhận fixture mới sinh từ Rust editor. Chưa chạy runtime.
 
 ## Phiên này đã làm
+
+- E2.1–E2.3: `scripts/editor-export-smoke/{run,browser}.mjs`, npm script `test:editor-export`. Build web ESM bằng ccbuild (base/2d/ui/gfx-webgl/legacy-pipeline), local HTTP loopback + Chromium. Register test ccclass, deserialize scene/prefab qua native API, resolve deferred asset refs bằng fixture asset map, check graph/TRS/Quat/Size/Canvas/script nested+array, prefab clone isolation và missing class/asset. Không dùng fake deserializer. Xem [EDITOR_EXPORT_SMOKE.md](EDITOR_EXPORT_SMOKE.md).
 
 - E1.1 và E1.2: README synced-copy, danh sách file khớp `index.ts`.
 
 ## Chưa kiểm chứng
 
 - `npm run build` / `build:declaration`.
-- Scene do editor xuất (editor chưa có exporter `.scene`, phase 3).
+- E2 smoke chưa chạy: sandbox có Node/Chromium nhưng không Cargo/Rustc và DNS GitHub trực tiếp lỗi; chưa có checkout + npm dependencies. Editor đã có 3.2/3.3 exporter và generator. Không claim native load PASS; asset map dùng SpriteFrame rỗng và Prefab đã deserialize (không import texture/meta/bundle), chưa init director/game, chưa render/lifecycle. Jest config tham chiếu tests/ không có trong fork, dùng browser harness riêng.
 
 ## Việc kế
 
 1. E1.3 khi có máy chạy được `npm run build:declaration`. Ghi phiên bản Node (`.nvmrc` đang là 18.17.0).
-2. Không viết preview (E3) trước phase 3 của editor.
+2. Chạy Rust fixture generator và `npm run test:editor-export -- <fixture-dir>` theo docs; fix bất tương thích, chạy cargo tests. E3 chỉ sau khi smoke pass; import/bundle và runtime render còn cần nghiệm thu.
 3. Không sửa file feature ở repo này như thể đó là nguồn.
 
 ## Bẫy
@@ -33,6 +36,8 @@
 - Đừng refactor `cocos/` khi không có bug.
 
 ## Log
+
+- 2026-12-03 — E2 smoke harness và hướng dẫn chạy chéo repo; chưa chạy thực tế, không tag.
 
 - 2026-12-03 — README `engine-features`: bản sync, đủ 6 file. `exports/base.ts` đã re-export.
 - 2026-12-03 — Plan: user chỉ tải Dashboard; repo engine không nằm trong bước cài editor.

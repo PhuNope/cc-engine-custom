@@ -1,0 +1,92 @@
+// Build a real ESM engine and run the browser smoke test via a local HTTP server.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve, relative, isAbsolute, extname, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here=dirname(fileURLToPath(import.meta.url));
+const engine=resolve(here,'../..');
+const require=createRequire(resolve(engine,'package.json'));
+const fixtures=process.argv[2]&&resolve(process.argv[2]);
+if (!fixtures) throw new Error('Usage: node scripts/editor-export-smoke/run.mjs <fixture-dir>');
+const manifest=JSON.parse(await readFile(resolve(fixtures,'manifest.json'),'utf8'));
+if(manifest.version!==1||manifest.generator!=='rust-export-runtime-fixtures') throw new Error('Run Rust fixture generator first');
+const temp=await mkdtemp(resolve(tmpdir(),'cocos-export-smoke-'));
+let server,browser;
+let deadline;
+function inside(root,name) {
+    const file=resolve(root,name);
+    const rel=relative(root,file);
+    if(rel==='..'||rel.startsWith('..'+sep)||isAbsolute(rel)) throw new Error('Path outside fixture/engine root');
+    return file;
+}
+const mime={'.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.scene':'application/json','.prefab':'application/json','.wasm':'application/wasm','.html':'text/html'};
+try {
+    const out=resolve(temp,'engine');
+    await mkdir(out);
+    const {buildEngine}=require('@cocos/ccbuild');
+    const build=await buildEngine({engine,out,moduleFormat:'esm',mode:'BUILD',platform:'HTML5',
+        features:['base','2d','ui','gfx-webgl','legacy-pipeline'],split:false,compress:false,sourceMap:false});
+    if(build.hasCriticalWarns) throw new Error('Engine build reported critical warnings');
+    const entry=build.exports?.cc||'cc.js';
+    await stat(inside(out,entry));
+    const browserURL=(name)=>'/engine/'+name.replace(/^\.\//,'');
+    const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([key,value])=>[key,browserURL(value)]));
+    const config=JSON.stringify({entry:browserURL(entry)});
+    const html='<!doctype html><meta charset="utf-8"><title>Cocos export smoke</title><body>Running engine smoke test</body>'
+        +'<script type="importmap">'+JSON.stringify({imports:aliases}).replace(/</g,'\\u003c')+'</script>'
+        +'<script type="module" src="/browser.mjs"></script>';
+    let receive,rejectResult;
+    const resultPromise=new Promise((ok,fail)=>{receive=ok;rejectResult=fail;});
+    // Bind only loopback; serve a temporary engine build and read-only fixture files.
+    server=createServer(async (req,res)=>{
+        try {
+            const url=new URL(req.url,'http://127.0.0.1');
+            if(req.method==='POST'&&url.pathname==='/result'){
+                let size=0,body='';
+                for await(const chunk of req){size+=chunk.length;if(size>256*1024)throw new Error('result too large');body+=chunk.toString();}
+                const result=JSON.parse(body);
+                res.end('ok');receive(result);return;
+            }
+            if(req.method!=='GET'){res.writeHead(405).end();return;}
+            if(url.pathname==='/'){res.setHeader('Content-Type','text/html');res.end(html);return;}
+            if(url.pathname==='/config.json'){res.setHeader('Content-Type','application/json');res.end(config);return;}
+            let file;
+            if(url.pathname==='/browser.mjs')file=resolve(here,'browser.mjs');
+            else if(url.pathname.startsWith('/engine/'))file=inside(out,decodeURIComponent(url.pathname.slice(8)));
+            else if(url.pathname.startsWith('/fixtures/'))file=inside(fixtures,decodeURIComponent(url.pathname.slice(10)));
+            else {res.writeHead(404).end();return;}
+            if(!(await stat(file)).isFile()){res.writeHead(404).end();return;}
+            res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');
+            const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
+        } catch(error){res.writeHead(404).end(String(error));}
+    });
+    await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+    const chromium=process.env.CHROMIUM_BIN||'chromium';
+    const args=['--headless','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check',
+        '--user-data-dir='+resolve(temp,'browser'),'http://127.0.0.1:'+server.address().port+'/'];
+    if(process.env.COCOS_CHROMIUM_NO_SANDBOX==='1')args.unshift('--no-sandbox');
+    browser=spawn(chromium,args,{stdio:['ignore','ignore','pipe']});
+    let stderr='';
+    browser.stderr.on('data',d=>{stderr=(stderr+d.toString()).slice(-16000);});
+    browser.once('error',rejectResult);
+    browser.once('exit',(code)=>rejectResult(new Error('Chromium exited before result: '+code+'\n'+stderr)));
+    deadline=setTimeout(()=>rejectResult(new Error('Browser smoke timed out (120s)\n'+stderr)),120000);
+    const result=await resultPromise;
+    if(!Array.isArray(result.checks)||!['pass','fail'].includes(result.status))throw new Error('Invalid browser result');
+    console.log(JSON.stringify(result,null,2));
+    if(process.env.COCOS_SMOKE_REPORT)await writeFile(resolve(process.env.COCOS_SMOKE_REPORT),JSON.stringify(result,null,2)+'\n');
+    if(result.status!=='pass'||result.checks.length<20)process.exitCode=1;
+} finally {
+    clearTimeout(deadline);
+    if(browser&&browser.exitCode===null&&browser.signalCode===null){
+        browser.kill();
+        await new Promise(ok=>{const timer=setTimeout(ok,3000);browser.once('exit',()=>{clearTimeout(timer);ok();});});
+    }
+    if(server){server.closeAllConnections?.();await new Promise(ok=>server.close(ok));}
+    await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

@@ -8,7 +8,7 @@ Giữ runtime Cocos Creator (TypeScript + native có sẵn) để project thật
 
 Repo này là fork engine, không phải chỗ viết editor. Editor là `cocos-editor-rust`. Dashboard là `cocos-dashboard-rust`.
 
-Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồi Dashboard lấy **editor** (release, git `main`, hoặc folder). Engine vẫn là folder project trỏ tới (Cocos Creator đã cài hoặc custom engine). Dashboard không clone repo này trong phase D0.
+Người dùng không tải repo này trước. Họ chỉ tải Dashboard, rồi Dashboard lấy **editor** (release, git `main`, hoặc folder). Engine vẫn là folder project trỏ tới (Cocos Creator đã cài hoặc custom engine). Dashboard không clone repo này trong phase D0; D4.4 có nút tải/cập nhật custom engine riêng.
 
 ## Nguyên tắc (không phá)
 
@@ -40,7 +40,7 @@ E1.1 và E1.2 xong 2026-12-03: `exports/base.ts` re-export `engine-features`, `i
 
 ### Phase E2 — Nhận scene/prefab từ editor
 
-Phụ thuộc editor phase 3 (exporter). Engine không đoán format riêng của editor.
+Phụ thuộc editor phase 3 (exporter). Engine không đoán format riêng của editor. 2026-12-03: E2.1–E2.3 có smoke harness `npm run test:editor-export -- <fixture-dir>` dùng engine ESM thật + Chromium, xem [EDITOR_EXPORT_SMOKE.md](EDITOR_EXPORT_SMOKE.md). Chưa chạy end-to-end; chưa đạt tiêu chí nghiệm thu E2.
 
 | # | Việc | Chỗ đụng | Xong khi |
 |---|---|---|---|
