@@ -67,7 +67,7 @@ function closure(artifacts,root) {
 
 // Reader is synchronous and supplied by a trusted host. It must enforce its own
 // I/O bound before returning a Buffer. No URL/path resolution or compiler here.
-function verifyShaderArtifacts(request, manifest, readArtifact) {
+function verifyShaderArtifacts(request, manifest, readArtifact, metadataRoots=[]) {
     if (typeof readArtifact !== 'function') throw Error('Expected artifact reader');
     const plan=planShaders(request), artifacts=readManifest(manifest);
     const closures=new Map(), required=new Set(), jobs=[];
@@ -80,6 +80,15 @@ function verifyShaderArtifacts(request, manifest, readArtifact) {
         for(const id of ids)required.add(id);
         const closureSha256=digest(ids.map(id=>artifacts.get(id)));
         jobs.push({planKey:job.key,compileKey:digest({planKey:job.key,closureSha256}),closureSha256,artifacts:ids.slice(),phase:job.phase,packages:job.packages});
+    }
+    // Metadata-only roots are verified but never become compile jobs.
+    // Count their closures against the same budget as stage closures.
+    if(!Array.isArray(metadataRoots)||metadataRoots.length>256)throw Error('Invalid metadata root count');
+    for(const root of [...new Set(metadataRoots.map(sha))].sort()) {
+        if(!closures.has(root))closures.set(root,closure(artifacts,root));
+        const ids=closures.get(root);
+        if((refs+=ids.length)>MAX_CLOSURE_REFS)throw Error('Shader artifact closure limit exceeded');
+        for(const id of ids)required.add(id);
     }
     const selected=[...required].sort();
     const totalBytes=selected.reduce((total,id)=>total+artifacts.get(id).bytes,0);

@@ -6,7 +6,14 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 // last; the caller owns outer build publication and crash recovery.
 function writeShaderSourceBatch(batch,pipelineState,directory) {
     if(typeof directory!=='string'||!path.isAbsolute(directory))throw Error('Expected absolute source batch output directory');
-    const request=batch.makeCompileRequest(pipelineState),ids=[...new Set([request.effectDescriptor.sha256,
+    return writeRequest(batch,batch.makeCompileRequest(pipelineState),directory);
+}
+function writeReflectedShaderSourceBatch(batch,rendererPolicy,adapter,directory) {
+    return writeRequest(batch,batch.makeReflectedCompileRequest(rendererPolicy,adapter),directory);
+}
+function writeRequest(batch,request,directory) {
+    if(typeof directory!=='string'||!path.isAbsolute(directory))throw Error('Expected absolute source batch output directory');
+    const ids=[...new Set([request.effectDescriptor.sha256,
         ...request.artifactManifest.artifacts.map(a=>a.sha256)])].sort();
     const snapshots=new Map();let total=0;
     for(const id of ids) {
@@ -29,4 +36,4 @@ function writeShaderSourceBatch(batch,pipelineState,directory) {
         fs.rmSync(directory,{recursive:true,force:true});throw error;
     }
 }
-module.exports={writeShaderSourceBatch};
+module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch};

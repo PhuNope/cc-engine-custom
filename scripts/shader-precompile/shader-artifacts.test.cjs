@@ -52,3 +52,14 @@ test('reject aggregate budget before invoking reader',()=>{
     for(let i=0;i<9;i++){const id=i.toString(16).padStart(64,'0');dependencies.push(id);f.manifest.artifacts.push({sha256:id,bytes:8*1024*1024,dependencies:[]});}
     f.effect.dependencies=dependencies;assert.throws(()=>verify(f),/byte budget/);assert.equal(f.reads.length,0);
 });
+
+test('explicit metadata roots verify source closure without adding compiler jobs',()=>{
+    const f=fixture(),first=verify(f).report;
+    const extended=verifyShaderArtifacts(f.request,f.manifest,f.reader,[f.unused.sha256]);
+    assert.deepEqual(extended.report.jobs,first.jobs);
+    assert.notEqual(extended.report.fingerprint,first.fingerprint);
+    assert.equal(extended.readVerifiedArtifact(f.unused.sha256).toString(),'unused');
+    f.storage.get(f.unused.sha256).fill(0);
+    assert.throws(()=>verifyShaderArtifacts(f.request,f.manifest,f.reader,[f.unused.sha256]),/SHA-256 mismatch/);
+    assert.throws(()=>verifyShaderArtifacts(f.request,f.manifest,f.reader,['f'.repeat(64)]),/Missing shader artifact/);
+});

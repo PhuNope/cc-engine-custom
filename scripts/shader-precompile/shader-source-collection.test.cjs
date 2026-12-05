@@ -91,3 +91,48 @@ test('external program is read from its owner and resolves its own chunk namespa
     assert.equal(batch.report.sourceManifest.sources.find(s=>s.sha256===external).package,'shared');
     assert.equal(batch.report.artifactManifest.artifacts.length,2);
 });
+
+test('inactive external program is metadata-only, verified with closure but inaccessible to active compiler stage',()=>{
+    const f=fixture(),descriptor=f.catalog.effects[0].descriptor;
+    const inactive=f.put('#include <common/b>\nvoid unused() {}\n');
+    const bytes=f.data.get(descriptor.sha256).toString().replace('    - compute: kernel\n','    - compute: kernel\n    - compute: shared/inactive\n      switch: INACTIVE\n');
+    descriptor.sha256=f.put(bytes);descriptor.externals=[{name:'shared/inactive',package:'shared',sha256:inactive}];
+    const c=f.collect(),batch=c.prepareBatch(c.discovery.groups[0].key);
+    assert.equal(c.discovery.counts.disabledPassUses,2);
+    assert.equal(batch.report.request.packages.flatMap(p=>p.variants).length,1);
+    assert.ok(batch.report.sourceIds.includes(inactive));
+    const {reflectEffectPasses}=require('./effect-reflection.cjs');
+    const r=batch.report;
+    let calls=0;
+    const adapter={sha256:f.request.toolchainSha256,reflect(input,ctx){
+        calls++;assert.throws(()=>ctx.readSource(inactive),/outside reflection closure/);
+        return {inputKey:input.inputKey,role:input.role,entryPoint:'main',inputs:[],outputs:[],resources:[],workgroupSize:[1,1,1]};
+    }};
+    const reflect=reader=>reflectEffectPasses(r.request,r.effectDescriptor,batch.readSource(descriptor.sha256),
+        r.artifactManifest,r.sourceManifest,reader,r.selection,adapter);
+    assert.equal(reflect(batch.readSource).sourceFingerprint,r.sourceFingerprint);
+    assert.equal(calls,1);
+    assert.throws(()=>reflect(id=>id===inactive?Buffer.alloc(batch.readSource(id).length):batch.readSource(id)),/SHA-256 mismatch/);
+    assert.equal(calls,1);
+    const request=batch.makeReflectedCompileRequest({id:'auto'},adapter);
+    assert.deepEqual(request.pipelineManifest.pipelines[0].pipeline.bindings,[]);
+    assert.equal(calls,2);
+});
+test('reflection-driven request derives typed resource layout, rejects untyped or caller-overridden bindings',()=>{
+    const f=fixture(),c=f.collect(),batch=c.prepareBatch(c.discovery.groups[0].key);
+    const member={name:'value',type:'u32',offset:0,arrayCount:4,arrayStride:4,matrixStride:null,rowMajor:false};
+    const adapter={sha256:f.request.toolchainSha256,reflect(input){
+        return {inputKey:input.inputKey,role:input.role,entryPoint:'main',inputs:[],outputs:[],
+            resources:[{group:0,binding:1,kind:'storage-buffer',minBytes:16,bufferLayout:[member]}],workgroupSize:[4,1,1]};
+    }};
+    const result=batch.makeReflectedCompileRequest({id:'auto'},adapter);
+    assert.deepEqual(result.pipelineManifest.pipelines[0].pipeline.bindings,[{group:0,binding:1,kind:'storage-buffer',
+        minBytes:16,bufferLayout:[member],visibility:['compute']}]);
+    result.pipelineManifest.pipelines[0].pipeline.bindings[0].bufferLayout[0].type='i32';
+    assert.equal(batch.makeReflectedCompileRequest({id:'auto'},adapter).pipelineManifest.pipelines[0].pipeline.bindings[0].bufferLayout[0].type,'u32');
+    assert.throws(()=>batch.makeReflectedCompileRequest({id:'auto',bindings:[]},adapter),/Invalid reflection-driven renderer policy/);
+    assert.throws(()=>batch.makeReflectedCompileRequest({id:'auto'},{...adapter,reflect(input){
+        const result=adapter.reflect(input);delete result.resources[0].bufferLayout;return result;
+    }}),/requires typed buffer/);
+    assert.throws(()=>batch.makeReflectedCompileRequest({id:'auto'},{...adapter,sha256:'b'.repeat(64)}),/toolchain identity mismatch/);
+});

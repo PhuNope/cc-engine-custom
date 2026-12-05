@@ -5,6 +5,8 @@ const {bindYamlEffectPasses}=require('./effect-yaml.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources,scanIncludes}=require('./shader-sources.cjs');
 const {planPipelines}=require('./pipeline-plan.cjs');
+const {reflectEffectPasses}=require('./effect-reflection.cjs');
+const {projectBindings,projectGraphics}=require('./gfx-layout-projection.cjs');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -132,13 +134,14 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                 throw Error('Discovered source root mismatch');
             visit({sha256:stage.sha256,package:stage.package,id:stage.name,kind:'program'},Buffer.from(program.source,'utf8'),0);
         }
-        // Existing reflection contract requires all external effect programs
-        // to be in verified selected roots. Do not silently add fake variants
-        // for inactive passes or claim this batch is ready when it is not.
+        // All external programs are needed to authenticate Effect metadata.
+        // Resolve their source closures, but do not add shader variants or
+        // extend any selected stage's compiler read permissions.
+        const metadataRoots=[...new Set(descriptor.externals.map(e=>e.sha256))].sort(order);
         for(const external of descriptor.externals) {
-            const source=sources.get(external.sha256);
-            if(!source||source.kind!=='program'||source.package!==external.package||source.id!==external.name)
-                throw Error('Batch cannot bind inactive external effect program: '+external.name);
+            const program=effect.readProgram(external.name);
+            visit({sha256:external.sha256,package:external.package,id:external.name,kind:'program'},
+                Buffer.from(program.source,'utf8'),0);
         }
         const artifactManifest={version:1,artifacts:[...artifacts.values()].sort((a,b)=>order(a.sha256,b.sha256))};
         const sourceManifest={version:1,sources:[...sources.values()].sort((a,b)=>order(a.sha256,b.sha256))};
@@ -147,7 +150,7 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
             if(!allowed.has(sha(id)))throw Error('Source outside prepared shader batch');
             return store.read(id);
         }
-        const verified=bindShaderSources(request,artifactManifest,sourceManifest,readSource);
+        const verified=bindShaderSources(request,artifactManifest,sourceManifest,readSource,metadataRoots);
         const selection={version:1,passes:[{technique:group.technique,pass:group.pass,
             stages:Object.fromEntries(Object.entries(group.stages).map(([role,s])=>[role,s.planKey]))}]};
         const identity={version:1,status:'shader-sources-collected',buildQualified:false,groupKey,request,
@@ -164,13 +167,38 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                 stages:Object.fromEntries(Object.entries(group.stages).map(([role,s])=>[role,{planKey:s.planKey,entryPoint:s.entryPoint??'main'}]))};
             // This checks the explicit policy using existing planner, not
             // reflection or an inferred render state from Material._states.
-            planPipelines(request,artifactManifest,sourceManifest,readSource,{version:1,pipelines:[pipeline]});
+            planPipelines(request,artifactManifest,sourceManifest,readSource,{version:1,pipelines:[pipeline]},metadataRoots);
             const result={version:1,request,effectDescriptor:descriptor,artifactManifest,sourceManifest,
                 pipelineManifest:{version:1,pipelines:[{technique:group.technique,pass:group.pass,pipeline}]}};
             if(Buffer.byteLength(JSON.stringify(result))>MAX_BYTES)throw Error('Compile request metadata budget exceeded');
             return structuredClone(result);
         }
-        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest});
+        function makeReflectedCompileRequest(rendererPolicy,adapter) {
+            const kind=pass.kind==='compute'?'compute':'graphics';
+            record(rendererPolicy,['id',...(kind==='graphics'?
+                ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']:[])],
+                'reflection-driven renderer policy');
+            const policy=structuredClone(rendererPolicy);
+            // Reject invalid render state before calling the compiler.
+            makeCompileRequest({...policy,bindings:[]});
+            const reflected=reflectEffectPasses(request,descriptor,effectBytes,artifactManifest,sourceManifest,
+                readSource,selection,adapter);
+            if(reflected.sourceFingerprint!==identity.sourceFingerprint||reflected.passes.length!==1)
+                throw Error('Reflected batch source identity mismatch');
+            const evidence=reflected.passes[0];
+            if(evidence.bindings.some(b=>b.kind.endsWith('-buffer')&&!b.bufferLayout))
+                throw Error('PSO requires typed buffer reflection');
+            const result=makeCompileRequest({...policy,bindings:evidence.bindings});
+            const pipeline=result.pipelineManifest.pipelines[0].pipeline;
+            if(evidence.stages.some(s=>pipeline.stages[s.role]?.entryPoint!==s.entryPoint))
+                throw Error('Reflected batch entry point mismatch');
+            projectBindings(evidence.bindings);
+            if(kind==='graphics')projectGraphics(pipeline,evidence.stages);
+            // The exported request is still an input, not qualification
+            // evidence. Strict compilation verifies it again on consumption.
+            return result;
+        }
+        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest});
     }
     return Object.freeze({discovery:structuredClone(discovery),prepareBatch});
 }

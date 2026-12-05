@@ -116,7 +116,10 @@ function reflectEffectPasses(request,effectDescriptor,effectBytes,artifactManife
     if(typeof readArtifact!=='function')throw Error('Expected artifact reader');
     // Both binders consume the same captured bytes, not independently read
     // mutable paths. Artifact verifier owns the hash/size/dependency checks.
-    const bound=bindShaderSources(request,artifactManifest,sourceManifest,readArtifact);
+    if(!Array.isArray(effectDescriptor?.externals)||effectDescriptor.externals.length>256)
+        throw Error('Invalid external program catalog');
+    const metadataRoots=effectDescriptor.externals.map(item=>sha(item.sha256));
+    const bound=bindShaderSources(request,artifactManifest,sourceManifest,readArtifact,metadataRoots);
     const sources=new Map(bound.report.sources.map(item=>[item.sha256,item]));
     const effect=bindYamlEffectPasses(request,effectDescriptor,effectBytes,item=>{
         const source=sources.get(item.sha256);

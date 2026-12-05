@@ -104,7 +104,7 @@ function normalizePipeline(value,target) {
 }
 // Host-only descriptor identity. Device feature limits, reflection and compiled
 // shader entry points are intentionally not asserted by this planning contract.
-function planPipelines(request,artifactManifest,sourceManifest,reader,manifest) {
+function planPipelines(request,artifactManifest,sourceManifest,reader,manifest,metadataRoots=[]) {
     const plan=planShaders(request);
     record(manifest,['version','pipelines'],'pipeline manifest');
     if(manifest.version!==1)throw Error('Invalid pipeline manifest version');
@@ -120,7 +120,7 @@ function planPipelines(request,artifactManifest,sourceManifest,reader,manifest) 
             if(!variant||variant.variant.kind!==(d.kind==='graphics'?'raster':'compute')||!variant.packages.some(p=>reachable.has(p)))throw Error('Unavailable or incompatible pipeline shader: '+d.package+'/'+d.id);
         }
     }
-    const bound=bindShaderSources(request,artifactManifest,sourceManifest,reader);
+    const bound=bindShaderSources(request,artifactManifest,sourceManifest,reader,metadataRoots);
     const sources=new Map(bound.report.jobs.map(j=>[j.planKey,j])),jobs=new Map();
     for(const d of descriptors){
         const {package:pkg,id,stages,...state}=d;

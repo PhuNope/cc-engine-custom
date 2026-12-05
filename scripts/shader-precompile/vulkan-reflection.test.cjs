@@ -434,3 +434,53 @@ test('discovered source batch reaches real Vulkan compiler and raw artifact expo
     assert.equal(result.manifest.pipelines[0].consumers[0].id,'auto-compute');
     assert.equal(openCompiledBundle(out,result.manifestSha256).manifest.runtimeQualified,false);
 });
+
+test('real compiler derives resource binding policy and exports batch containing inactive external metadata',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {writeReflectedShaderSourceBatch}=require('./shader-source-batch-output.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const f=fixture({kind:'compute'}),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    // Intentionally not compilable GLSL. It is used only for Effect metadata.
+    const inactive=Buffer.from('not a shader entry point\n'),inactiveHash=hash(inactive);
+    f.bytes=Buffer.from(f.bytes.toString().replace('    - compute: kernel\n','    - compute: kernel\n    - compute: inactive\n      switch: ENABLE_INACTIVE\n'));
+    f.descriptor.sha256=hash(f.bytes);f.descriptor.externals=[{name:'inactive',package:'shared',sha256:inactiveHash}];
+    f.data.set(inactiveHash,inactive);f.data.set(f.descriptor.sha256,f.bytes);
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const catalog={version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'runtime',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]};
+    const c=createShaderSourceCollection(base,catalog,{version:1,chunks:[]},id=>f.data.get(id));
+    const batch=c.prepareBatch(c.discovery.groups[0].key),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-auto-policy-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const inputs=path.join(dir,'input'),out=path.join(dir,'output');
+    const metrics=writeReflectedShaderSourceBatch(batch,{id:'auto-compute'},adapter,inputs);
+    const generated=JSON.parse(fs.readFileSync(path.join(inputs,'request.json'),'utf8'));
+    const b=generated.pipelineManifest.pipelines[0].pipeline.bindings[0];
+    assert.equal(b.kind,'storage-buffer');assert.equal(b.minBytes,128);assert.equal(b.bufferLayout[0].arrayStride,4);
+    assert.equal(metrics.sourceCount,3);assert.ok(fs.existsSync(path.join(inputs,'sources',inactiveHash)));
+    const result=exportCompiledPipelines({...generated,effectBytes:fs.readFileSync(path.join(inputs,'sources',generated.effectDescriptor.sha256)),
+        readArtifact:id=>fs.readFileSync(path.join(inputs,'sources',id)),outputDirectory:out,
+        compilerOptions:{glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+            spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,1);
+    assert.equal(result.metrics.cacheMisses,1);
+    assert.deepEqual(result.manifest.pipelines[0].gfx.workgroupSize,[8,4,1]);
+});
+test('actual graphics reflection generates bindings and rejects incompatible vertex policy',()=>{
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.data.set(f.descriptor.sha256,f.bytes);
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'runtime',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    const batch=c.prepareBatch(c.discovery.groups[0].key);
+    const policy={id:'auto-graphics',vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],depthStencil:null,sampleCount:1};
+    const result=batch.makeReflectedCompileRequest(policy,adapter);
+    const b=result.pipelineManifest.pipelines[0].pipeline.bindings[0];
+    assert.equal(b.kind,'uniform-buffer');assert.equal(b.bufferLayout[0].name,'tint');
+    assert.deepEqual([...b.visibility].sort(),['fragment','vertex']);
+    policy.vertexBuffers[0].attributes[0].format='uint32x2';
+    assert.throws(()=>batch.makeReflectedCompileRequest(policy,adapter),/vertex input mismatch/);
+});

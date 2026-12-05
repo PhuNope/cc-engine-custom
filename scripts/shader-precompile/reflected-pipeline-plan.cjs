@@ -74,7 +74,8 @@ function planReflectedPipelines(request,effectDescriptor,effectBytes,artifactMan
         consumers.set(p.id,{key,technique,pass});pipelines.push(p);
     }
     // State/layout validation runs before the compiler adapter.
-    const planned=planPipelines(req,artifacts,sources,snapshot,{version:1,pipelines});
+    if(!Array.isArray(effect.externals)||effect.externals.length>256)throw Error('Invalid external program catalog');
+    const planned=planPipelines(req,artifacts,sources,snapshot,{version:1,pipelines},effect.externals.map(e=>e.sha256));
     const reflected=reflectEffectPasses(req,effect,bytes,artifacts,sources,snapshot,
         {version:1,passes:[...selections.values()]},adapter);
     if(planned.sourceFingerprint!==reflected.sourceFingerprint||planned.target!==reflected.target)

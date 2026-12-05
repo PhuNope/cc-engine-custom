@@ -82,9 +82,9 @@ function packageAccess(plan) {
 
 // No filesystem/name lookup during compile: a parent hash and literal name
 // resolve only to the verified, package-scoped source snapshot.
-function bindShaderSources(request,artifactManifest,sourceManifest,reader) {
+function bindShaderSources(request,artifactManifest,sourceManifest,reader,metadataRoots=[]) {
     const plan=planShaders(request), bindings=readBindings(sourceManifest);
-    const verified=verifyShaderArtifacts(request,artifactManifest,reader);
+    const verified=verifyShaderArtifacts(request,artifactManifest,reader,metadataRoots);
     if(verified.report.planFingerprint!==plan.fingerprint)throw Error('Shader plan changed during verification');
     const access=packageAccess(plan), texts=new Map(), selected=new Map(), lookup=new Map();
     const decoder=new TextDecoder('utf-8',{fatal:true});
