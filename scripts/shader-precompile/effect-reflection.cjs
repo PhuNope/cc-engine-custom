@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const {normalizeBufferLayout,sameBufferLayout}=require('./typed-buffer-layout.cjs');
 const {normalizeRuntimeArray,sameRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
@@ -30,7 +31,7 @@ function identifier(value) {
     return value;
 }
 const types=['f32','f32x2','f32x3','f32x4','i32','i32x2','i32x3','i32x4','u32','u32x2','u32x3','u32x4'];
-const kinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','storage-texture-2d-rgba8unorm-write'];
+const kinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','separate-texture-2d-float','separate-sampler','storage-texture-2d-rgba8unorm-write'];
 function locations(value) {
     const seen=new Set();
     return list(value,32,'stage locations').map(item=>{
@@ -43,18 +44,20 @@ function locations(value) {
 function resources(value,target) {
     const seen=new Set();
     return list(value,64,'reflected resources').map(item=>{
-        record(item,['group','binding','kind','minBytes',...(own(item??{},'runtimeArray')?['runtimeArray']:[])],'reflected resource');
+        record(item,['group','binding','kind','minBytes',...(own(item??{},'runtimeArray')?['runtimeArray']:[]),...(own(item??{},'bufferLayout')?['bufferLayout']:[])],'reflected resource');
         const group=integer(item.group,0,3,'resource group'),binding=integer(item.binding,0,31,'resource binding');
         const key=group+':'+binding,kind=item.kind;
         if(seen.has(key)||!kinds.includes(kind))throw Error('Duplicate or unsupported resource binding');
+        if(['separate-texture-2d-float','separate-sampler'].includes(kind)&&!target.endsWith('-vulkan'))throw Error('Separate Vulkan resource is unsupported for '+target);
         if(target==='web-webgpu'&&kind==='combined-texture-2d-float')throw Error('Combined texture/sampler is unsupported for '+target);
         if(['web-webgl2','android-gles3'].includes(target)&&kind.includes('storage'))
             throw Error('Unsupported reflected storage resource for '+target);
         seen.add(key);
         const minBytes=integer(item.minBytes,kind.endsWith('-buffer')?1:0,
             kind.endsWith('-buffer')?16777216:0,'resource minimum bytes');
-        return {group,binding,kind,minBytes,...(own(item,'runtimeArray')?
-            {runtimeArray:normalizeRuntimeArray(item.runtimeArray,kind,minBytes)}:{})};
+        const runtimeArray=own(item,'runtimeArray')?normalizeRuntimeArray(item.runtimeArray,kind,minBytes):undefined;
+        return {group,binding,kind,minBytes,...(runtimeArray?{runtimeArray}:{}),...(own(item,'bufferLayout')?
+            {bufferLayout:normalizeBufferLayout(item.bufferLayout,kind,minBytes,runtimeArray)}:{})};
     }).sort((a,b)=>a.group-b.group||a.binding-b.binding);
 }
 function normalizeReflection(raw,stage,target) {
@@ -94,7 +97,7 @@ function mergeInterface(stages) {
     for(const stage of stages)for(const item of stage.resources) {
         const key=item.group+':'+item.binding,previous=bindings.get(key);
         if(previous) {
-            if(previous.kind!==item.kind||previous.minBytes!==item.minBytes||!sameRuntimeArray(previous.runtimeArray,item.runtimeArray))
+            if(previous.kind!==item.kind||previous.minBytes!==item.minBytes||!sameRuntimeArray(previous.runtimeArray,item.runtimeArray)||!sameBufferLayout(previous.bufferLayout,item.bufferLayout))
                 throw Error('Incompatible reflected resource across stages: '+key);
             previous.visibility.push(stage.role);
         } else bindings.set(key,{...item,visibility:[stage.role]});

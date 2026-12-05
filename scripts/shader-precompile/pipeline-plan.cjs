@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const {normalizeBufferLayout}=require('./typed-buffer-layout.cjs');
 const {normalizeRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
@@ -66,21 +67,23 @@ function depthStencil(value) {
     }
     return {format,depthWrite:bool(value.depthWrite,'depth write'),depthCompare:one(value.depthCompare,comparisons,'depth compare'),stencil};
 }
-const bindingKinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','storage-texture-2d-rgba8unorm-write'];
+const bindingKinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','separate-texture-2d-float','separate-sampler','storage-texture-2d-rgba8unorm-write'];
 function bindingLayout(value,stages,target) {
     const used=new Set();
     return array(value,64,'resource bindings').map(b=>{
-        record(b,['group','binding','kind','visibility','minBytes',...(Object.hasOwn(b??{},'runtimeArray')?['runtimeArray']:[])],'resource binding');
+        record(b,['group','binding','kind','visibility','minBytes',...(Object.hasOwn(b??{},'runtimeArray')?['runtimeArray']:[]),...(Object.hasOwn(b??{},'bufferLayout')?['bufferLayout']:[])],'resource binding');
         const group=integer(b.group,0,3,'binding group'),binding=integer(b.binding,0,31,'binding index'),key=group+':'+binding;
         if(used.has(key))throw Error('Duplicate resource binding: '+key);used.add(key);
         const kind=one(b.kind,bindingKinds,'binding kind');
+        if(['separate-texture-2d-float','separate-sampler'].includes(kind)&&!target.endsWith('-vulkan'))throw Error('Separate Vulkan resource is unsupported for '+target);
         if(target==='web-webgpu'&&kind==='combined-texture-2d-float')throw Error('Combined texture/sampler is unsupported for '+target);
         if(['web-webgl2','android-gles3'].includes(target)&&kind.includes('storage'))throw Error('Unsupported storage binding for '+target);
         const visibility=array(b.visibility,stages.length,'stage visibility').map(v=>one(v,stages,'stage visibility')).sort(order);
         if(!visibility.length||new Set(visibility).size!==visibility.length)throw Error('Invalid stage visibility');
         const minBytes=integer(b.minBytes,kind.endsWith('-buffer')?1:0,kind.endsWith('-buffer')?16777216:0,'minimum binding bytes');
-        return {group,binding,kind,visibility,minBytes,...(Object.hasOwn(b,'runtimeArray')?
-            {runtimeArray:normalizeRuntimeArray(b.runtimeArray,kind,minBytes)}:{})};
+        const runtimeArray=Object.hasOwn(b,'runtimeArray')?normalizeRuntimeArray(b.runtimeArray,kind,minBytes):undefined;
+        return {group,binding,kind,visibility,minBytes,...(runtimeArray?{runtimeArray}:{}),...(Object.hasOwn(b,'bufferLayout')?
+            {bufferLayout:normalizeBufferLayout(b.bufferLayout,kind,minBytes,runtimeArray)}:{})};
     }).sort((a,b)=>a.group-b.group||a.binding-b.binding);
 }
 function normalizePipeline(value,target) {

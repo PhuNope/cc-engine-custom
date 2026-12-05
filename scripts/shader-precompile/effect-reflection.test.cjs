@@ -98,3 +98,18 @@ test('compute requires adapter-provided implicit entrypoint and bounded workgrou
     assert.throws(()=>run(f,input=>({...reflect(input),workgroupSize:[1024,2,1]})),/Workgroup planning limit/);
     f.request.features.target='web-webgl2';assert.throws(()=>run(f,reflect),/unsupported shader kind/);
 });
+
+test('typed resource layouts must agree across stages even when byte counts match',()=>{
+    const member={name:'tint',type:'f32x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:null,rowMajor:false};
+    const reflect=input=>({...response(input),resources:[{group:0,binding:1,kind:'uniform-buffer',minBytes:16,bufferLayout:[{...member}]}]});
+    const pass=run(fixture(),reflect).passes[0];assert.deepEqual(pass.bindings[0].bufferLayout,[member]);
+    assert.throws(()=>run(fixture(),input=>{
+        const raw=reflect(input);if(input.role==='fragment')raw.resources[0].bufferLayout[0].type='i32x4';return raw;
+    }),/Incompatible reflected resource/);
+    assert.throws(()=>run(fixture(),input=>{
+        const raw=reflect(input);if(input.role==='fragment')delete raw.resources[0].bufferLayout;return raw;
+    }),/Incompatible reflected resource/);
+    assert.throws(()=>run(fixture(),input=>{
+        const raw=reflect(input);raw.resources[0].bufferLayout[0].offset=4;return raw;
+    }),/exceeds minimum range/);
+});

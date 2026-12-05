@@ -11,7 +11,7 @@ const modes={vertex:'vert',fragment:'frag',compute:'comp'};
 const types={float:'f32',vec2:'f32x2',vec3:'f32x3',vec4:'f32x4',
     int:'i32',ivec2:'i32x2',ivec3:'i32x3',ivec4:'i32x4',
     uint:'u32',uvec2:'u32x2',uvec3:'u32x3',uvec4:'u32x4'};
-const supportedKeys=new Set(['entryPoints','types','inputs','outputs','ubos','ssbos','textures']);
+const supportedKeys=new Set(['entryPoints','types','inputs','outputs','ubos','ssbos','textures','separate_images','separate_samplers']);
 function fileIdentity(file) {
     if(typeof file!=='string'||!path.isAbsolute(file))throw Error('Compiler executable must be an absolute path');
     const resolved=fs.realpathSync(file),stat=fs.statSync(resolved);
@@ -203,28 +203,33 @@ function interfaceLocations(items) {
         return {location:item.location,type:types[item.type]};
     });
 }
-function fixedBlock(typeId,definitions,active=new Set(),allowRuntime=false) {
-    if(active.has(typeId))throw Error('Cyclic reflected block');
+function reflectedBlock(typeId,definitions,allowRuntime) {
     const definition=definitions?.[typeId];
-    if(!definition||!Array.isArray(definition.members)||definition.members.length>1024||active.size>=32)
+    if(!definition||!Array.isArray(definition.members)||!definition.members.length||definition.members.length>1024)
         throw Error('Unsupported reflected block type');
-    active.add(typeId);
     let runtimeArray;
-    for(const [index,member] of definition.members.entries()) {
+    const bufferLayout=definition.members.map((member,index)=>{
         if(member.physical_pointer||member.array_size_is_literal?.some(x=>x!==true))
             throw Error('Unsupported specialized block array or pointer');
-        if(typeof member.type!=='string')throw Error('Invalid reflected block member');
-        if(member.array?.some(n=>!Number.isSafeInteger(n)||n<=0)) {
-            // Only a single unsized scalar/vector tail in a top-level SSBO.
-            if(!allowRuntime||index!==definition.members.length-1||
-                member.array.length!==1||member.array[0]!==0||
-                !Object.hasOwn(types,member.type)||!Number.isSafeInteger(member.offset)||member.offset<0||
+        const matrix=typeof member.type==='string'&&/^mat([234])(?:x([234]))?$/.exec(member.type);
+        const type=Object.hasOwn(types,member.type)?types[member.type]:matrix?'f32m'+matrix[1]+'x'+(matrix[2]??matrix[1]):null;
+        if(!type)throw Error('Unsupported reflected buffer member type: '+member.type);
+        const array=member.array??[];
+        if(!Array.isArray(array)||array.length>1||array.some(n=>!Number.isSafeInteger(n)||n<0))
+            throw Error('Unsupported reflected block array');
+        const arrayCount=array.length?array[0]:null;
+        if(arrayCount===0) {
+            if(!allowRuntime||matrix||index!==definition.members.length-1||
+                !Number.isSafeInteger(member.offset)||member.offset<0||
                 !Number.isSafeInteger(member.array_stride)||member.array_stride<4)
                 throw Error('Unsupported runtime block array');
             runtimeArray={offset:member.offset,stride:member.array_stride};
-        } else if(member.type.startsWith('_'))fixedBlock(member.type,definitions,active,false);
-    }
-    active.delete(typeId);return runtimeArray;
+        }
+        return {name:member.name,type,offset:member.offset,arrayCount,
+            arrayStride:arrayCount===null?null:member.array_stride,matrixStride:matrix?member.matrix_stride:null,
+            rowMajor:member.row_major===true};
+    });
+    return {runtimeArray,bufferLayout};
 }
 function normalizeCross(input,json) {
     if(!json||typeof json!=='object'||Array.isArray(json))throw Error('Invalid SPIRV-Cross report');
@@ -235,14 +240,14 @@ function normalizeCross(input,json) {
     for(const [key,kind] of [['ubos','uniform-buffer'],['ssbos','storage-buffer']]) {
         for(const item of list(json[key],key)) {
             noArray(item);
-            const runtimeArray=fixedBlock(item.type,json.types,new Set(),key==='ssbos');
+            const {runtimeArray,bufferLayout}=reflectedBlock(item.type,json.types,key==='ssbos');
             if(!Number.isSafeInteger(item.block_size)||item.block_size<0||
                 !Number.isInteger(item.set)||!Number.isInteger(item.binding))throw Error('Unsupported reflected buffer layout');
             if(runtimeArray?item.block_size!==runtimeArray.offset:item.block_size===0)
                 throw Error('Unsupported reflected buffer size');
             const minBytes=runtimeArray?runtimeArray.offset+runtimeArray.stride:item.block_size;
             resources.push({group:item.set,binding:item.binding,kind:key==='ssbos'&&item.readonly?'read-only-storage-buffer':kind,
-                minBytes,...(runtimeArray?{runtimeArray}:{})});
+                minBytes,bufferLayout,...(runtimeArray?{runtimeArray}:{})});
         }
     }
     for(const item of list(json.textures,'combined textures')) {
@@ -250,6 +255,15 @@ function normalizeCross(input,json) {
         if(item.type!=='sampler2D'||!Number.isInteger(item.set)||!Number.isInteger(item.binding))
             throw Error('Unsupported combined texture/sampler type');
         resources.push({group:item.set,binding:item.binding,kind:'combined-texture-2d-float',minBytes:0});
+    }
+    for(const [category,type,kind] of [
+        ['separate_images','texture2D','separate-texture-2d-float'],
+        ['separate_samplers','sampler','separate-sampler']
+    ])for(const item of list(json[category],category)) {
+        noArray(item);
+        if(item.type!==type||!Number.isInteger(item.set)||!Number.isInteger(item.binding))
+            throw Error('Unsupported separate texture/sampler type');
+        resources.push({group:item.set,binding:item.binding,kind,minBytes:0});
     }
     let workgroupSize=null;
     if(input.role==='compute') {
@@ -270,7 +284,7 @@ function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts
     const computeLayouts=readComputeBindings(cocosComputeLayouts),byCompute=new Map(computeLayouts.map(x=>[x.root,x]));
     const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:3,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
+    const sha256=hash(JSON.stringify({version:4,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||

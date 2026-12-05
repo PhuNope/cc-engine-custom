@@ -52,13 +52,16 @@ test('actual Vulkan GLSL compiler and SPIRV-Cross reflect graphics pass with cro
     assert.equal(pass.stages[0].entryPoint,'main');
     assert.deepEqual(pass.stages[0].inputs,[{location:0,type:'f32x2'}]);
     assert.deepEqual(pass.stages[1].outputs,[{location:0,type:'f32x4'}]);
-    assert.deepEqual(pass.bindings,[{group:0,binding:0,kind:'uniform-buffer',minBytes:16,visibility:['vertex','fragment']}]);
+    assert.deepEqual(pass.bindings.map(({bufferLayout,...rest})=>rest),[{group:0,binding:0,kind:'uniform-buffer',minBytes:16,visibility:['vertex','fragment']}]);
+    assert.deepEqual(pass.bindings[0].bufferLayout,[{name:'tint',type:'f32x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:null,rowMajor:false}]);
     assert.notEqual(run(fixture({factor:'3.0'})).passes[0].key,pass.key);
 });
 test('actual compute compiler reflects workgroup and fixed storage buffer',()=>{
     const pass=run(fixture({kind:'compute'})).passes[0];
     assert.deepEqual(pass.stages[0].workgroupSize,[8,4,1]);
-    assert.deepEqual(pass.bindings,[{group:0,binding:1,kind:'storage-buffer',minBytes:128,visibility:['compute']}]);
+    assert.deepEqual(pass.bindings.map(({bufferLayout,...rest})=>rest),[{group:0,binding:1,kind:'storage-buffer',minBytes:128,visibility:['compute']}]);
+    assert.equal(pass.bindings[0].bufferLayout[0].arrayStride,4);
+    assert.equal(pass.bindings[0].bufferLayout[0].arrayCount,32);
 });
 test('real compiler reports broken source with source-number mapping',()=>{
     assert.throws(()=>run(fixture({f:fragment.replace('p.tint;','does_not_exist;')})),/glslang failed:[\s\S]*Source map/);
@@ -169,10 +172,12 @@ test('actual Cluster Build Effect compiles rate declarations and reflects runtim
     const pass=clusterFixture().run().passes[0];
     assert.equal(pass.stages[0].entryPoint,'main');
     assert.deepEqual(pass.stages[0].workgroupSize,[16,8,1]);
-    assert.deepEqual(pass.bindings,[
+    assert.deepEqual(pass.bindings.map(({bufferLayout,...rest})=>rest),[
         {group:0,binding:0,kind:'uniform-buffer',minBytes:176,visibility:['compute']},
         {group:0,binding:1,kind:'storage-buffer',minBytes:16,runtimeArray:{offset:0,stride:16},visibility:['compute']}
     ]);
+    assert.deepEqual(pass.bindings[0].bufferLayout.filter(m=>m.matrixStride!==null).map(m=>[m.name,m.type,m.offset,m.matrixStride]),[['cc_matView','f32m4x4',48,16],['cc_matProjInv','f32m4x4',112,16]]);
+    assert.equal(pass.bindings[1].bufferLayout[0].arrayCount,0);
 });
 test('rate layout is explicit and participates in toolchain identity',()=>{
     const good=clusterFixture(),changed=clusterFixture({binding:3});
@@ -184,6 +189,28 @@ test('rate layout is explicit and participates in toolchain identity',()=>{
 test('actual runtime storage array with fixed prefix reflects offset and stride',()=>{
     const c=compute.replace('uint value[32];','vec4 header; uint value[];');
     const pass=run(fixture({kind:'compute',c})).passes[0];
-    assert.deepEqual(pass.bindings[0],{group:0,binding:1,kind:'storage-buffer',minBytes:20,
+    const {bufferLayout,...binding}=pass.bindings[0];
+    assert.deepEqual(binding,{group:0,binding:1,kind:'storage-buffer',minBytes:20,
         runtimeArray:{offset:16,stride:4},visibility:['compute']});
+});
+
+test('actual separate texture and sampler reflect distinct Vulkan descriptors',()=>{
+    const f=fragment.replace('void main()', 'layout(set=0,binding=2) uniform texture2D tex;\nlayout(set=0,binding=3) uniform sampler samp;\nvoid main()')
+        .replace('*p.tint;','*p.tint*texture(sampler2D(tex,samp),uv);');
+    const pass=run(fixture({f})).passes[0];
+    assert.deepEqual(pass.bindings.filter(b=>b.binding>=2),[
+        {group:0,binding:2,kind:'separate-texture-2d-float',minBytes:0,visibility:['fragment']},
+        {group:0,binding:3,kind:'separate-sampler',minBytes:0,visibility:['fragment']}
+    ]);
+});
+test('actual compiler rejects same-size incompatible uniform member types across stages',()=>{
+    const f=fragment.replace('vec4 tint;','ivec4 tint;').replace('*p.tint;','*vec4(p.tint);');
+    assert.throws(()=>run(fixture({f})),/Incompatible reflected resource across stages/);
+});
+test('actual compiler preserves matrix order and array stride',()=>{
+    const c=compute.replace('uint value[32];','layout(row_major) mat3x2 transform; vec4 value[2];')
+        .replace('data.value[gl_LocalInvocationIndex]=gl_LocalInvocationIndex;','data.value[0]=vec4(data.transform[0],0,1);');
+    const layout=run(fixture({kind:'compute',c})).passes[0].bindings[0].bufferLayout;
+    assert.equal(layout[0].type,'f32m3x2');assert.equal(layout[0].rowMajor,true);
+    assert.equal(layout[0].matrixStride,16);assert.equal(layout[1].arrayCount,2);assert.equal(layout[1].arrayStride,16);
 });

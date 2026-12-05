@@ -73,3 +73,13 @@ test('runtime storage layout participates in pipeline identity and rejects inval
     binding.runtimeArray={offset:0,stride:16};binding.kind='uniform-buffer';
     assert.throws(()=>get(),/Invalid runtime storage array/);
 });
+
+test('typed member layouts affect PSO identity and validate offsets and strides',()=>{
+    const f=fixture(),get=()=>run(f).jobs.find(j=>j.descriptor.kind==='graphics');
+    const original=get(),binding=f.graphics.bindings.find(b=>b.kind==='uniform-buffer');
+    binding.bufferLayout=[{name:'m',type:'f32m4x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:16,rowMajor:false}];
+    const typed=get();assert.notEqual(typed.key,original.key);
+    binding.bufferLayout[0].rowMajor=true;assert.notEqual(get().key,typed.key);
+    binding.bufferLayout[0].matrixStride=12;assert.throws(()=>get(),/matrix stride/);
+    binding.bufferLayout[0].matrixStride=16;binding.bufferLayout[0].offset=4;assert.throws(()=>get(),/exceeds minimum range/);
+});
