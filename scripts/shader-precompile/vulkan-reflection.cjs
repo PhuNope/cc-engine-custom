@@ -5,6 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {spawnSync}=require('node:child_process');
 const {scanIncludes}=require('./shader-sources.cjs');
+const {createSpirvArtifactCache,validateSpirv}=require('./spirv-artifact-cache.cjs');
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const MAX_BYTES=8*1024*1024,MAX_DEPTH=32,MAX_EXPANSIONS=4096;
 const modes={vertex:'vert',fragment:'frag',compute:'comp'};
@@ -291,11 +292,13 @@ function normalizeCross(input,json) {
 // Actual compiler adapter for GLSL 450 and a restricted Cocos named raster subset.
 // No implicit descriptor bindings or full Cocos effect lowering.
 // No claim of hardware/backend qualification or persistent compiled artifact.
-function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[],cocosComputeLayouts=[]}) {
+function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[],cocosComputeLayouts=[],cacheDirectory}) {
+    const cache=cacheDirectory===undefined?null:createSpirvArtifactCache(cacheDirectory);
     const computeLayouts=readComputeBindings(cocosComputeLayouts),byCompute=new Map(computeLayouts.map(x=>[x.root,x]));
     const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:5,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
+    const sha256=hash(JSON.stringify({version:6,adapter:hash(fs.readFileSync(__filename)),
+        artifactCache:hash(fs.readFileSync(require.resolve('./spirv-artifact-cache.cjs'))),layouts,computeLayouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||
@@ -312,18 +315,32 @@ function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts
                 throw Error('Invalid compiler macro');
             macros.push('-D'+name+'='+(typeof value==='boolean'?Number(value):value));
         }
+        const {inputKey,...identity}=input;
+        if(hash(JSON.stringify(identity))!==inputKey)throw Error('Compiler stage input identity mismatch');
+        const compileIdentity=hash(JSON.stringify({version:1,inputKey,adapterSha256:sha256,
+            expandedSha256:hash(Buffer.from(expanded.source,'utf8')),macros,target:'vulkan1.1'}));
+        const cached=cache?.read(inputKey,compileIdentity);
         const temp=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-shader-'));
         try {
             const src=path.join(temp,'stage.'+modes[input.role]),out=path.join(temp,'stage.spv');
-            fs.writeFileSync(src,expanded.source,'utf8');
-            try {invoke(compiler.path,['-V','--target-env','vulkan1.1','-S',modes[input.role],...macros,'-o',out,src],temp,'glslang');}
-            catch(error){throw Error(error.message+'\nSource map (generated source number -> SHA-256): '+JSON.stringify(expanded.sourceMap));}
-            const size=fs.statSync(out).size;
-            if(size<20||size>MAX_BYTES||size%4)throw Error('Invalid compiled SPIR-V size');
-            const spv=fs.readFileSync(out);
-            if(spv.readUInt32LE(0)!==0x07230203)throw Error('Invalid SPIR-V magic');
+            let spv;
+            if(cached) {
+                spv=cached.bytes;
+                fs.writeFileSync(out,spv);
+            } else {
+                fs.writeFileSync(src,expanded.source,'utf8');
+                try {invoke(compiler.path,['-V','--target-env','vulkan1.1','-S',modes[input.role],...macros,'-o',out,src],temp,'glslang');}
+                catch(error){throw Error(error.message+'\nSource map (generated source number -> SHA-256): '+JSON.stringify(expanded.sourceMap));}
+                const size=fs.statSync(out).size;
+                if(size<20||size>MAX_BYTES||size%4)throw Error('Invalid compiled SPIR-V size');
+                spv=fs.readFileSync(out);validateSpirv(spv);
+            }
+            // Never trust cached reflection metadata: derive it again from
+            // the verified binary, then let the existing host validator run.
             const reflection=invoke(cross.path,[out,'--reflect'],temp,'SPIRV-Cross');
-            return normalizeCross(input,JSON.parse(reflection));
+            const result=normalizeCross(input,JSON.parse(reflection));
+            if(cache&&!cached)cache.publish(inputKey,compileIdentity,spv);
+            return result;
         } finally {fs.rmSync(temp,{recursive:true,force:true});}
     }
     return Object.freeze({sha256,reflect});

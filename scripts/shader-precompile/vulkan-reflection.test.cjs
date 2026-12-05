@@ -289,3 +289,33 @@ test('real compiler reflected compute PSO reaches the TypeScript GFX layout brid
     assert.equal(device.infos[0].bindings[0].descriptorType,gfx.DescriptorType.STORAGE_BUFFER);
     assert.equal(report.runtimeQualified,false);lease.destroy();
 });
+
+test('real compiler persists and reuses stage SPIR-V, invalidates changed shared include and rejects corruption',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createSpirvArtifactCache}=require('./spirv-artifact-cache.cjs');
+    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-real-cache-'));
+    t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+    const options={glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',cacheDirectory:directory};
+    const cached=createVulkanReflectionAdapter(options);
+    assert.equal(cached.sha256,adapter.sha256);
+    const compile=(f,a)=>reflectEffectPasses(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),f.selection,a);
+    const f=fixture(),first=compile(f,cached),cache=createSpirvArtifactCache(directory);
+    const keys=first.passes[0].stages.map(s=>s.inputKey);
+    assert.equal(keys.length,2);assert.equal(fs.readdirSync(directory).length,2);
+    for(const key of keys) {
+        const artifact=cache.read(key);
+        assert.equal(artifact.bytes.readUInt32LE(0),0x07230203);
+        assert.equal(artifact.record.artifactSha256,hash(artifact.bytes));
+    }
+    // New adapter instance simulates the next host build. Identical record
+    // identity and reflection, with no new publication.
+    const stamps=keys.map(key=>fs.statSync(path.join(directory,key+'.spv-cache')).mtimeMs);
+    assert.deepEqual(compile(f,createVulkanReflectionAdapter(options)),first);
+    assert.deepEqual(keys.map(key=>fs.statSync(path.join(directory,key+'.spv-cache')).mtimeMs),stamps);
+    const changed=compile(fixture({factor:'3.0'}),cached);
+    assert.ok(changed.passes[0].stages.every(s=>!keys.includes(s.inputKey)));
+    assert.equal(fs.readdirSync(directory).length,4);
+    const file=path.join(directory,keys[0]+'.spv-cache'),bad=fs.readFileSync(file);bad[bad.length-1]^=1;fs.writeFileSync(file,bad);
+    assert.throws(()=>compile(f,cached),/Compiled artifact SHA-256 mismatch/);
+});
