@@ -30,6 +30,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
         working-directory: scripts/shader-precompile
       - run: node --test scripts/shader-precompile/effect-yaml.test.cjs
+      - run: node --test scripts/shader-precompile/shader-variant-discovery.test.cjs
       - run: node --test scripts/shader-precompile/effect-reflection.test.cjs
       - run: node --test scripts/shader-precompile/gfx-runtime-layout.test.cjs
       - run: node --test scripts/shader-precompile/shader-compiler-cli.test.cjs
