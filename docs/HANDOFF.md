@@ -123,3 +123,6 @@
 - 2026-12-03 — README `engine-features`: bản sync, đủ 6 file. `exports/base.ts` đã re-export.
 - 2026-12-03 — Plan: user chỉ tải Dashboard; repo engine không nằm trong bước cài editor.
 - 2026-12-03 — Thêm development plan + handoff. Không đổi runtime.
+
+## Feature clipping and target qualification — 2026-12-05
+[FEATURE_CLIPPING_AND_PLATFORM_ROADMAP.md](FEATURE_CLIPPING_AND_PLATFORM_ROADMAP.md) controls FC0–FC8 across all V2 subsystems. FC0a planning-only engine catalog/resolver implemented; 5/5 local Node22.16.0 tests PASS, CI Linux/Windows pending. Actual stripping/engine integration, native and GPU qualification not done. Explicit dependency/preserve roots, target capability ceilings, no silent fallback, CP patch compatibility, actual size/real-device gates. M5 real host remains critical; next FC0b/FC1 after actual module contract. No tag/release.
