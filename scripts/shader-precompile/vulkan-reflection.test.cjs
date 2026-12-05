@@ -214,3 +214,33 @@ test('actual compiler preserves matrix order and array stride',()=>{
     assert.equal(layout[0].type,'f32m3x2');assert.equal(layout[0].rowMajor,true);
     assert.equal(layout[0].matrixStride,16);assert.equal(layout[1].arrayCount,2);assert.equal(layout[1].arrayStride,16);
 });
+
+test('real compiler reflection drives strict graphics PSO validation',()=>{
+    const {planReflectedPipelines}=require('./reflected-pipeline-plan.cjs');
+    const f=fixture(),stages=f.selection.passes[0].stages;
+    const p={package:'dlc',id:'graphics',kind:'graphics',
+        stages:{vertex:{planKey:stages.vertex,entryPoint:'main'},fragment:{planKey:stages.fragment,entryPoint:'main'}},
+        bindings:[{group:0,binding:0,kind:'uniform-buffer',minBytes:16,visibility:['vertex','fragment'],
+            bufferLayout:[{name:'tint',type:'f32x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:null,rowMajor:false}]}],
+        vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],
+        depthStencil:null,sampleCount:1};
+    const plan=()=>planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+        {version:1,pipelines:[{technique:0,pass:0,pipeline:p}]},adapter);
+    const result=plan();assert.equal(result.runtimeQualified,false);
+    assert.equal(result.jobs[0].gfx.attributes[0].format,'RG32F');
+    assert.equal(result.jobs[0].gfx.bindings[0].descriptorType,'UNIFORM_BUFFER');
+    p.bindings[0].bufferLayout[0].type='i32x4';
+    assert.throws(plan,/resource layout does not match/);
+});
+test('real compute compiler drives strict compute PSO and workgroup projection',()=>{
+    const {planReflectedPipelines}=require('./reflected-pipeline-plan.cjs');
+    const f=fixture({kind:'compute'}),stages=f.selection.passes[0].stages;
+    const p={package:'dlc',id:'compute',kind:'compute',stages:{compute:{planKey:stages.compute,entryPoint:'main'}},
+        bindings:[{group:0,binding:1,kind:'storage-buffer',minBytes:128,visibility:['compute'],
+            bufferLayout:[{name:'value',type:'u32',offset:0,arrayCount:32,arrayStride:4,matrixStride:null,rowMajor:false}]}]};
+    const result=planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+        {version:1,pipelines:[{technique:0,pass:0,pipeline:p}]},adapter);
+    assert.deepEqual(result.jobs[0].gfx.workgroupSize,[8,4,1]);
+    assert.equal(result.jobs[0].gfx.bindings[0].descriptorType,'STORAGE_BUFFER');
+});
