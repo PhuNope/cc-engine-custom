@@ -65,7 +65,7 @@ function depthStencil(value) {
     }
     return {format,depthWrite:bool(value.depthWrite,'depth write'),depthCompare:one(value.depthCompare,comparisons,'depth compare'),stencil};
 }
-const bindingKinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','storage-texture-2d-rgba8unorm-write'];
+const bindingKinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','storage-texture-2d-rgba8unorm-write'];
 function bindingLayout(value,stages,target) {
     const used=new Set();
     return array(value,64,'resource bindings').map(b=>{
@@ -73,6 +73,7 @@ function bindingLayout(value,stages,target) {
         const group=integer(b.group,0,3,'binding group'),binding=integer(b.binding,0,31,'binding index'),key=group+':'+binding;
         if(used.has(key))throw Error('Duplicate resource binding: '+key);used.add(key);
         const kind=one(b.kind,bindingKinds,'binding kind');
+        if(target==='web-webgpu'&&kind==='combined-texture-2d-float')throw Error('Combined texture/sampler is unsupported for '+target);
         if(['web-webgl2','android-gles3'].includes(target)&&kind.includes('storage'))throw Error('Unsupported storage binding for '+target);
         const visibility=array(b.visibility,stages.length,'stage visibility').map(v=>one(v,stages,'stage visibility')).sort(order);
         if(!visibility.length||new Set(visibility).size!==visibility.length)throw Error('Invalid stage visibility');

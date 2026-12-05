@@ -29,7 +29,7 @@ function identifier(value) {
     return value;
 }
 const types=['f32','f32x2','f32x3','f32x4','i32','i32x2','i32x3','i32x4','u32','u32x2','u32x3','u32x4'];
-const kinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','storage-texture-2d-rgba8unorm-write'];
+const kinds=['uniform-buffer','read-only-storage-buffer','storage-buffer','sampler','non-filtering-sampler','comparison-sampler','texture-2d-float','texture-2d-unfilterable-float','texture-2d-depth','combined-texture-2d-float','storage-texture-2d-rgba8unorm-write'];
 function locations(value) {
     const seen=new Set();
     return list(value,32,'stage locations').map(item=>{
@@ -46,6 +46,7 @@ function resources(value,target) {
         const group=integer(item.group,0,3,'resource group'),binding=integer(item.binding,0,31,'resource binding');
         const key=group+':'+binding,kind=item.kind;
         if(seen.has(key)||!kinds.includes(kind))throw Error('Duplicate or unsupported resource binding');
+        if(target==='web-webgpu'&&kind==='combined-texture-2d-float')throw Error('Combined texture/sampler is unsupported for '+target);
         if(['web-webgl2','android-gles3'].includes(target)&&kind.includes('storage'))
             throw Error('Unsupported reflected storage resource for '+target);
         seen.add(key);

@@ -66,7 +66,74 @@ test('real compiler reports broken source with source-number mapping',()=>{
 test('real compiler reflection rejects mismatched varying and unsupported resource category',()=>{
     const mismatch=fragment.replace('in vec2 uv','in vec3 uv').replace('scale(uv)','scale(uv.xy)');
     assert.throws(()=>run(fixture({f:mismatch})),/interface mismatch/);
-    const unsupported=fragment.replace('void main()', 'layout(set=0,binding=2) uniform sampler2D tex;\nvoid main()')
+    const unsupported=fragment.replace('void main()', 'layout(set=0,binding=2) uniform samplerCube tex;\nvoid main()')
+        .replace('*p.tint;','*p.tint*texture(tex,vec3(uv,1));');
+    assert.throws(()=>run(fixture({f:unsupported})),/Unsupported combined texture\/sampler type/);
+});
+
+test('actual combined sampler2D reflection keeps a single descriptor binding',()=>{
+    const f=fragment.replace('void main()', 'layout(set=0,binding=2) uniform sampler2D tex;\nvoid main()')
         .replace('*p.tint;','*p.tint*texture(tex,uv);');
-    assert.throws(()=>run(fixture({f:unsupported})),/Unsupported reflected category: textures/);
+    const pass=run(fixture({f})).passes[0];
+    assert.deepEqual(pass.bindings.find(x=>x.binding===2),
+        {group:0,binding:2,kind:'combined-texture-2d-float',minBytes:0,visibility:['fragment']});
+});
+
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const assets=join(__dirname,'../../editor/assets');
+function spriteFixture({omitLocation=false}={}) {
+    const bytes=readFileSync(join(assets,'effects/for2d/builtin-sprite.effect'));
+    const effect=extractEffectSource(bytes),artifacts=[],sources=[],data=new Map(),chunks=new Map();
+    function put(pkg,id,kind,text,includes) {
+        const buf=Buffer.from(text),sha256=hash(buf);
+        if(data.has(sha256))throw Error('Duplicate fixture source');
+        data.set(sha256,buf);
+        artifacts.push({sha256,bytes:buf.length,dependencies:[...new Set(includes.map(i=>i.sha256))]});
+        sources.push({sha256,package:pkg,id,kind,includes});return sha256;
+    }
+    const {scanIncludes}=require('./shader-sources.cjs');
+    function chunk(name) {
+        if(chunks.has(name))return chunks.get(name);
+        const text=readFileSync(join(assets,'chunks',name+'.chunk'),'utf8');
+        const includes=scanIncludes(text).map(name=>({name,sha256:chunk(name)}));
+        const id=put('shared',name,'chunk',text,includes);chunks.set(name,id);return id;
+    }
+    const variants=effect.programs.map(program=>({
+        program:program.id,artifactSha256:put('dlc',program.id,'program',program.source,
+            program.includes.map(name=>({name,sha256:chunk(name)}))),
+        kind:'raster',requires:['ui'],defines:{USE_LOCAL:false,SAMPLE_FROM_RT:false,USE_PIXEL_ALIGNMENT:false,
+            USE_TEXTURE:true,IS_GRAY:false,USE_ALPHA_TEST:false,CC_USE_EMBEDDED_ALPHA:false}
+    }));
+    const loc=(direction,name,location)=>({direction,name,location});
+    const locations=[loc('in','a_position',0),loc('in','a_texCoord',1),loc('in','a_color',2),loc('out','color',0),loc('out','uv0',1)];
+    if(omitLocation)locations.pop();
+    const spriteAdapter=createVulkanReflectionAdapter({
+        glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',
+        cocosLayouts:[{root:variants[0].artifactSha256,role:'vertex',locations},
+            {root:variants[1].artifactSha256,role:'fragment',locations:[loc('in','color',0),loc('in','uv0',1)]}]
+    });
+    const request={version:1,features:{version:1,target:'linux-vulkan',enable:['ui']},toolchainSha256:spriteAdapter.sha256,
+        boot:[],onDemand:['dlc'],packages:[{id:'shared',dependencies:[],variants:[]},
+            {id:'dlc',dependencies:['shared'],variants}]};
+    const plan=planShaders(request),key=name=>plan.jobs.find(j=>j.variant.program===name).key;
+    return {spriteAdapter,run:()=>reflectEffectPasses(request,{package:'dlc',id:'builtin-sprite',sha256:hash(bytes),externals:[]},
+        bytes,{version:1,artifacts},{version:1,sources},id=>data.get(id),
+        {version:1,passes:[{technique:0,pass:0,stages:{vertex:key('sprite-vs'),fragment:key('sprite-fs')}}]},spriteAdapter)};
+}
+test('actual repository Sprite Effect compiles named entries and textured variant with real shared chunks',()=>{
+    const pass=spriteFixture().run().passes[0];
+    assert.deepEqual(pass.stages.map(s=>s.entryPoint),['vert','frag']);
+    assert.deepEqual(pass.stages[0].inputs,[{location:0,type:'f32x3'},{location:1,type:'f32x2'},{location:2,type:'f32x4'}]);
+    assert.deepEqual(pass.stages[1].inputs,[{location:0,type:'f32x4'},{location:1,type:'f32x2'}]);
+    assert.deepEqual(pass.stages[1].outputs,[{location:0,type:'f32x4'}]);
+    assert.ok(pass.bindings.some(b=>b.group===0&&b.binding===1&&b.kind==='uniform-buffer'));
+    assert.deepEqual(pass.bindings.find(b=>b.group===2&&b.binding===12),
+        {group:2,binding:12,kind:'combined-texture-2d-float',minBytes:0,visibility:['fragment']});
+});
+test('missing named-stage location is rejected and layout changes adapter identity',()=>{
+    const good=spriteFixture(),bad=spriteFixture({omitLocation:true});
+    assert.notEqual(good.spriteAdapter.sha256,bad.spriteAdapter.sha256);
+    assert.throws(()=>bad.run(),/Missing or unsupported explicit Cocos location/);
 });

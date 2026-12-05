@@ -11,7 +11,7 @@ const modes={vertex:'vert',fragment:'frag',compute:'comp'};
 const types={float:'f32',vec2:'f32x2',vec3:'f32x3',vec4:'f32x4',
     int:'i32',ivec2:'i32x2',ivec3:'i32x3',ivec4:'i32x4',
     uint:'u32',uvec2:'u32x2',uvec3:'u32x3',uvec4:'u32x4'};
-const supportedKeys=new Set(['entryPoints','types','inputs','outputs','ubos','ssbos']);
+const supportedKeys=new Set(['entryPoints','types','inputs','outputs','ubos','ssbos','textures']);
 function fileIdentity(file) {
     if(typeof file!=='string'||!path.isAbsolute(file))throw Error('Compiler executable must be an absolute path');
     const resolved=fs.realpathSync(file),stat=fs.statSync(resolved);
@@ -29,9 +29,36 @@ function invoke(executable,args,cwd,label) {
 // Conservative include expansion. Only standalone literal directives are
 // accepted; comments are masked for detection, never treated as directives.
 // Preserve conditional branches for glslang's actual macro preprocessor.
-function expandSource(input,context) {
+// Lower only explicitly mapped, single-line scalar/vector declarations.
+// Layout policy is provided by the host and hashed into adapter identity;
+// never infer Vulkan locations from per-stage declaration order.
+function readLayouts(value) {
+    if(!Array.isArray(value)||value.length>256)throw Error('Invalid Cocos location layouts');
+    const seen=new Set();
+    return value.map(item=>{
+        if(!item||typeof item.root!=='string'||!/^[a-f0-9]{64}$/.test(item.root)||
+            !Object.hasOwn(modes,item.role)||item.role==='compute'||!Array.isArray(item.locations)||item.locations.length>64)
+            throw Error('Invalid Cocos location layout');
+        const key=item.root+':'+item.role;
+        if(seen.has(key))throw Error('Duplicate Cocos location layout');seen.add(key);
+        const names=new Set(),slots=new Set();
+        const locations=item.locations.map(loc=>{
+            if(!loc||!['in','out'].includes(loc.direction)||typeof loc.name!=='string'||
+                !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(loc.name)||!Number.isInteger(loc.location)||loc.location<0||loc.location>31)
+                throw Error('Invalid Cocos interface location');
+            const name=loc.direction+':'+loc.name,slot=loc.direction+':'+loc.location;
+            if(names.has(name)||slots.has(slot))throw Error('Duplicate Cocos interface location');
+            names.add(name);slots.add(slot);
+            return {direction:loc.direction,name:loc.name,location:loc.location};
+        }).sort((a,b)=>a.direction.localeCompare(b.direction)||a.location-b.location);
+        return {root:item.root,role:item.role,locations};
+    }).sort((a,b)=>a.root.localeCompare(b.root)||a.role.localeCompare(b.role));
+}
+function expandSource(input,context,layout) {
     const ids=new Map(),active=new Set(),output=[];
     let bytes=0,expansions=0;
+    const used=new Set(),locations=new Map((layout?.locations??[]).map(loc=>[loc.direction+':'+loc.name,loc.location]));
+    const named=input.entryPoint!==null&&input.entryPoint!=='main';
     function append(line) {
         bytes+=Buffer.byteLength(line,'utf8')+1;
         if(bytes>MAX_BYTES)throw Error('Expanded shader source limit exceeded');
@@ -51,8 +78,11 @@ function expandSource(input,context) {
         const raw=source.split(/\r\n|\n|\r/);
         const masked=source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'/g,
             token=>token.startsWith('/')?token.replace(/[^\r\n]/g,' '):token).split(/\r\n|\n|\r/);
-        if(depth===0&&!/^\s*#\s*version\s+450(?:\s+core)?\s*$/m.test(masked.join('\n')))
-            throw Error('Vulkan adapter requires explicit GLSL #version 450');
+        if(depth===0&&!/^\s*#\s*version\s+450(?:\s+core)?\s*$/m.test(masked.join('\n'))) {
+            if(!named||/^\s*#\s*version\b/m.test(masked.join('\n')))
+                throw Error('Vulkan adapter requires explicit GLSL #version 450');
+            append('#version 450');append('#line 1 0');
+        }
         for(let i=0;i<raw.length;i++) {
             const directive=/^\s*#\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(masked[i])?.[1];
             if(directive==='include') {
@@ -66,13 +96,55 @@ function expandSource(input,context) {
                 continue;
             }
             if(directive==='version'&&depth!==0)throw Error('Included shader cannot declare #version');
+            if(directive==='pragma'&&named) {
+                const line=masked[i].trim();
+                if(/^#\s*pragma\s+builtin\((global|local)\)$/.test(line)) {
+                    // The descriptor is already explicit; the annotation alone
+                    // must not allocate or alter any descriptor set/binding.
+                    const next=masked.slice(i+1).find(x=>x.trim());
+                    if(!next||!/\blayout\s*\([^)]*\bset\s*=\s*\d+[^)]*\bbinding\s*=\s*\d+[^)]*\)\s*uniform\b/.test(next))
+                        throw Error('Cocos builtin annotation requires explicit set/binding');
+                    append('');continue;
+                }
+                const define=/^#\s*pragma\s+define\s+([A-Za-z_][A-Za-z0-9_]*(?:\([A-Za-z0-9_, \t]*\))?)\s+(.+)$/.exec(line);
+                if(define){append('#define '+define[1]+' '+define[2]);continue;}
+                const meta=/^#\s*pragma\s+define-meta\s+([A-Za-z_][A-Za-z0-9_]*)\s+default\(-?\d+\)$/.exec(line);
+                if(meta) {
+                    // Do not guess device defaults: active variants must
+                    // explicitly supply each referenced metadata macro.
+                    append('#ifndef '+meta[1]);append('#error Missing Cocos macro '+meta[1]);append('#endif');
+                    append('#line '+(i+2)+' '+sourceNumber(id));continue;
+                }
+                throw Error('Unsupported Cocos pragma: '+line);
+            }
             if(directive&&!['version','define','undef','if','ifdef','ifndef','elif','else','endif','error'].includes(directive))
                 throw Error('Unsupported GLSL directive: '+directive);
+            const declaration=/^\s*(in|out)\s+([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;\s*$/.exec(masked[i]);
+            if(named&&declaration) {
+                const key=declaration[1]+':'+declaration[3];
+                if(!Object.hasOwn(types,declaration[2])||!locations.has(key)||used.has(key))
+                    throw Error('Missing or unsupported explicit Cocos location: '+key);
+                used.add(key);append('layout(location='+locations.get(key)+') '+raw[i]);continue;
+            }
             append(raw[i]);
         }
         active.delete(id);
     }
     sourceNumber(input.root);expand(input.root,0);
+    if(named) {
+        if(used.size!==locations.size)throw Error('Unused Cocos interface location');
+        // glslang validates the named function signature and duplicate main.
+        // The real SPIR-V entry remains main; the source entry is reported
+        // separately by the existing reflection contract.
+        append('#line 1 '+sourceNumber(input.root));
+        if(input.role==='vertex')append('void main() { gl_Position = '+input.entryPoint+'(); }');
+        else if(input.role==='fragment') {
+            if([...locations].some(([key,loc])=>key.startsWith('out:')&&loc===0))
+                throw Error('Cocos generated fragment output location conflict');
+            append('layout(location=0) out vec4 cocos_generated_fragment_color;');
+            append('void main() { cocos_generated_fragment_color = '+input.entryPoint+'(); }');
+        } else throw Error('Named compute entry is not supported');
+    }
     return {source:output.join('\n'),sourceMap:[...ids].map(([sha256,number])=>({number,sha256}))};
 }
 function list(value,label) {
@@ -119,6 +191,12 @@ function normalizeCross(input,json) {
             resources.push({group:item.set,binding:item.binding,kind:key==='ssbos'&&item.readonly?'read-only-storage-buffer':kind,minBytes:item.block_size});
         }
     }
+    for(const item of list(json.textures,'combined textures')) {
+        noArray(item);
+        if(item.type!=='sampler2D'||!Number.isInteger(item.set)||!Number.isInteger(item.binding))
+            throw Error('Unsupported combined texture/sampler type');
+        resources.push({group:item.set,binding:item.binding,kind:'combined-texture-2d-float',minBytes:0});
+    }
     let workgroupSize=null;
     if(input.role==='compute') {
         if(!Array.isArray(entry.workgroup_size)||entry.workgroup_size.length!==3||
@@ -127,24 +205,26 @@ function normalizeCross(input,json) {
             throw Error('Unsupported compute workgroup specialization');
         workgroupSize=entry.workgroup_size;
     }
-    return {inputKey:input.inputKey,role:input.role,entryPoint:entry.name,
+    return {inputKey:input.inputKey,role:input.role,entryPoint:input.entryPoint??entry.name,
         inputs:interfaceLocations(json.inputs),outputs:interfaceLocations(json.outputs),resources,workgroupSize};
 }
 
-// Actual compiler adapter for native-style GLSL 450 main() stages only.
-// No Cocos named-entry wrappers, implicit bindings or full effect lowering.
+// Actual compiler adapter for GLSL 450 and a restricted Cocos named raster subset.
+// No implicit descriptor bindings or full Cocos effect lowering.
 // No claim of hardware/backend qualification or persistent compiled artifact.
-function createVulkanReflectionAdapter({glslangValidator,spirvCross}) {
+function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[]}) {
+    const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:1,adapter:hash(fs.readFileSync(__filename)),
+    const sha256=hash(JSON.stringify({version:2,adapter:hash(fs.readFileSync(__filename)),layouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||
-            !Object.hasOwn(modes,input.role)||(input.entryPoint!==null&&input.entryPoint!=='main'))
+            !Object.hasOwn(modes,input.role)||(input.entryPoint!==null&&
+                (typeof input.entryPoint!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(input.entryPoint))))
             throw Error('Unsupported Vulkan compiler input or entry point');
         if(fileIdentity(compiler.path).sha256!==compiler.sha256||fileIdentity(cross.path).sha256!==cross.sha256)
             throw Error('Compiler executable changed');
-        const expanded=expandSource(input,context),macros=[];
+        const expanded=expandSource(input,context,byStage.get(input.root+':'+input.role)),macros=[];
         for(const [name,value] of Object.entries(input.defines??{})) {
             if(!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)||
                 !(typeof value==='boolean'||Number.isSafeInteger(value)||(typeof value==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value))))
