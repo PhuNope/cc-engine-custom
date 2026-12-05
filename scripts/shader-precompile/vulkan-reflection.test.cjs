@@ -363,3 +363,45 @@ test('real compiler exports immutable manifest and raw SPIR-V with exact stage a
     assert.throws(()=>openCompiledBundle(dir,first.manifestSha256),/binary SHA-256 mismatch/);
     assert.throws(()=>openCompiledBundle(dir,'0'.repeat(64)),/manifest SHA-256 mismatch/);
 });
+
+test('real Shader Compiler CLI identifies, compiles, verifies and returns stable process diagnostics',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-cli-integration-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const cli=path.join(__dirname,'shader-compiler-cli.cjs');
+    function run(args,status=0) {
+        const result=spawnSync(process.execPath,[cli,...args],{encoding:'utf8',timeout:60000,maxBuffer:256*1024});
+        assert.ifError(result.error);assert.equal(result.status,status,result.stdout+result.stderr);
+        assert.equal(result.stderr,'');const response=JSON.parse(result.stdout);
+        assert.equal(response.version,1);assert.equal(response.ok,status===0);return response;
+    }
+    const options=path.join(root,'host.json'),cacheDirectory=path.join(root,'cache');
+    fs.writeFileSync(options,JSON.stringify({version:1,glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',cacheDirectory}));
+    const identity=run(['identify',options]).result;
+    assert.equal(identity.toolchainSha256,adapter.sha256);assert.equal(fs.existsSync(cacheDirectory),false);
+    const f=fixture({kind:'compute'}),p={package:'dlc',id:'cli-compute',kind:'compute',
+        stages:{compute:{planKey:f.selection.passes[0].stages.compute,entryPoint:'main'}},
+        bindings:[{group:0,binding:1,kind:'storage-buffer',minBytes:128,visibility:['compute'],
+            bufferLayout:[{name:'value',type:'u32',offset:0,arrayCount:32,arrayStride:4,matrixStride:null,rowMajor:false}]}]};
+    const source=path.join(root,'sources');fs.mkdirSync(source);
+    for(const [id,bytes] of f.data)fs.writeFileSync(path.join(source,id),bytes);
+    fs.writeFileSync(path.join(source,f.descriptor.sha256),f.bytes);
+    const request=path.join(root,'request.json'),input={version:1,request:f.request,effectDescriptor:f.descriptor,
+        artifactManifest:f.artifacts,sourceManifest:f.sources,pipelineManifest:{version:1,pipelines:[{technique:0,pass:0,pipeline:p}]}};
+    const save=()=>fs.writeFileSync(request,JSON.stringify(input));save();
+    const build=(name,status=0)=>run(['compile',request,source,path.join(root,name),options],status);
+    const first=build('first').result,second=build('second').result;
+    assert.equal(first.metrics.cacheMisses,1);assert.equal(second.metrics.cacheHits,1);
+    assert.equal(first.manifestSha256,second.manifestSha256);
+    assert.equal(first.pipelineCount,1);assert.equal(first.buildQualified,false);
+    const verified=run(['verify',path.join(root,'first'),first.manifestSha256]).result;
+    assert.equal(verified.manifestSha256,first.manifestSha256);assert.equal(verified.binaryBytes,first.binaryBytes);
+    assert.equal(build('first',1).diagnostics[0].code,'OUTPUT_EXISTS');
+    input.request.toolchainSha256='0'.repeat(64);save();
+    assert.equal(build('wrong-toolchain',1).diagnostics[0].code,'TOOLCHAIN_MISMATCH');
+    input.request.toolchainSha256=identity.toolchainSha256;save();
+    const shader=[...f.data.keys()][0],bad=Buffer.from(f.data.get(shader));bad[0]^=1;fs.writeFileSync(path.join(source,shader),bad);
+    assert.equal(build('bad-source',1).diagnostics[0].code,'SOURCE_HASH_MISMATCH');
+    assert.equal(fs.existsSync(path.join(root,'bad-source')),false);
+});
