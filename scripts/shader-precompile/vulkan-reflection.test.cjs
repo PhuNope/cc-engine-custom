@@ -275,3 +275,17 @@ test('actual compute compiler reflects runtime-sized particle struct and validat
     p.bindings[0].bufferLayout[1].members[0].members[1].type='i32x4';
     assert.throws(plan,/resource layout does not match/);
 });
+
+test('real compiler reflected compute PSO reaches the TypeScript GFX layout bridge',async()=>{
+    const {planReflectedPipelines}=require('./reflected-pipeline-plan.cjs');
+    const {loadRuntime,fakeDevice}=require('./gfx-runtime-test-support.cjs');
+    const f=fixture({kind:'compute'}),binding=run(f).passes[0].bindings[0];
+    const p={package:'dlc',id:'compute-runtime-layout',kind:'compute',
+        stages:{compute:{planKey:f.selection.passes[0].stages.compute,entryPoint:'main'}},bindings:[binding]};
+    const report=planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+        {version:1,pipelines:[{technique:0,pass:0,pipeline:p}]},adapter);
+    const {gfx,runtime}=await loadRuntime(),device=fakeDevice(gfx);
+    const lease=runtime.createReflectedPipelineLayout(device.device,{target:report.target,kind:p.kind,setCount:1,gfx:report.jobs[0].gfx});
+    assert.equal(device.infos[0].bindings[0].descriptorType,gfx.DescriptorType.STORAGE_BUFFER);
+    assert.equal(report.runtimeQualified,false);lease.destroy();
+});

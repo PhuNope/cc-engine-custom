@@ -130,3 +130,5 @@ polyfillCC.DepthStencilState = pso.DepthStencilState;
 polyfillCC.PipelineStateInfo = pso.PipelineStateInfo;
 
 import './deprecated-3.0.0';
+
+export * from './base/reflected-pipeline-layout';
