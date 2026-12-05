@@ -1,5 +1,10 @@
 # Comprehensive Engine capability roadmap — Unity 6 / Cocos Creator 3.8 benchmark
 
+## CURRENT POLICY — 2026-12-05: new runtime only
+
+[UNIFIED_RENDERING_CANVAS_VFX_ROADMAP.md](UNIFIED_RENDERING_CANVAS_VFX_ROADMAP.md) supersedes all earlier legacy-default/opt-in/dual-renderer/legacy-fallback requirements below. Rendering V2 is the sole shipping target; V0 chooses reuse/refactor scope, not whether to keep legacy. Old code/fixtures are migration references only. Remove obsolete renderer, preview/build and particle switches after replacement gates; no runtime legacy adapter. Offline conversion or diagnostic for old assets; preserve source backups and staged new-output rollback. New CPU simulation is explicit, not a GPU fallback. N0–N6 and P0–P9 add Canvas overlay without camera, world SpriteRenderer, unified particle and GPU Visual Effect Graph, collision and real target gates. No implementation in this planning session.
+
+
 Status: planned expansion requested by owner, 2026-12-03. This is a roadmap, not evidence of completed engine features. Preserve Cocos 3.8.8 TypeScript API and existing C++/JSB/PAL/platform runtime, and expand where measured needs justify it. No Rust game runtime, no Unity proprietary implementation or URP/HDRP port. Maintain Cocos license/attribution and dependency licenses. Upstream-compatible additive changes preferred; engine fork may evolve, with versioned migration when unavoidable.
 
 ## Research and baseline
@@ -22,7 +27,7 @@ Official documentation reviewed 2026-12-03:
 | Graphics | Pipeline tiers, shaders/materials, lighting, post-processing, profiling | gfx, rendering, GI, custom pipeline, effects, 2D and 3D | Capability profiles, test and optimize existing backends, not clone Unity pipelines E9 |
 | 2D/UI | Sprites, tilemaps, UI layout/text, input | SpriteFrame, atlas, sorting, tilemap, UI, text | Pixel fidelity, accessibility/localization and authoring parity E10 |
 | Animation | Clip/state machines, animation blending, Timeline and camera packages | Animation graph, skeletal/procedural, tween, Spine | Verify runtime graph/clip semantics, extend optional cinematic/camera abstractions E11 |
-| VFX/world | Particle systems, optional graph, terrain/LOD | particle/particle-2d, terrain | Build authoring contracts, profile CPU/GPU paths, optional graph spike E12 |
+| VFX/world | Particle systems, optional graph, terrain/LOD | particle/particle-2d, terrain | Build authoring contracts, profile CPU/GPU paths, first-class VFX Graph E12/P0–P9 |
 | Simulation/audio/input | 2D/3D physics, character controller, input, audio | Physics backends, input, audio | Verify backends/targets and provide stable configuration/debug adapters E13 |
 | Diagnostics | CPU/GPU/memory profiling, frame inspection | profiler/native instrumentation | Versioned telemetry, frame diagnostics, budget baselines E14 |
 | Advanced gameplay | Navigation, networking/multiplayer, data-oriented/jobs and optional packages | Core scene graph; audit each additional capability | Optional modules after measured need, no second ECS or default cloud dependency E15 |
@@ -59,7 +64,7 @@ All below planned. Each acceptance is a real engine/API test, not only presence 
 | E10.2 | UI runtime: anchors/widgets/layout, safe area/design resolution, focus/navigation, scroll/editbox, event routing, text rendering/font fallback, accessibility hooks and localization | E7/E13 | Multi-resolution, keyboard/touch, locale/RTL capability tests; actual UI event and layout |
 | E11.1 | Animation: clip/curve/keyframes/interpolation/tangent/events, animator graph/layers/blends/masks/transitions, playback/scrub contract | E8/E7 | Golden curve samples and graph transitions, loop/events and pause/step match authoring |
 | E11.2 | Skeletal/Spine and procedural animation, IK/retarget audit, tween sequences, camera rig/timeline/cutscene modules as optional utilities | E11.1/E9 | Imported rigs/clips and Spine on supported targets, deterministic timeline/seek and event tests |
-| E12.1 | Particle/trail: 2D/3D emitters, CPU/GPU paths, curves/gradients, deterministic seed where supported, bounds and preview controls | E9/E11 | Seeded fixture under defined tolerance, CPU fallback and measured particle budget |
+| E12.1 | Particle/trail: 2D/3D emitters, CPU/GPU paths, curves/gradients, deterministic seed where supported, bounds and preview controls | E9/E11 | Seeded fixture under defined tolerance, explicit new CPU mode and measured particle budget |
 | E12.2 | Terrain: heightmap/material/LOD, collider linkage, streamed/chunked terrain optional; graph-based effects/VFX compiler feasibility | E7/E9/E13 | Save/import/load and render/collision reference terrain, memory/LOD measurement; graph only after spike |
 | E13.1 | Physics: backend parity matrix (actual supported 2D/3D), rigidbodies/colliders/joints/character controller, fixed step, contact/trigger/query, layers/materials, debug shapes | E8/E6 | Collision/query/trigger/joint fixtures, step ordering and tolerance across supported backends; no unsupported determinism promise |
 | E13.2 | Input: action map/rebind, keyboard/touch/gamepad, focus and platform capability, event normalization; optional replay input trace | E6/E10 | Real browser/device input and rebind tests, focus/pause/no stuck keys |
