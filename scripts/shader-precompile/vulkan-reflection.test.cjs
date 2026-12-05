@@ -244,3 +244,34 @@ test('real compute compiler drives strict compute PSO and workgroup projection',
     assert.deepEqual(result.jobs[0].gfx.workgroupSize,[8,4,1]);
     assert.equal(result.jobs[0].gfx.bindings[0].descriptorType,'STORAGE_BUFFER');
 });
+
+test('actual compiler reflects nested uniform struct arrays across graphics stages',()=>{
+    const lower=s=>s.replace('layout(set=0,binding=0,std140) uniform Params { vec4 tint; } p;',
+        'struct Material { vec4 tint; }; struct Item { Material material; vec4 extra; }; layout(set=0,binding=0,std140) uniform Params { Item items[2]; } p;')
+        .replaceAll('p.tint','p.items[1].material.tint');
+    const binding=run(fixture({v:lower(vertex),f:lower(fragment)})).passes[0].bindings[0];
+    assert.equal(binding.minBytes,64);
+    const item=binding.bufferLayout[0];
+    assert.equal(item.type,'struct');assert.equal(item.arrayCount,2);assert.equal(item.arrayStride,32);
+    assert.equal(item.members[0].name,'material');assert.equal(item.members[0].members[0].name,'tint');
+    assert.equal(item.members[1].offset,16);
+});
+test('actual compute compiler reflects runtime-sized particle struct and validates strict PSO',()=>{
+    const {planReflectedPipelines}=require('./reflected-pipeline-plan.cjs');
+    const c=compute.replace('layout(set=0,binding=1,std430) buffer Result { uint value[32]; } data;',
+        'struct Motion { vec4 position; vec4 velocity; }; struct Particle { Motion motion; vec4 color; }; layout(set=0,binding=1,std430) buffer Result { vec4 header; Particle particles[]; } data;')
+        .replace('data.value[gl_LocalInvocationIndex]=gl_LocalInvocationIndex;',
+            'data.particles[gl_LocalInvocationIndex].motion.position += data.particles[gl_LocalInvocationIndex].motion.velocity;');
+    const f=fixture({kind:'compute',c}),binding=run(f).passes[0].bindings[0];
+    assert.equal(binding.minBytes,64);assert.deepEqual(binding.runtimeArray,{offset:16,stride:48});
+    const particle=binding.bufferLayout[1];
+    assert.equal(particle.type,'struct');assert.equal(particle.arrayCount,0);assert.equal(particle.arrayStride,48);
+    assert.equal(particle.members[0].members[1].offset,16);assert.equal(particle.members[1].offset,32);
+    const p={package:'dlc',id:'particle',kind:'compute',stages:{compute:{planKey:f.selection.passes[0].stages.compute,entryPoint:'main'}},
+        bindings:[structuredClone(binding)]};
+    const plan=()=>planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+        {version:1,pipelines:[{technique:0,pass:0,pipeline:p}]},adapter);
+    assert.deepEqual(plan().jobs[0].gfx.bindings[0].bufferLayout,binding.bufferLayout);
+    p.bindings[0].bufferLayout[1].members[0].members[1].type='i32x4';
+    assert.throws(plan,/resource layout does not match/);
+});

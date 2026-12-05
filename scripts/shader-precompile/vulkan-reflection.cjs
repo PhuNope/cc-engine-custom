@@ -204,31 +204,42 @@ function interfaceLocations(items) {
     });
 }
 function reflectedBlock(typeId,definitions,allowRuntime) {
-    const definition=definitions?.[typeId];
-    if(!definition||!Array.isArray(definition.members)||!definition.members.length||definition.members.length>1024)
-        throw Error('Unsupported reflected block type');
-    let runtimeArray;
-    const bufferLayout=definition.members.map((member,index)=>{
-        if(member.physical_pointer||member.array_size_is_literal?.some(x=>x!==true))
-            throw Error('Unsupported specialized block array or pointer');
-        const matrix=typeof member.type==='string'&&/^mat([234])(?:x([234]))?$/.exec(member.type);
-        const type=Object.hasOwn(types,member.type)?types[member.type]:matrix?'f32m'+matrix[1]+'x'+(matrix[2]??matrix[1]):null;
-        if(!type)throw Error('Unsupported reflected buffer member type: '+member.type);
-        const array=member.array??[];
-        if(!Array.isArray(array)||array.length>1||array.some(n=>!Number.isSafeInteger(n)||n<0))
-            throw Error('Unsupported reflected block array');
-        const arrayCount=array.length?array[0]:null;
-        if(arrayCount===0) {
-            if(!allowRuntime||matrix||index!==definition.members.length-1||
-                !Number.isSafeInteger(member.offset)||member.offset<0||
-                !Number.isSafeInteger(member.array_stride)||member.array_stride<4)
-                throw Error('Unsupported runtime block array');
-            runtimeArray={offset:member.offset,stride:member.array_stride};
-        }
-        return {name:member.name,type,offset:member.offset,arrayCount,
-            arrayStride:arrayCount===null?null:member.array_stride,matrixStride:matrix?member.matrix_stride:null,
-            rowMajor:member.row_major===true};
-    });
+    const active=new Set();
+    let runtimeArray,count=0;
+    function readMembers(id,depth) {
+        if(depth>16||active.has(id))throw Error('Cyclic or excessively nested reflected block');
+        const definition=definitions?.[id];
+        if(!definition||!Array.isArray(definition.members)||!definition.members.length||definition.members.length>1024)
+            throw Error('Unsupported reflected block type');
+        active.add(id);
+        const result=definition.members.map((member,index)=>{
+            if(++count>4096)throw Error('Reflected block member limit exceeded');
+            if(member.physical_pointer||member.array_size_is_literal?.some(x=>x!==true))
+                throw Error('Unsupported specialized block array or pointer');
+            const matrix=typeof member.type==='string'&&/^mat([234])(?:x([234]))?$/.exec(member.type);
+            const struct=typeof member.type==='string'&&/^_\d+$/.test(member.type)&&
+                Object.hasOwn(definitions??{},member.type);
+            const type=Object.hasOwn(types,member.type)?types[member.type]:
+                matrix?'f32m'+matrix[1]+'x'+(matrix[2]??matrix[1]):struct?'struct':null;
+            if(!type)throw Error('Unsupported reflected buffer member type: '+member.type);
+            const array=member.array??[];
+            if(!Array.isArray(array)||array.length>1||array.some(n=>!Number.isSafeInteger(n)||n<0))
+                throw Error('Unsupported reflected block array');
+            const arrayCount=array.length?array[0]:null;
+            if(arrayCount===0) {
+                if(!allowRuntime||depth!==0||matrix||index!==definition.members.length-1||
+                    !Number.isSafeInteger(member.offset)||member.offset<0||
+                    !Number.isSafeInteger(member.array_stride)||member.array_stride<4)
+                    throw Error('Unsupported runtime block array');
+                runtimeArray={offset:member.offset,stride:member.array_stride};
+            }
+            return {name:member.name,type,offset:member.offset,arrayCount,
+                arrayStride:arrayCount===null?null:member.array_stride,matrixStride:matrix?member.matrix_stride:null,
+                rowMajor:member.row_major===true,...(struct?{members:readMembers(member.type,depth+1)}:{})};
+        });
+        active.delete(id);return result;
+    }
+    const bufferLayout=readMembers(typeId,0);
     return {runtimeArray,bufferLayout};
 }
 function normalizeCross(input,json) {
@@ -284,7 +295,7 @@ function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts
     const computeLayouts=readComputeBindings(cocosComputeLayouts),byCompute=new Map(computeLayouts.map(x=>[x.root,x]));
     const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:4,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
+    const sha256=hash(JSON.stringify({version:5,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||

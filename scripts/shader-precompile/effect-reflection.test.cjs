@@ -190,3 +190,45 @@ test('GFX symbolic projection agrees with audited TypeScript enum members',()=>{
     for(const flag of job.gfx.bindings[0].stageFlags)assert.match(enumBody('ShaderStageFlagBit'),new RegExp('\\b'+flag+'\\s*='));
     for(const a of [...job.gfx.attributes,...job.gfx.colorTargets])assert.match(enumBody('Format'),new RegExp('\\b'+a.format+'\\s*,'));
 });
+
+const {normalizeBufferLayout}=require('./typed-buffer-layout.cjs');
+const structMember=(name,offset,members,arrayCount=null,arrayStride=null)=>({
+    name,type:'struct',offset,arrayCount,arrayStride,matrixStride:null,rowMajor:false,members
+});
+test('nested layouts preserve relative offsets and validate bounded struct elements',()=>{
+    const field={...typedMember,name:'position'};
+    const inner=structMember('transform',16,[field]);
+    const particle=structMember('particles',0,[{...field,name:'color'},inner],2,32);
+    const normalized=normalizeBufferLayout([particle],'storage-buffer',64);
+    assert.deepEqual(normalized,[particle]);
+    normalized[0].members[1].members[0].offset=4;
+    assert.equal(particle.members[1].members[0].offset,0);
+    const bad=structuredClone(particle);bad.arrayStride=16;
+    assert.throws(()=>normalizeBufferLayout([bad],'storage-buffer',64),/range|offset|stride/);
+    const overlap=structuredClone(particle);overlap.members[1].offset=12;
+    assert.throws(()=>normalizeBufferLayout([overlap],'storage-buffer',64),/Overlapping/);
+});
+test('nested layout rejects cycle, excessive depth, repeated expansion and nested runtime arrays',()=>{
+    const cycle=[];cycle.push(structMember('cycle',0,cycle));
+    assert.throws(()=>normalizeBufferLayout(cycle,'storage-buffer',64),/Cyclic/);
+    let deep=[{...typedMember}];
+    for(let i=0;i<18;i++)deep=[structMember('child',0,deep)];
+    assert.throws(()=>normalizeBufferLayout(deep,'storage-buffer',64),/nested/);
+    let wide=[{...typedMember}];
+    for(let i=0;i<12;i++)wide=[structMember('left',0,wide),structMember('right',16*2**i,wide)];
+    assert.throws(()=>normalizeBufferLayout(wide,'storage-buffer',65536),/member limit/);
+    const tail=structMember('particles',0,[{...typedMember,arrayCount:0,arrayStride:16}],0,16);
+    assert.throws(()=>normalizeBufferLayout([tail],'storage-buffer',16,{offset:0,stride:16}),/Runtime member/);
+});
+test('strict reflected PSO preserves nested buffer evidence and rejects same-size child mismatch',()=>{
+    const f=psoFixture(),layout=[structMember('material',0,[{...typedMember}])];
+    f.pipeline.bindings[0].bufferLayout=structuredClone(layout);
+    const reflect=input=>{const raw=typedResponse(input);raw.resources[0].bufferLayout=structuredClone(layout);return raw;};
+    const report=psoRun(f,reflect);
+    assert.deepEqual(report.jobs[0].gfx.bindings[0].bufferLayout,layout);
+    f.pipeline.bindings[0].bufferLayout[0].members[0].type='i32x4';
+    assert.throws(()=>psoRun(f,reflect),/resource layout does not match/);
+    assert.throws(()=>psoRun(f,input=>{
+        const raw=reflect(input);if(input.role==='fragment')raw.resources[0].bufferLayout[0].members[0].type='i32x4';return raw;
+    }),/Incompatible reflected resource/);
+});
