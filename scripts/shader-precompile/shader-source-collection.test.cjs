@@ -1,0 +1,93 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{createHash}=require('node:crypto');
+const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+const {writeShaderSourceBatch}=require('./shader-source-batch-output.cjs');
+const {bindShaderSources,scanIncludes}=require('./shader-sources.cjs');
+const {extractEffectSource}=require('./effect-source.cjs');
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+const root=path.join(__dirname,'../../editor/assets');
+function fixture() {
+    const data=new Map(),reads=new Map();
+    const put=b=>{const bytes=Buffer.from(b),id=hash(bytes);data.set(id,bytes);return id;};
+    const effect=put('CCEffect %{\n  techniques:\n  - passes:\n    - compute: kernel\n}%\nCCProgram kernel %{\n#version 450\n#include <shared/a>\nvoid main() {}\n}%\n');
+    const request={version:1,features:{version:1,target:'linux-vulkan',enable:['ui']},toolchainSha256:'a'.repeat(64),boot:[],onDemand:['dlc'],
+        packages:[{id:'dlc',dependencies:['shared'],variants:[]},{id:'shared',dependencies:['base'],variants:[]},{id:'base',dependencies:[],variants:[]},
+            {id:'unused',dependencies:[],variants:[]}]};
+    const catalog={version:1,effects:[{uuid,descriptor:{package:'dlc',id:'fx',sha256:effect,externals:[]},requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'runtime',effectUuid:uuid,technique:0,defines:[{MODE:1}]},
+            {package:'dlc',id:'other',effectUuid:uuid,technique:0,defines:[{MODE:2}]}]};
+    const chunks={version:1,chunks:[{package:'shared',id:'shared/a',sha256:put('#include <common/b>\n')},
+        {package:'base',id:'common/b',sha256:put('float v = 1.0;\n')},{package:'unused',id:'shared/a',sha256:'f'.repeat(64)}]};
+    const collect=()=>createShaderSourceCollection(request,catalog,chunks,id=>{reads.set(id,(reads.get(id)??0)+1);return data.get(id);});
+    return {request,catalog,chunks,data,reads,put,collect};
+}
+test('collect transitive chunks, generate isolated variant requests and reuse verified snapshots',t=>{
+    const f=fixture(),c=f.collect(),groups=c.discovery.groups;
+    assert.equal(groups.length,2);
+    const a=c.prepareBatch(groups[0].key),b=c.prepareBatch(groups[1].key);
+    assert.equal(a.report.artifactManifest.artifacts.length,3);
+    assert.equal(a.report.sourceIds.length,4);
+    assert.equal(a.report.request.packages.flatMap(p=>p.variants).length,1);
+    assert.notEqual(a.report.selection.passes[0].stages.compute,b.report.selection.passes[0].stages.compute);
+    assert.deepEqual(a.report.sourceManifest,b.report.sourceManifest);
+    assert.equal(f.reads.size,3);assert.ok([...f.reads.values()].every(n=>n===1));
+    const src=a.report.sourceManifest.sources.find(s=>s.id==='kernel');
+    const bound=bindShaderSources(a.report.request,a.report.artifactManifest,a.report.sourceManifest,a.readSource);
+    const shared=bound.resolveInclude(src.sha256,'shared/a');
+    assert.match(bound.resolveInclude(shared.sha256,'common/b').source,/1.0/);
+    const policy={id:'compute',bindings:[]},request=a.makeCompileRequest(policy);
+    assert.equal(request.pipelineManifest.pipelines[0].pipeline.stages.compute.entryPoint,'main');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-source-batch-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const out=path.join(dir,'output'),result=writeShaderSourceBatch(a,policy,out);
+    const bytes=fs.readFileSync(path.join(out,'request.json'));
+    assert.equal(hash(bytes),result.requestSha256);assert.deepEqual(JSON.parse(bytes),request);
+    assert.deepEqual(fs.readdirSync(path.join(out,'sources')).sort(),a.report.sourceIds);
+    assert.throws(()=>writeShaderSourceBatch(a,policy,out),/EEXIST/);
+    assert.throws(()=>a.readSource('f'.repeat(64)),/outside prepared/);
+    a.report.request.packages.length=0;
+    assert.deepEqual(a.makeCompileRequest(policy),request);
+    const binary=a.readSource(src.sha256);binary.fill(0);
+    assert.equal(hash(a.readSource(src.sha256)),src.sha256);
+});
+test('reject missing, ambiguous, inaccessible, cyclic and corrupted includes',()=>{
+    const check=(mutate,pattern)=>{
+        const f=fixture();mutate(f);const c=f.collect();
+        assert.throws(()=>c.prepareBatch(c.discovery.groups[0].key),pattern);
+    };
+    check(f=>f.chunks.chunks.splice(1,1),/Unresolved shader chunk/);
+    check(f=>f.chunks.chunks.push({package:'base',id:'shared/a',sha256:f.put('float x;\n')}),/Ambiguous shader chunk/);
+    check(f=>f.request.packages.find(p=>p.id==='shared').dependencies=[],/Unresolved shader chunk/);
+    check(f=>f.chunks.chunks[1].sha256=f.put('#include <common/b>\n'),/include cycle/);
+    check(f=>f.data.get(f.chunks.chunks[1].sha256)[0]^=1,/SHA-256 mismatch/);
+});
+test('actual Sprite programs and transitive repository chunks collected without manual manifests',()=>{
+    const f=fixture(),bytes=fs.readFileSync(path.join(root,'effects/for2d/builtin-sprite.effect'));
+    f.catalog.effects[0].descriptor.sha256=f.put(bytes);
+    f.catalog.effects[0].defaults={USE_LOCAL:false,SAMPLE_FROM_RT:false,USE_PIXEL_ALIGNMENT:false,USE_ALPHA_TEST:false};
+    f.catalog.retained=[];f.catalog.materials=[{package:'dlc',id:'sprite',sha256:f.put(fs.readFileSync(path.join(root,'default_materials/ui-sprite-material.mtl')))}];
+    f.chunks.chunks=[];const seen=new Set();
+    function catalogChunk(name) {
+        if(seen.has(name))return;seen.add(name);
+        const text=fs.readFileSync(path.join(root,'chunks',name+'.chunk'),'utf8');
+        f.chunks.chunks.push({package:'shared',id:name,sha256:f.put(text)});
+        for(const include of scanIncludes(text))catalogChunk(include);
+    }
+    for(const program of extractEffectSource(bytes).programs)for(const name of program.includes)catalogChunk(name);
+    const c=f.collect(),batch=c.prepareBatch(c.discovery.groups[0].key);
+    assert.equal(batch.report.sourceManifest.sources.filter(s=>s.kind==='chunk').length,seen.size);
+    assert.equal(batch.report.sourceManifest.sources.filter(s=>s.kind==='program').length,2);
+    assert.equal(batch.report.selection.passes.length,1);
+});
+test('external program is read from its owner and resolves its own chunk namespace',()=>{
+    const f=fixture();
+    const external=f.put('#version 450\n#include <common/b>\nvoid main() {}\n');
+    f.catalog.effects[0].descriptor={package:'dlc',id:'fx',
+        sha256:f.put('CCEffect %{\n  techniques:\n  - passes:\n    - compute: shared/kernel\n}%\n'),
+        externals:[{name:'shared/kernel',package:'shared',sha256:external}]};
+    const c=f.collect(),batch=c.prepareBatch(c.discovery.groups[0].key);
+    assert.equal(batch.report.sourceManifest.sources.find(s=>s.sha256===external).package,'shared');
+    assert.equal(batch.report.artifactManifest.artifacts.length,2);
+});

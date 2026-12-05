@@ -405,3 +405,32 @@ test('real Shader Compiler CLI identifies, compiles, verifies and returns stable
     assert.equal(build('bad-source',1).diagnostics[0].code,'SOURCE_HASH_MISMATCH');
     assert.equal(fs.existsSync(path.join(root,'bad-source')),false);
 });
+
+test('discovered source batch reaches real Vulkan compiler and raw artifact export',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {writeShaderSourceBatch}=require('./shader-source-batch-output.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    const f=fixture({kind:'compute'}),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.data.set(f.descriptor.sha256,f.bytes);
+    const request={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const catalog={version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'runtime',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]};
+    const collection=createShaderSourceCollection(request,catalog,{version:1,chunks:[]},id=>f.data.get(id));
+    const batch=collection.prepareBatch(collection.discovery.groups[0].key);
+    const policy={id:'auto-compute',bindings:[{group:0,binding:1,kind:'storage-buffer',minBytes:128,visibility:['compute'],
+        bufferLayout:[{name:'value',type:'u32',offset:0,arrayCount:32,arrayStride:4,matrixStride:null,rowMajor:false}]}]};
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-discovered-export-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const inputs=path.join(dir,'inputs'),out=path.join(dir,'compiled');
+    writeShaderSourceBatch(batch,policy,inputs);
+    const generated=JSON.parse(fs.readFileSync(path.join(inputs,'request.json'),'utf8'));
+    const result=exportCompiledPipelines({...generated,effectBytes:fs.readFileSync(path.join(inputs,'sources',generated.effectDescriptor.sha256)),
+        readArtifact:id=>fs.readFileSync(path.join(inputs,'sources',id)),outputDirectory:out,
+        compilerOptions:{glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+            spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,1);
+    assert.equal(result.manifest.pipelines[0].consumers[0].id,'auto-compute');
+    assert.equal(openCompiledBundle(out,result.manifestSha256).manifest.runtimeQualified,false);
+});
