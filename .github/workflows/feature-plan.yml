@@ -20,3 +20,4 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --test scripts/feature-clipping/feature-plan.test.cjs
+      - run: node --test scripts/shader-precompile/shader-plan.test.cjs

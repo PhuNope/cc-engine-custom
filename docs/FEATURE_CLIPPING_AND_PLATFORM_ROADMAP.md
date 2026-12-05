@@ -37,3 +37,6 @@ Profiles are explicit, not auto fallbacks: UI-only, 2D lightweight, 2D lit, 3D, 
 | FC8 | Production packaging profiles and SDK/device matrix, staged publication and rollback of previous successful V2 build, capability/policy gates, no tag/release/deploy without owner. |
 
 Order: FC0a independent foundation now; M5/E3/E7/R0/N1/N2/N3 actual engine critical path remains. FC1/FC2 in parallel with compiler/asset contracts; FC3 first actual minimal V2 Web output, FC4/FC5 with CP; FC6–FC8 per slice. Explicit candidate profiles do not qualify native/GPU targets. No source deletion or actual clipping in FC0a. Next M5 real cc host plus FC0b module mapping and evidence, then FC1 usage roots.
+
+## Shader precompilation / cross-package warmup — 2026-12-05
+[SHADER_PRECOMPILATION_ROADMAP.md](SHADER_PRECOMPILATION_ROADMAP.md) controls SP0–SP8: offline shader/compute compilation, per-package variant and PSO collections, late-load warmup before scene/DLC activation, content hash and feature/ABI gates, driver-specific cache, Web/Mobile/PC real qualification. SP0a deterministic planning-only package/variant resolver implemented, 5/5 local tests, CI extended. No actual GPU compilation/warmup or size/stall measurement. M5/E3/E7 critical; SP0b/FC0b verified mappings next. No legacy runtime/tag/release.
