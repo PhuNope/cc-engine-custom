@@ -1,5 +1,8 @@
 # Unified Rendering V2, Canvas and Visual Effect Graph — new runtime only
 
+## Runtime systems refinement — 2026-12-05
+[Runtime systems and content delivery roadmap](RUNTIME_SYSTEMS_AND_CONTENT_DELIVERY_ROADMAP.md) controls PS0–PS6, TX0–TX6, IN0–IN6 and CP0–CP10. Complete Unity-style particle modules plus official UI output (all Canvas modes, zero-camera Overlay), TextMeshPro world/UI replacing Label/RichText, action-based Input System and one addressable content/package loader with signed remote catalogs and partial content/gameplay updates. Current single ESM bundle requires CP5 package/chunk linker; default code activation restart/new realm, no arbitrary class hot swap; platform policy gate, no silent legacy/GPU fallback. All Planned, no code/release. M5/E3/E7/N2 actual runtime gates remain.
+
 Status: Planned — 2026-12-05. Owner explicitly chooses the new systems and drops legacy. This is the controlling architecture and execution plan, superseding previous opt-in, dual-pipeline, legacy-default and legacy-fallback requirements in R0–R20, V0–V5/L0–L10, E9/E10/E12, and the editor module/preview roadmap. Keep task IDs, validated reusable compilation/serialization tools and historical acceptance records. No runtime implementation/deletion in this documentation revision.
 
 ## N0 — Decisions and source evidence
