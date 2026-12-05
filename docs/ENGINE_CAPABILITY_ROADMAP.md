@@ -120,3 +120,7 @@ Editor commit fcfba1609b947cc8db765280572f210c74e7319b implements opt-in strict 
 
 ## Programmable rendering / UI composition refinement (2026-12-05)
 See [RENDER_PIPELINE_ROADMAP.md](RENDER_PIPELINE_ROADMAP.md) R12–R20, benchmarked against pinned CompositeCanvasRenderer and UIEffect source. Adds custom SO pipeline assets, typed render features, custom Effect/Shader Graph, per-element UI modifiers/presets and offscreen composite/post-bake passes. Planned only; M5/E3/E7/R0 gate first, no renderer duplication.
+
+
+## Rendering V2 / Light 2D — architecture revision (2026-12-05)
+[RENDERING_V2_AND_LIGHT_2D.md](RENDERING_V2_AND_LIGHT_2D.md) is the controlling refinement of R7/E10.1, R0–R20 and previous rendering architecture restrictions. Owner permits rebuilding the high-level rendering stack; V0 ADR compares extending CRP vs refactor vs replacement, with GFX reuse preferred, native qualification, legacy migration and rollback. V0–V5 and L0–L10 cover programmable Renderer2D, layer-aware light textures, light types, normal/mask/emission, shadows, tilemaps, pixel-perfect, custom shaders/passes and UI composition. Earlier blanket 'no second renderer' means no permanent duplicate authoritative execution or Rust game renderer; temporary opt-in legacy/new paths for migration are allowed, one active per camera. Critical path M5/E3/E7/R0, then V1/R12a/R13a/L0/L1, independent 3D migration later. Planned only; no runtime acceptance.

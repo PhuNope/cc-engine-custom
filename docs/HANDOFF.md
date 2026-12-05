@@ -14,6 +14,10 @@
 
 ## Phiên này đã làm
 
+## Rendering V2 / Light 2D — architecture revision (2026-12-05)
+[RENDERING_V2_AND_LIGHT_2D.md](RENDERING_V2_AND_LIGHT_2D.md) is the controlling refinement of R7/E10.1, R0–R20 and previous rendering architecture restrictions. Owner permits rebuilding the high-level rendering stack; V0 ADR compares extending CRP vs refactor vs replacement, with GFX reuse preferred, native qualification, legacy migration and rollback. V0–V5 and L0–L10 cover programmable Renderer2D, layer-aware light textures, light types, normal/mask/emission, shadows, tilemaps, pixel-perfect, custom shaders/passes and UI composition. Earlier blanket 'no second renderer' means no permanent duplicate authoritative execution or Rust game renderer; temporary opt-in legacy/new paths for migration are allowed, one active per camera. Critical path M5/E3/E7/R0, then V1/R12a/R13a/L0/L1, independent 3D migration later. Planned only; no runtime acceptance.
+
+
 - 2026-12-05 plan-only: R12–R20 added after reading CompositeCanvasRenderer d71aa0b and UIEffect d6c363c. M4b Editor CI accepted; M5/E3/E7/R0 first, then R12a real custom Effect/material, R13a SO registered pass, R14–R17 UI effect/composite. No code, native rendering or release. Shared TS source-of-truth unchanged.
 
 
