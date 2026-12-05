@@ -93,7 +93,8 @@ function planReflectedPipelines(request,effectDescriptor,effectBytes,artifactMan
         // Different effect passes intentionally do not share this stricter key.
         const key=digest({version:1,target:planned.target,pipelineKey:job.key,reflectionKey:pass.key,gfx});
         if(!jobs.has(key))jobs.set(key,{key,pipelineKey:job.key,reflectionKey:pass.key,phase:job.phase,
-            descriptor:structuredClone(descriptor),gfx,consumers:[]});
+            descriptor:structuredClone(descriptor),gfx,stageRefs:pass.stages.map(stage=>({role:stage.role,inputKey:stage.inputKey,
+                sourceEntryPoint:stage.entryPoint,sourceKey:descriptor.stages[stage.role].sourceKey})),consumers:[]});
         jobs.get(key).consumers.push({...consumer,technique:selected.technique,pass:selected.pass});
     }
     const sorted=[...jobs.values()].sort((a,b)=>order(a.key,b.key));

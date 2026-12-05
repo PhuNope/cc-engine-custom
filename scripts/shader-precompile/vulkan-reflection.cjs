@@ -292,15 +292,17 @@ function normalizeCross(input,json) {
 // Actual compiler adapter for GLSL 450 and a restricted Cocos named raster subset.
 // No implicit descriptor bindings or full Cocos effect lowering.
 // No claim of hardware/backend qualification or persistent compiled artifact.
-function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[],cocosComputeLayouts=[],cacheDirectory}) {
+function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[],cocosComputeLayouts=[],cacheDirectory,onCompiledStage}) {
+    if(onCompiledStage!==undefined&&typeof onCompiledStage!=='function')throw Error('Invalid compiled stage observer');
     const cache=cacheDirectory===undefined?null:createSpirvArtifactCache(cacheDirectory);
     const computeLayouts=readComputeBindings(cocosComputeLayouts),byCompute=new Map(computeLayouts.map(x=>[x.root,x]));
     const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:6,adapter:hash(fs.readFileSync(__filename)),
+    const sha256=hash(JSON.stringify({version:7,adapter:hash(fs.readFileSync(__filename)),
         artifactCache:hash(fs.readFileSync(require.resolve('./spirv-artifact-cache.cjs'))),layouts,computeLayouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
+        const started=process.hrtime.bigint();
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||
             !Object.hasOwn(modes,input.role)||(input.entryPoint!==null&&
                 (typeof input.entryPoint!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(input.entryPoint))))
@@ -340,6 +342,9 @@ function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts
             const reflection=invoke(cross.path,[out,'--reflect'],temp,'SPIRV-Cross');
             const result=normalizeCross(input,JSON.parse(reflection));
             if(cache&&!cached)cache.publish(inputKey,compileIdentity,spv);
+            if(onCompiledStage)onCompiledStage({inputKey,compileIdentity,role:input.role,sourceEntryPoint:result.entryPoint,
+                binaryEntryPoint:'main',sourceKey:input.sourceKey,artifactSha256:hash(spv),bytes:spv.length,
+                cacheHit:!!cached,elapsedMs:Number(process.hrtime.bigint()-started)/1e6},Buffer.from(spv));
             return result;
         } finally {fs.rmSync(temp,{recursive:true,force:true});}
     }

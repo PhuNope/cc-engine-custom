@@ -319,3 +319,47 @@ test('real compiler persists and reuses stage SPIR-V, invalidates changed shared
     const file=path.join(directory,keys[0]+'.spv-cache'),bad=fs.readFileSync(file);bad[bad.length-1]^=1;fs.writeFileSync(file,bad);
     assert.throws(()=>compile(f,cached),/Compiled artifact SHA-256 mismatch/);
 });
+
+test('real compiler exports immutable manifest and raw SPIR-V with exact stage and PSO mapping',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-export-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const options={glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',cacheDirectory:path.join(root,'cache')};
+    const f=fixture(),stages=f.selection.passes[0].stages;
+    const p={package:'dlc',id:'graphics-export',kind:'graphics',
+        stages:{vertex:{planKey:stages.vertex,entryPoint:'main'},fragment:{planKey:stages.fragment,entryPoint:'main'}},
+        bindings:[{group:0,binding:0,kind:'uniform-buffer',minBytes:16,visibility:['vertex','fragment'],
+            bufferLayout:[{name:'tint',type:'f32x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:null,rowMajor:false}]}],
+        vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],
+        depthStencil:null,sampleCount:1};
+    const build=name=>exportCompiledPipelines({request:f.request,effectDescriptor:f.descriptor,effectBytes:f.bytes,
+        artifactManifest:f.artifacts,sourceManifest:f.sources,readArtifact:id=>f.data.get(id),compilerOptions:options,
+        pipelineManifest:{version:1,pipelines:[{technique:0,pass:0,pipeline:p}]},outputDirectory:path.join(root,name)});
+    const first=build('first'),second=build('second');
+    assert.equal(first.metrics.cacheMisses,2);assert.equal(first.metrics.cacheHits,0);
+    assert.equal(second.metrics.cacheHits,2);assert.equal(second.metrics.cacheMisses,0);
+    assert.equal(first.manifestSha256,second.manifestSha256);
+    assert.equal(first.manifest.stages.length,2);assert.equal(first.manifest.pipelines.length,1);
+    assert.equal(first.manifest.effect.package,'dlc');
+    const dir=path.join(root,'first'),opened=openCompiledBundle(dir,first.manifestSha256);
+    assert.deepEqual(opened.manifest,first.manifest);
+    for(const ref of opened.manifest.pipelines[0].stageRefs) {
+        const stage=opened.manifest.stages.find(s=>s.inputKey===ref.inputKey);
+        assert.equal(stage.role,ref.role);assert.equal(stage.binaryEntryPoint,'main');
+        const bytes=opened.readBinary(stage.artifactSha256);
+        assert.equal(hash(bytes),stage.artifactSha256);bytes.fill(0);
+        assert.equal(hash(opened.readBinary(stage.artifactSha256)),stage.artifactSha256);
+    }
+    assert.throws(()=>build('first'),/EEXIST/);
+    p.bindings[0].bufferLayout[0].type='i32x4';
+    assert.throws(()=>build('invalid'),/resource layout does not match/);
+    assert.equal(fs.existsSync(path.join(root,'invalid')),false);
+    const id=first.manifest.artifacts[0].sha256,file=path.join(dir,id+'.spv');
+    const bytes=fs.readFileSync(file);bytes[bytes.length-1]^=1;fs.writeFileSync(file,bytes);
+    assert.throws(()=>openCompiledBundle(dir,first.manifestSha256),/binary SHA-256 mismatch/);
+    assert.throws(()=>openCompiledBundle(dir,'0'.repeat(64)),/manifest SHA-256 mismatch/);
+});
