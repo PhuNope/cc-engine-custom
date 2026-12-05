@@ -14,6 +14,9 @@
 
 ## Phiên này đã làm
 
+- 2026-12-05 plan-only: R12–R20 added after reading CompositeCanvasRenderer d71aa0b and UIEffect d6c363c. M4b Editor CI accepted; M5/E3/E7/R0 first, then R12a real custom Effect/material, R13a SO registered pass, R14–R17 UI effect/composite. No code, native rendering or release. Shared TS source-of-truth unchanged.
+
+
 - S1a generated binding CLI in Editor fcfba16, static constructor imports and inherited schema, 13 semantic/generator + 20 runtime tests PASS. Engine runtime unchanged; docs only.
 
 - S3/S3b sync inline object codec + transitive scope from Editor 4ea4fb2, exact-class by-value, managed nested identity, 20/20 standalone TS tests PASS. Legacy/native loaders unchanged.
