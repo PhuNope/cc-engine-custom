@@ -1,0 +1,170 @@
+'use strict';
+const {createHash}=require('node:crypto');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {spawnSync}=require('node:child_process');
+const {scanIncludes}=require('./shader-sources.cjs');
+const hash=data=>createHash('sha256').update(data).digest('hex');
+const MAX_BYTES=8*1024*1024,MAX_DEPTH=32,MAX_EXPANSIONS=4096;
+const modes={vertex:'vert',fragment:'frag',compute:'comp'};
+const types={float:'f32',vec2:'f32x2',vec3:'f32x3',vec4:'f32x4',
+    int:'i32',ivec2:'i32x2',ivec3:'i32x3',ivec4:'i32x4',
+    uint:'u32',uvec2:'u32x2',uvec3:'u32x3',uvec4:'u32x4'};
+const supportedKeys=new Set(['entryPoints','types','inputs','outputs','ubos','ssbos']);
+function fileIdentity(file) {
+    if(typeof file!=='string'||!path.isAbsolute(file))throw Error('Compiler executable must be an absolute path');
+    const resolved=fs.realpathSync(file),stat=fs.statSync(resolved);
+    if(!stat.isFile()||stat.size>128*1024*1024)throw Error('Invalid compiler executable');
+    return {path:resolved,sha256:hash(fs.readFileSync(resolved))};
+}
+function invoke(executable,args,cwd,label) {
+    const result=spawnSync(executable,args,{cwd,shell:false,windowsHide:true,encoding:'utf8',
+        timeout:30000,maxBuffer:MAX_BYTES});
+    if(result.error||result.status!==0)
+        throw Error(label+' failed: '+(result.error?.message??[result.stdout,result.stderr].filter(Boolean).join('\n')).slice(0,16384));
+    return result.stdout;
+}
+
+// Conservative include expansion. Only standalone literal directives are
+// accepted; comments are masked for detection, never treated as directives.
+// Preserve conditional branches for glslang's actual macro preprocessor.
+function expandSource(input,context) {
+    const ids=new Map(),active=new Set(),output=[];
+    let bytes=0,expansions=0;
+    function append(line) {
+        bytes+=Buffer.byteLength(line,'utf8')+1;
+        if(bytes>MAX_BYTES)throw Error('Expanded shader source limit exceeded');
+        output.push(line);
+    }
+    function sourceNumber(id) {
+        if(!ids.has(id))ids.set(id,ids.size);
+        return ids.get(id);
+    }
+    function expand(id,depth) {
+        if(depth>MAX_DEPTH||++expansions>MAX_EXPANSIONS)throw Error('Shader include expansion limit exceeded');
+        if(active.has(id))throw Error('Shader include cycle');
+        active.add(id);
+        const source=context.readSource(id);
+        if(typeof source!=='string'||hash(Buffer.from(source,'utf8'))!==id)throw Error('Shader source identity mismatch');
+        scanIncludes(source);
+        const raw=source.split(/\r\n|\n|\r/);
+        const masked=source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'/g,
+            token=>token.startsWith('/')?token.replace(/[^\r\n]/g,' '):token).split(/\r\n|\n|\r/);
+        if(depth===0&&!/^\s*#\s*version\s+450(?:\s+core)?\s*$/m.test(masked.join('\n')))
+            throw Error('Vulkan adapter requires explicit GLSL #version 450');
+        for(let i=0;i<raw.length;i++) {
+            const directive=/^\s*#\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(masked[i])?.[1];
+            if(directive==='include') {
+                const match=/^[ \t]*#[ \t]*include[ \t]*<([^<>]+)>[ \t]*(?:\/\/.*)?$/.exec(raw[i]);
+                if(!match)throw Error('Unsupported compiler include syntax at line '+(i+1));
+                const child=context.resolveInclude(id,match[1]);
+                if(typeof child?.sha256!=='string')throw Error('Invalid verified include');
+                append('#line 1 '+sourceNumber(child.sha256));
+                expand(child.sha256,depth+1);
+                append('#line '+(i+2)+' '+sourceNumber(id));
+                continue;
+            }
+            if(directive==='version'&&depth!==0)throw Error('Included shader cannot declare #version');
+            if(directive&&!['version','define','undef','if','ifdef','ifndef','elif','else','endif','error'].includes(directive))
+                throw Error('Unsupported GLSL directive: '+directive);
+            append(raw[i]);
+        }
+        active.delete(id);
+    }
+    sourceNumber(input.root);expand(input.root,0);
+    return {source:output.join('\n'),sourceMap:[...ids].map(([sha256,number])=>({number,sha256}))};
+}
+function list(value,label) {
+    if(value===undefined)return [];
+    if(!Array.isArray(value)||value.length>1024)throw Error('Invalid SPIRV-Cross '+label);
+    return value;
+}
+function noArray(item) {
+    if(item.array?.length||item.physical_pointer)throw Error('Unsupported reflected array or physical pointer');
+}
+function interfaceLocations(items) {
+    return list(items,'interface').map(item=>{
+        noArray(item);
+        if(!Object.hasOwn(types,item.type)||!Number.isInteger(item.location)||item.component!==undefined||
+            item.index!==undefined)throw Error('Unsupported reflected stage interface');
+        return {location:item.location,type:types[item.type]};
+    });
+}
+function fixedBlock(typeId,definitions,active=new Set()) {
+    if(active.has(typeId))throw Error('Cyclic reflected block');
+    const definition=definitions?.[typeId];
+    if(!definition||!Array.isArray(definition.members)||definition.members.length>1024||active.size>=32)
+        throw Error('Unsupported reflected block type');
+    active.add(typeId);
+    for(const member of definition.members) {
+        if(member.physical_pointer||member.array?.some(n=>!Number.isSafeInteger(n)||n<=0)||
+            member.array_size_is_literal?.some(x=>x!==true))throw Error('Unsupported runtime or specialized block array');
+        if(typeof member.type!=='string')throw Error('Invalid reflected block member');
+        if(member.type.startsWith('_'))fixedBlock(member.type,definitions,active);
+    }
+    active.delete(typeId);
+}
+function normalizeCross(input,json) {
+    if(!json||typeof json!=='object'||Array.isArray(json))throw Error('Invalid SPIRV-Cross report');
+    for(const key of Object.keys(json))if(!supportedKeys.has(key))throw Error('Unsupported reflected category: '+key);
+    const entries=list(json.entryPoints,'entry points'),entry=entries[0];
+    if(entries.length!==1||entry.name!=='main'||entry.mode!==modes[input.role])throw Error('Compiled shader stage/entry point mismatch');
+    const resources=[];
+    for(const [key,kind] of [['ubos','uniform-buffer'],['ssbos','storage-buffer']]) {
+        for(const item of list(json[key],key)) {
+            noArray(item);fixedBlock(item.type,json.types);
+            if(!Number.isSafeInteger(item.block_size)||item.block_size<=0||
+                !Number.isInteger(item.set)||!Number.isInteger(item.binding))throw Error('Unsupported reflected buffer layout');
+            resources.push({group:item.set,binding:item.binding,kind:key==='ssbos'&&item.readonly?'read-only-storage-buffer':kind,minBytes:item.block_size});
+        }
+    }
+    let workgroupSize=null;
+    if(input.role==='compute') {
+        if(!Array.isArray(entry.workgroup_size)||entry.workgroup_size.length!==3||
+            !Array.isArray(entry.workgroup_size_is_spec_constant_id)||entry.workgroup_size_is_spec_constant_id.length!==3||
+            entry.workgroup_size_is_spec_constant_id.some(v=>v!==false))
+            throw Error('Unsupported compute workgroup specialization');
+        workgroupSize=entry.workgroup_size;
+    }
+    return {inputKey:input.inputKey,role:input.role,entryPoint:entry.name,
+        inputs:interfaceLocations(json.inputs),outputs:interfaceLocations(json.outputs),resources,workgroupSize};
+}
+
+// Actual compiler adapter for native-style GLSL 450 main() stages only.
+// No Cocos named-entry wrappers, implicit bindings or full effect lowering.
+// No claim of hardware/backend qualification or persistent compiled artifact.
+function createVulkanReflectionAdapter({glslangValidator,spirvCross}) {
+    const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
+    const sha256=hash(JSON.stringify({version:1,adapter:hash(fs.readFileSync(__filename)),
+        compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
+    function reflect(input,context) {
+        if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||
+            !Object.hasOwn(modes,input.role)||(input.entryPoint!==null&&input.entryPoint!=='main'))
+            throw Error('Unsupported Vulkan compiler input or entry point');
+        if(fileIdentity(compiler.path).sha256!==compiler.sha256||fileIdentity(cross.path).sha256!==cross.sha256)
+            throw Error('Compiler executable changed');
+        const expanded=expandSource(input,context),macros=[];
+        for(const [name,value] of Object.entries(input.defines??{})) {
+            if(!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)||
+                !(typeof value==='boolean'||Number.isSafeInteger(value)||(typeof value==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value))))
+                throw Error('Invalid compiler macro');
+            macros.push('-D'+name+'='+(typeof value==='boolean'?Number(value):value));
+        }
+        const temp=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-shader-'));
+        try {
+            const src=path.join(temp,'stage.'+modes[input.role]),out=path.join(temp,'stage.spv');
+            fs.writeFileSync(src,expanded.source,'utf8');
+            try {invoke(compiler.path,['-V','--target-env','vulkan1.1','-S',modes[input.role],...macros,'-o',out,src],temp,'glslang');}
+            catch(error){throw Error(error.message+'\nSource map (generated source number -> SHA-256): '+JSON.stringify(expanded.sourceMap));}
+            const size=fs.statSync(out).size;
+            if(size<20||size>MAX_BYTES||size%4)throw Error('Invalid compiled SPIR-V size');
+            const spv=fs.readFileSync(out);
+            if(spv.readUInt32LE(0)!==0x07230203)throw Error('Invalid SPIR-V magic');
+            const reflection=invoke(cross.path,[out,'--reflect'],temp,'SPIRV-Cross');
+            return normalizeCross(input,JSON.parse(reflection));
+        } finally {fs.rmSync(temp,{recursive:true,force:true});}
+    }
+    return Object.freeze({sha256,reflect});
+}
+module.exports={createVulkanReflectionAdapter};
