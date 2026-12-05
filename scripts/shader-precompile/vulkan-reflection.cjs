@@ -54,11 +54,37 @@ function readLayouts(value) {
         return {root:item.root,role:item.role,locations};
     }).sort((a,b)=>a.root.localeCompare(b.root)||a.role.localeCompare(b.role));
 }
-function expandSource(input,context,layout) {
+// Explicit host-owned pass-rate bindings. Not a generated Cocos runtime ABI.
+function readComputeBindings(value) {
+    if(!Array.isArray(value)||value.length>256)throw Error('Invalid Cocos compute layouts');
+    const roots=new Set();
+    return value.map(item=>{
+        if(!item||typeof item.root!=='string'||!/^[a-f0-9]{64}$/.test(item.root)||roots.has(item.root)||
+            !Array.isArray(item.bindings)||!item.bindings.length||item.bindings.length>64)
+            throw Error('Invalid Cocos compute layout');
+        roots.add(item.root);
+        const names=new Set(),slots=new Set();
+        const bindings=item.bindings.map(b=>{
+            if(!b||typeof b.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(b.name)||
+                b.rate!=='pass'||!['uniform','buffer'].includes(b.storage)||
+                !Number.isInteger(b.group)||b.group<0||b.group>3||
+                !Number.isInteger(b.binding)||b.binding<0||b.binding>31)
+                throw Error('Invalid Cocos compute binding');
+            const slot=b.group+':'+b.binding;
+            if(names.has(b.name)||slots.has(slot))throw Error('Duplicate Cocos compute binding');
+            names.add(b.name);slots.add(slot);
+            return {name:b.name,rate:b.rate,storage:b.storage,group:b.group,binding:b.binding};
+        }).sort((a,b)=>a.group-b.group||a.binding-b.binding);
+        return {root:item.root,bindings};
+    }).sort((a,b)=>a.root.localeCompare(b.root));
+}
+function expandSource(input,context,layout,computeLayout) {
     const ids=new Map(),active=new Set(),output=[];
     let bytes=0,expansions=0;
     const used=new Set(),locations=new Map((layout?.locations??[]).map(loc=>[loc.direction+':'+loc.name,loc.location]));
     const named=input.entryPoint!==null&&input.entryPoint!=='main';
+    const cocos=named||!!computeLayout;
+    const rateBindings=new Map((computeLayout?.bindings??[]).map(b=>[b.name,b])),usedRates=new Set();
     function append(line) {
         bytes+=Buffer.byteLength(line,'utf8')+1;
         if(bytes>MAX_BYTES)throw Error('Expanded shader source limit exceeded');
@@ -79,7 +105,7 @@ function expandSource(input,context,layout) {
         const masked=source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'/g,
             token=>token.startsWith('/')?token.replace(/[^\r\n]/g,' '):token).split(/\r\n|\n|\r/);
         if(depth===0&&!/^\s*#\s*version\s+450(?:\s+core)?\s*$/m.test(masked.join('\n'))) {
-            if(!named||/^\s*#\s*version\b/m.test(masked.join('\n')))
+            if(!cocos||/^\s*#\s*version\b/m.test(masked.join('\n')))
                 throw Error('Vulkan adapter requires explicit GLSL #version 450');
             append('#version 450');append('#line 1 0');
         }
@@ -96,8 +122,21 @@ function expandSource(input,context,layout) {
                 continue;
             }
             if(directive==='version'&&depth!==0)throw Error('Included shader cannot declare #version');
-            if(directive==='pragma'&&named) {
+            if(directive==='pragma'&&cocos) {
                 const line=masked[i].trim();
+                const rate=/^#\s*pragma\s+rate\s+([A-Za-z_][A-Za-z0-9_]*)\s+pass$/.exec(line);
+                if(rate) {
+                    const name=rate[1],binding=rateBindings.get(name);
+                    if(!binding||usedRates.has(name))throw Error('Missing or duplicate Cocos rate binding: '+name);
+                    // Require the declaration immediately following the pragma.
+                    // Preserve the original block and its explicit memory layout.
+                    const decl=/^\s*layout\s*\(\s*(std140|std430)\s*\)\s+(uniform|buffer)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(masked[i+1]??'');
+                    if(!decl||decl[3]!==name||decl[2]!==binding.storage||
+                        (decl[2]==='uniform'?decl[1]!=='std140':decl[1]!=='std430'))
+                        throw Error('Cocos rate declaration mismatch: '+name);
+                    const rewritten=raw[i+1].replace(/layout\s*\(/,'layout(set='+binding.group+', binding='+binding.binding+', ');
+                    usedRates.add(name);append('');append(rewritten);i++;continue;
+                }
                 if(/^#\s*pragma\s+builtin\((global|local)\)$/.test(line)) {
                     // The descriptor is already explicit; the annotation alone
                     // must not allocate or alter any descriptor set/binding.
@@ -131,6 +170,7 @@ function expandSource(input,context,layout) {
         active.delete(id);
     }
     sourceNumber(input.root);expand(input.root,0);
+    if(usedRates.size!==rateBindings.size)throw Error('Unused Cocos rate binding');
     if(named) {
         if(used.size!==locations.size)throw Error('Unused Cocos interface location');
         // glslang validates the named function signature and duplicate main.
@@ -163,19 +203,28 @@ function interfaceLocations(items) {
         return {location:item.location,type:types[item.type]};
     });
 }
-function fixedBlock(typeId,definitions,active=new Set()) {
+function fixedBlock(typeId,definitions,active=new Set(),allowRuntime=false) {
     if(active.has(typeId))throw Error('Cyclic reflected block');
     const definition=definitions?.[typeId];
     if(!definition||!Array.isArray(definition.members)||definition.members.length>1024||active.size>=32)
         throw Error('Unsupported reflected block type');
     active.add(typeId);
-    for(const member of definition.members) {
-        if(member.physical_pointer||member.array?.some(n=>!Number.isSafeInteger(n)||n<=0)||
-            member.array_size_is_literal?.some(x=>x!==true))throw Error('Unsupported runtime or specialized block array');
+    let runtimeArray;
+    for(const [index,member] of definition.members.entries()) {
+        if(member.physical_pointer||member.array_size_is_literal?.some(x=>x!==true))
+            throw Error('Unsupported specialized block array or pointer');
         if(typeof member.type!=='string')throw Error('Invalid reflected block member');
-        if(member.type.startsWith('_'))fixedBlock(member.type,definitions,active);
+        if(member.array?.some(n=>!Number.isSafeInteger(n)||n<=0)) {
+            // Only a single unsized scalar/vector tail in a top-level SSBO.
+            if(!allowRuntime||index!==definition.members.length-1||
+                member.array.length!==1||member.array[0]!==0||
+                !Object.hasOwn(types,member.type)||!Number.isSafeInteger(member.offset)||member.offset<0||
+                !Number.isSafeInteger(member.array_stride)||member.array_stride<4)
+                throw Error('Unsupported runtime block array');
+            runtimeArray={offset:member.offset,stride:member.array_stride};
+        } else if(member.type.startsWith('_'))fixedBlock(member.type,definitions,active,false);
     }
-    active.delete(typeId);
+    active.delete(typeId);return runtimeArray;
 }
 function normalizeCross(input,json) {
     if(!json||typeof json!=='object'||Array.isArray(json))throw Error('Invalid SPIRV-Cross report');
@@ -185,10 +234,15 @@ function normalizeCross(input,json) {
     const resources=[];
     for(const [key,kind] of [['ubos','uniform-buffer'],['ssbos','storage-buffer']]) {
         for(const item of list(json[key],key)) {
-            noArray(item);fixedBlock(item.type,json.types);
-            if(!Number.isSafeInteger(item.block_size)||item.block_size<=0||
+            noArray(item);
+            const runtimeArray=fixedBlock(item.type,json.types,new Set(),key==='ssbos');
+            if(!Number.isSafeInteger(item.block_size)||item.block_size<0||
                 !Number.isInteger(item.set)||!Number.isInteger(item.binding))throw Error('Unsupported reflected buffer layout');
-            resources.push({group:item.set,binding:item.binding,kind:key==='ssbos'&&item.readonly?'read-only-storage-buffer':kind,minBytes:item.block_size});
+            if(runtimeArray?item.block_size!==runtimeArray.offset:item.block_size===0)
+                throw Error('Unsupported reflected buffer size');
+            const minBytes=runtimeArray?runtimeArray.offset+runtimeArray.stride:item.block_size;
+            resources.push({group:item.set,binding:item.binding,kind:key==='ssbos'&&item.readonly?'read-only-storage-buffer':kind,
+                minBytes,...(runtimeArray?{runtimeArray}:{})});
         }
     }
     for(const item of list(json.textures,'combined textures')) {
@@ -212,10 +266,11 @@ function normalizeCross(input,json) {
 // Actual compiler adapter for GLSL 450 and a restricted Cocos named raster subset.
 // No implicit descriptor bindings or full Cocos effect lowering.
 // No claim of hardware/backend qualification or persistent compiled artifact.
-function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[]}) {
+function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts=[],cocosComputeLayouts=[]}) {
+    const computeLayouts=readComputeBindings(cocosComputeLayouts),byCompute=new Map(computeLayouts.map(x=>[x.root,x]));
     const layouts=readLayouts(cocosLayouts),byStage=new Map(layouts.map(x=>[x.root+':'+x.role,x]));
     const compiler=fileIdentity(glslangValidator),cross=fileIdentity(spirvCross);
-    const sha256=hash(JSON.stringify({version:2,adapter:hash(fs.readFileSync(__filename)),layouts,
+    const sha256=hash(JSON.stringify({version:3,adapter:hash(fs.readFileSync(__filename)),layouts,computeLayouts,
         compiler:compiler.sha256,cross:cross.sha256,target:'vulkan1.1'}));
     function reflect(input,context) {
         if(input.adapterSha256!==sha256||input.target!=='linux-vulkan'||
@@ -224,7 +279,8 @@ function createVulkanReflectionAdapter({glslangValidator,spirvCross,cocosLayouts
             throw Error('Unsupported Vulkan compiler input or entry point');
         if(fileIdentity(compiler.path).sha256!==compiler.sha256||fileIdentity(cross.path).sha256!==cross.sha256)
             throw Error('Compiler executable changed');
-        const expanded=expandSource(input,context,byStage.get(input.root+':'+input.role)),macros=[];
+        const expanded=expandSource(input,context,byStage.get(input.root+':'+input.role),
+            input.role==='compute'?byCompute.get(input.root):undefined),macros=[];
         for(const [name,value] of Object.entries(input.defines??{})) {
             if(!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)||
                 !(typeof value==='boolean'||Number.isSafeInteger(value)||(typeof value==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value))))

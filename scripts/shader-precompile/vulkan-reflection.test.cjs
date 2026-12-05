@@ -137,3 +137,53 @@ test('missing named-stage location is rejected and layout changes adapter identi
     assert.notEqual(good.spriteAdapter.sha256,bad.spriteAdapter.sha256);
     assert.throws(()=>bad.run(),/Missing or unsupported explicit Cocos location/);
 });
+
+function clusterFixture({missing=false,wrongStorage=false,binding=1}={}) {
+    const bytes=readFileSync(join(assets,'effects/pipeline/cluster-build.effect'));
+    const program=extractEffectSource(bytes).programs[0],artifacts=[],sources=[],data=new Map();
+    function put(pkg,id,kind,text,includes=[]) {
+        const buf=Buffer.from(text),sha256=hash(buf);data.set(sha256,buf);
+        artifacts.push({sha256,bytes:buf.length,dependencies:includes.map(i=>i.sha256)});
+        sources.push({sha256,package:pkg,id,kind,includes});return sha256;
+    }
+    const includes=program.includes.map(name=>({name,sha256:put('shared',name,'chunk',
+        readFileSync(join(assets,'chunks',name+'.chunk'),'utf8'))}));
+    const root=put('dlc',program.id,'program',program.source,includes);
+    const bindings=[{name:'CCConst',rate:'pass',storage:'uniform',group:0,binding:0},
+        {name:'b_clustersBuffer',rate:'pass',storage:wrongStorage?'uniform':'buffer',group:0,binding}];
+    if(missing)bindings.pop();
+    const clusterAdapter=createVulkanReflectionAdapter({
+        glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',
+        cocosComputeLayouts:[{root,bindings}]
+    });
+    const request={version:1,features:{version:1,target:'linux-vulkan',enable:['ui']},
+        toolchainSha256:clusterAdapter.sha256,boot:[],onDemand:['dlc'],
+        packages:[{id:'shared',dependencies:[],variants:[]},{id:'dlc',dependencies:['shared'],
+            variants:[{program:program.id,artifactSha256:root,kind:'compute',defines:{},requires:['ui']}]}]};
+    return {clusterAdapter,run:()=>reflectEffectPasses(request,{package:'dlc',id:'cluster-build',sha256:hash(bytes),externals:[]},
+        bytes,{version:1,artifacts},{version:1,sources},id=>data.get(id),
+        {version:1,passes:[{technique:0,pass:0,stages:{compute:planShaders(request).jobs[0].key}}]},clusterAdapter)};
+}
+test('actual Cluster Build Effect compiles rate declarations and reflects runtime storage tail',()=>{
+    const pass=clusterFixture().run().passes[0];
+    assert.equal(pass.stages[0].entryPoint,'main');
+    assert.deepEqual(pass.stages[0].workgroupSize,[16,8,1]);
+    assert.deepEqual(pass.bindings,[
+        {group:0,binding:0,kind:'uniform-buffer',minBytes:176,visibility:['compute']},
+        {group:0,binding:1,kind:'storage-buffer',minBytes:16,runtimeArray:{offset:0,stride:16},visibility:['compute']}
+    ]);
+});
+test('rate layout is explicit and participates in toolchain identity',()=>{
+    const good=clusterFixture(),changed=clusterFixture({binding:3});
+    assert.notEqual(good.clusterAdapter.sha256,changed.clusterAdapter.sha256);
+    assert.equal(changed.run().passes[0].bindings[1].binding,3);
+    assert.throws(()=>clusterFixture({missing:true}).run(),/Missing or duplicate Cocos rate binding/);
+    assert.throws(()=>clusterFixture({wrongStorage:true}).run(),/Cocos rate declaration mismatch/);
+});
+test('actual runtime storage array with fixed prefix reflects offset and stride',()=>{
+    const c=compute.replace('uint value[32];','vec4 header; uint value[];');
+    const pass=run(fixture({kind:'compute',c})).passes[0];
+    assert.deepEqual(pass.bindings[0],{group:0,binding:1,kind:'storage-buffer',minBytes:20,
+        runtimeArray:{offset:16,stride:4},visibility:['compute']});
+});

@@ -61,3 +61,15 @@ test('blend and stencil state participate in identity with unchanged shader stag
     f.graphics.depthStencil={format:'depth24plus-stencil8',depthWrite:false,depthCompare:'always',stencil:{front:face,back:{...face},readMask:255,writeMask:255}};
     const masked=get();assert.notEqual(masked.key,blended.key);f.graphics.depthStencil.stencil.back.pass='keep';assert.notEqual(get().key,masked.key);
 });
+
+test('runtime storage layout participates in pipeline identity and rejects invalid ranges',()=>{
+    const f=fixture(),get=()=>run(f).jobs.find(j=>j.descriptor.kind==='compute');
+    const fixed=get(),binding=f.gpuPipeline.bindings[0];
+    binding.runtimeArray={offset:0,stride:16};
+    const runtime=get();assert.notEqual(runtime.key,fixed.key);
+    assert.deepEqual(runtime.descriptor.bindings[0].runtimeArray,{offset:0,stride:16});
+    binding.runtimeArray={offset:4,stride:12};assert.notEqual(get().key,runtime.key);
+    binding.runtimeArray.stride=8;assert.throws(()=>get(),/Invalid runtime storage array range/);
+    binding.runtimeArray={offset:0,stride:16};binding.kind='uniform-buffer';
+    assert.throws(()=>get(),/Invalid runtime storage array/);
+});

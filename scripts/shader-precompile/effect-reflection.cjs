@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const {normalizeRuntimeArray,sameRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
 const {bindYamlEffectPasses}=require('./effect-yaml.cjs');
@@ -42,7 +43,7 @@ function locations(value) {
 function resources(value,target) {
     const seen=new Set();
     return list(value,64,'reflected resources').map(item=>{
-        record(item,['group','binding','kind','minBytes'],'reflected resource');
+        record(item,['group','binding','kind','minBytes',...(own(item??{},'runtimeArray')?['runtimeArray']:[])],'reflected resource');
         const group=integer(item.group,0,3,'resource group'),binding=integer(item.binding,0,31,'resource binding');
         const key=group+':'+binding,kind=item.kind;
         if(seen.has(key)||!kinds.includes(kind))throw Error('Duplicate or unsupported resource binding');
@@ -50,8 +51,10 @@ function resources(value,target) {
         if(['web-webgl2','android-gles3'].includes(target)&&kind.includes('storage'))
             throw Error('Unsupported reflected storage resource for '+target);
         seen.add(key);
-        return {group,binding,kind,minBytes:integer(item.minBytes,kind.endsWith('-buffer')?1:0,
-            kind.endsWith('-buffer')?16777216:0,'resource minimum bytes')};
+        const minBytes=integer(item.minBytes,kind.endsWith('-buffer')?1:0,
+            kind.endsWith('-buffer')?16777216:0,'resource minimum bytes');
+        return {group,binding,kind,minBytes,...(own(item,'runtimeArray')?
+            {runtimeArray:normalizeRuntimeArray(item.runtimeArray,kind,minBytes)}:{})};
     }).sort((a,b)=>a.group-b.group||a.binding-b.binding);
 }
 function normalizeReflection(raw,stage,target) {
@@ -91,7 +94,7 @@ function mergeInterface(stages) {
     for(const stage of stages)for(const item of stage.resources) {
         const key=item.group+':'+item.binding,previous=bindings.get(key);
         if(previous) {
-            if(previous.kind!==item.kind||previous.minBytes!==item.minBytes)
+            if(previous.kind!==item.kind||previous.minBytes!==item.minBytes||!sameRuntimeArray(previous.runtimeArray,item.runtimeArray))
                 throw Error('Incompatible reflected resource across stages: '+key);
             previous.visibility.push(stage.role);
         } else bindings.set(key,{...item,visibility:[stage.role]});

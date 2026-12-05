@@ -1,5 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const {normalizeRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -69,7 +70,7 @@ const bindingKinds=['uniform-buffer','read-only-storage-buffer','storage-buffer'
 function bindingLayout(value,stages,target) {
     const used=new Set();
     return array(value,64,'resource bindings').map(b=>{
-        record(b,['group','binding','kind','visibility','minBytes'],'resource binding');
+        record(b,['group','binding','kind','visibility','minBytes',...(Object.hasOwn(b??{},'runtimeArray')?['runtimeArray']:[])],'resource binding');
         const group=integer(b.group,0,3,'binding group'),binding=integer(b.binding,0,31,'binding index'),key=group+':'+binding;
         if(used.has(key))throw Error('Duplicate resource binding: '+key);used.add(key);
         const kind=one(b.kind,bindingKinds,'binding kind');
@@ -78,7 +79,8 @@ function bindingLayout(value,stages,target) {
         const visibility=array(b.visibility,stages.length,'stage visibility').map(v=>one(v,stages,'stage visibility')).sort(order);
         if(!visibility.length||new Set(visibility).size!==visibility.length)throw Error('Invalid stage visibility');
         const minBytes=integer(b.minBytes,kind.endsWith('-buffer')?1:0,kind.endsWith('-buffer')?16777216:0,'minimum binding bytes');
-        return {group,binding,kind,visibility,minBytes};
+        return {group,binding,kind,visibility,minBytes,...(Object.hasOwn(b,'runtimeArray')?
+            {runtimeArray:normalizeRuntimeArray(b.runtimeArray,kind,minBytes)}:{})};
     }).sort((a,b)=>a.group-b.group||a.binding-b.binding);
 }
 function normalizePipeline(value,target) {
