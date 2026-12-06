@@ -764,3 +764,37 @@ test('dynamic CLI preparation publishes verified provenance and shader binaries 
     fs.appendFileSync(path.join(out,'preparation.json'),'\n');
     assert.equal(run(['verify-prepared',out,compiled.bundleSha256],1).code,'VERIFY_PREPARED_FAILED');
 });
+
+test('native Vulkan compute imports actual host-compiled SPIR-V and verifies dispatch readback',
+    {skip:!process.env.COCOS_VULKAN_COMPUTE_PROBE,timeout:60000},()=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {spawnSync}=require('node:child_process');
+    const probe=process.env.COCOS_VULKAN_COMPUTE_PROBE;
+    assert.ok(path.isAbsolute(probe)&&fs.statSync(probe).isFile());
+    const binaries=[];
+    const observed=createVulkanReflectionAdapter({
+        glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',
+        onCompiledStage:(stage,bytes)=>{assert.equal(stage.role,'compute');assert.equal(stage.binaryEntryPoint,'main');
+            assert.equal(hash(bytes),stage.artifactSha256);binaries.push(bytes);}
+    });
+    const f=fixture({kind:'compute'});
+    f.request.toolchainSha256=observed.sha256;
+    const pass=reflectEffectPasses(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),f.selection,observed).passes[0];
+    assert.deepEqual(pass.stages[0].workgroupSize,[8,4,1]);
+    assert.equal(pass.bindings[0].binding,1);
+    assert.equal(pass.bindings[0].minBytes,128);
+    assert.equal(binaries.length,1);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-vulkan-probe-'));
+    try{
+        const file=path.join(dir,'fixture.spv');
+        fs.writeFileSync(file,binaries[0]);
+        const run=spawnSync(probe,[file],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024});
+        assert.equal(run.status,0,String(run.error||'')+' '+run.stderr);
+        assert.deepEqual(JSON.parse(run.stdout),{status:'vulkan-compute-readback-verified',values:32});
+        const bad=Buffer.from(binaries[0]);bad.writeUInt32LE(0,0);fs.writeFileSync(file,bad);
+        const rejected=spawnSync(probe,[file],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024});
+        assert.equal(rejected.status,1,rejected.stderr);
+        assert.match(rejected.stderr,/Invalid Vulkan 1.1 SPIR-V header/);
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

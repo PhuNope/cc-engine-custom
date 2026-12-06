@@ -41,6 +41,7 @@ jobs:
       - run: node --test scripts/shader-precompile/shader-delivery-trust.test.cjs
       - run: node --test scripts/shader-precompile/shader-delivery-fetch.test.cjs
       - run: node --test scripts/shader-precompile/shader-delivery-activation.test.cjs
+      - run: node --test scripts/shader-precompile/vulkan-binary-factory.test.cjs
       - name: Real browser IndexedDB delivery storage
         if: runner.os == 'Linux'
         run: |
@@ -56,8 +57,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-cross
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-cross libvulkan-dev mesa-vulkan-drivers g++
       - run: dpkg-query -W glslang-tools spirv-cross && glslangValidator --version
       - run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
         working-directory: scripts/shader-precompile
-      - run: node --test scripts/shader-precompile/vulkan-reflection.test.cjs
+      - name: Build native Vulkan compute extension probe
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror native-extension/shader-delivery/compute-pipeline.cpp native-extension/shader-delivery/compute-probe.cpp -lvulkan -o "$RUNNER_TEMP/cocos-vulkan-compute-probe"
+      - name: Reflect and execute precompiled compute SPIR-V on Lavapipe
+        timeout-minutes: 5
+        run: |
+          export COCOS_VULKAN_COMPUTE_PROBE="$RUNNER_TEMP/cocos-vulkan-compute-probe"
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -x "$COCOS_VULKAN_COMPUTE_PROBE"
+          test -f "$VK_DRIVER_FILES"
+          node --test scripts/shader-precompile/vulkan-reflection.test.cjs
