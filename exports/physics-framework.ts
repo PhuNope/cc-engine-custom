@@ -95,3 +95,6 @@ export type { IBoxShape as Physics3DBoxShapeAdapter, ISphereShape as Physics3DSp
 export { getPhysics3DOperation, checkPhysics3DOperation } from '../cocos/physics/framework';
 export type { Physics3DOperation } from '../cocos/physics/framework';
 export type { PhysicsOperationState, PhysicsOperationDiagnostic } from '../cocos/physics-shared/backend-plugin';
+
+export { PhysicsWorldOwner as Physics3DWorldOwner } from '../cocos/physics-shared/world-lifecycle';
+export type { PhysicsWorldPort as Physics3DWorldPort, PhysicsHandle as Physics3DWorldHandle } from '../cocos/physics-shared/world-lifecycle';

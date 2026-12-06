@@ -134,8 +134,189 @@ export class PhysicsFixedStep {
             this.failed=true;this.pending.length=0;throw error;
         }finally{this.running=false;}
     }
+    /** Execute exactly one engine-scheduled tick; no accumulator or catch-up. */
+    stepOnce (seconds: number, step: (dt: number) => void): void {
+        this.available();
+        check(!this.running, 'Reentrant physics step');
+        check(Number.isFinite(seconds) && seconds > 0 && seconds <= 1, 'Invalid physics tick');
+        if (this.paused) return;
+        this.running = true;
+        try {
+            check(step(seconds) === undefined, 'Physics step must be synchronous');
+            for (const command of this.pending.splice(0)) {
+                check(command() === undefined, 'Physics command must be synchronous');
+            }
+        } catch (error) {
+            this.failed = true;
+            this.pending.length = 0;
+            throw error;
+        } finally {
+            this.running = false;
+        }
+    }
+
     close ():void {
         check(!this.running,'Cannot close during physics step');
         this.closed=true;this.pending.length=0;this.accumulator=0;
+    }
+}
+
+/** Synchronous native/WASM world port. The port owns solver-specific units,
+ * ABI and exception safety. A failed create must clean up partial allocations. */
+export interface PhysicsWorldPort<W extends object> {
+    createWorld (): W;
+    stepWorld (world: W, dt: number): void;
+    destroyWorld (world: W): void;
+}
+
+interface OwnedResource<W extends object, R extends object> {
+    readonly value: R;
+    readonly dispose: (world: W, value: R) => void;
+}
+
+type OwnerPhase = 'idle' | 'stepping' | 'callback' | 'faulted' | 'closed';
+
+function synchronousObject (value: object): void {
+    check(value !== null && typeof value === 'object'
+        && typeof (value as { then?: unknown }).then !== 'function', 'Physics resource must be a synchronous object');
+}
+
+/**
+ * Composition root for a V2 IPhysicsWorld adapter. The Engine already owns
+ * fixed-step timing: call stepFixed once per IPhysicsWorld.step invocation,
+ * never advance a second accumulator inside an adapter.
+ *
+ * Children must be registered parent-first and destroyed child-first. A
+ * resource callback may not retain native references or call back into this
+ * owner. The solver's step callback may enqueue resource mutations.
+ */
+export class PhysicsWorldOwner<W extends object, R extends object> {
+    private readonly world: W;
+    private readonly handles: PhysicsHandleTable<OwnedResource<W, R>>;
+    private readonly live = new Set<PhysicsHandle>();
+    private readonly scheduler: PhysicsFixedStep;
+    private phase: OwnerPhase = 'idle';
+
+    constructor (private readonly port: PhysicsWorldPort<W>, private readonly capacity = 65536, maxCommands = 4096) {
+        this.handles = new PhysicsHandleTable(capacity);
+        this.scheduler = new PhysicsFixedStep(1 / 60, 1, maxCommands);
+        this.world = port.createWorld();
+        synchronousObject(this.world);
+    }
+
+    private requireIdle (): void {
+        check(this.phase === 'idle', 'Physics world not idle: ' + this.phase);
+    }
+
+    private requireMutable (): void {
+        check(this.phase === 'idle' || this.phase === 'stepping', 'Physics world unavailable: ' + this.phase);
+    }
+
+    private callback (operation: () => void): void {
+        const previous = this.phase;
+        this.phase = 'callback';
+        try {
+            check(operation() === undefined, 'Physics callback must be synchronous');
+        } finally {
+            this.phase = previous;
+        }
+    }
+
+    /** Creation is intentionally idle-only: no uninitialized handle escapes
+     * while the native world is locked. Request creation after the tick. */
+    createResource (create: (world: W) => R, dispose: (world: W, value: R) => void): PhysicsHandle {
+        this.requireIdle();
+        check(this.live.size < this.capacity, 'Physics resource capacity exceeded');
+        let handle: PhysicsHandle | undefined;
+        try {
+            this.callback(() => {
+                const value = create(this.world);
+                synchronousObject(value);
+                try {
+                    handle = this.handles.create({ value, dispose });
+                } catch (error) {
+                    check(dispose(this.world, value) === undefined, 'Physics disposal must be synchronous');
+                    throw error;
+                }
+                this.live.add(handle);
+            });
+            return handle!;
+        } catch (error) {
+            this.phase = 'faulted';
+            throw error;
+        }
+    }
+
+    /** Borrow a resource synchronously for an idle-world query. */
+    readResource (handle: PhysicsHandle, read: (world: W, value: R) => void): void {
+        this.requireIdle();
+        const resource = this.handles.get(handle);
+        this.callback(() => read(this.world, resource.value));
+    }
+
+    private enqueue (operation: () => void): void {
+        this.requireMutable();
+        try {
+            this.scheduler.mutate(() => this.callback(operation));
+        } catch (error) {
+            if (this.phase === 'idle') this.phase = 'faulted';
+            throw error;
+        }
+    }
+
+    mutateResource (handle: PhysicsHandle, mutate: (world: W, value: R) => void): void {
+        this.requireMutable();
+        this.handles.get(handle);
+        this.enqueue(() => mutate(this.world, this.handles.get(handle).value));
+    }
+
+    destroyResource (handle: PhysicsHandle): void {
+        this.requireMutable();
+        this.handles.get(handle);
+        this.enqueue(() => {
+            this.live.delete(handle);
+            this.handles.destroy(handle, resource => {
+                check(resource.dispose(this.world, resource.value) === undefined, 'Physics disposal must be synchronous');
+            });
+        });
+    }
+
+    stepFixed (dt: number): void {
+        this.requireIdle();
+        this.phase = 'stepping';
+        try {
+            this.scheduler.stepOnce(dt, seconds => this.port.stepWorld(this.world, seconds));
+            this.phase = 'idle';
+        } catch (error) {
+            this.phase = 'faulted';
+            throw error;
+        }
+    }
+
+    /** Idempotent; invalidates all public access before disposal. Attempt
+     * every remaining resource, then destroy the native world even on error. */
+    close (): void {
+        if (this.phase === 'closed') return;
+        check(this.phase === 'idle' || this.phase === 'faulted', 'Cannot close an active physics world');
+        this.phase = 'closed';
+        this.scheduler.close();
+        let failed = false;
+        let first: unknown;
+        const attempt = (operation: () => void): void => {
+            try {
+                check(operation() === undefined, 'Physics disposal must be synchronous');
+            } catch (error) {
+                if (!failed) { failed = true; first = error; }
+            }
+        };
+        for (const handle of Array.from(this.live).reverse()) {
+            attempt(() => this.handles.destroy(handle, resource => {
+                check(resource.dispose(this.world, resource.value) === undefined, 'Physics disposal must be synchronous');
+            }));
+        }
+        this.live.clear();
+        attempt(() => this.handles.close(resource => resource.dispose(this.world, resource.value)));
+        attempt(() => this.port.destroyWorld(this.world));
+        if (failed) throw first;
     }
 }

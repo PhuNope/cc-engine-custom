@@ -76,3 +76,6 @@ export type { IBoxShape as Physics2DBoxShapeAdapter, ICircleShape as Physics2DCi
 
 export { getPhysics2DOperation, checkPhysics2DOperation } from './physics-selector';
 export type { Physics2DOperation } from './physics-selector';
+
+export { PhysicsWorldOwner as Physics2DWorldOwner } from '../../physics-shared/world-lifecycle';
+export type { PhysicsWorldPort as Physics2DWorldPort, PhysicsHandle as Physics2DWorldHandle } from '../../physics-shared/world-lifecycle';
