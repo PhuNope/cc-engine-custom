@@ -65,3 +65,11 @@ export { selector };
 cclegacy.internal.physics2d = {
     selector,
 };
+
+export { registerPhysics2DBackend, selectPhysics2DBackend, listPhysics2DBackends,
+    getPhysics2DCapability, checkPhysics2DCapability } from './physics-selector';
+export type { Physics2DBackendAdapters, Physics2DBackendPlugin, Physics2DCapability } from './physics-selector';
+
+export type { IPhysicsWorld as Physics2DWorldAdapter } from '../spec/i-physics-world';
+export type { IRigidBody2D as Physics2DRigidBodyAdapter } from '../spec/i-rigid-body';
+export type { IBoxShape as Physics2DBoxShapeAdapter, ICircleShape as Physics2DCircleShapeAdapter } from '../spec/i-physics-shape';

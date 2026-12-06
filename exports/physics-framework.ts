@@ -82,3 +82,12 @@ export type {
 } from '../cocos/physics/framework';
 
 export * from '../cocos/physics/framework/deprecated';
+
+export { CubeCollider, registerPhysics3DBackend, selectPhysics3DBackend, listPhysics3DBackends,
+    getPhysics3DCapability, checkPhysics3DCapability } from '../cocos/physics/framework';
+export type { Physics3DBackendAdapters, Physics3DBackendPlugin, Physics3DCapability } from '../cocos/physics/framework';
+export type { PhysicsCapabilityDiagnostic, PhysicsCapabilityState } from '../cocos/physics-shared/backend-plugin';
+
+export type { IPhysicsWorld as Physics3DWorldAdapter } from '../cocos/physics/spec/i-physics-world';
+export type { IRigidBody as Physics3DRigidBodyAdapter } from '../cocos/physics/spec/i-rigid-body';
+export type { IBoxShape as Physics3DBoxShapeAdapter, ISphereShape as Physics3DSphereShapeAdapter } from '../cocos/physics/spec/i-physics-shape';

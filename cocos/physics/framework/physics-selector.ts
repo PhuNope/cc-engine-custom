@@ -39,6 +39,9 @@ import { errorID, IVec3Like, warn, cclegacy, log } from '../../core';
 import { EColliderType, EConstraintType, ECharacterControllerType } from './physics-enum';
 import { PhysicsMaterial } from '.';
 
+import { PhysicsBackendRegistry } from '../../physics-shared/backend-plugin';
+import type { PhysicsBackendPlugin, PhysicsCapabilityDiagnostic } from '../../physics-shared/backend-plugin';
+
 // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 export type IPhysicsEngineId = 'builtin' | 'cannon.js' | 'bullet' | 'physx' | string;
 
@@ -60,6 +63,50 @@ interface IPhysicsWrapperObject {
     HingeConstraint?: Constructor<IHingeConstraint>,
     FixedConstraint?: Constructor<IFixedConstraint>,
     ConfigurableConstraint?: Constructor<IConfigurableConstraint>,
+}
+
+export type Physics3DBackendAdapters = IPhysicsWrapperObject & { PhysicsWorld: Constructor<IPhysicsWorld> };
+export type Physics3DBackendPlugin = PhysicsBackendPlugin<Physics3DBackendAdapters>;
+
+const capabilitySlots = {"World":"PhysicsWorld","RigidBody":"RigidBody","BoxCollider":"BoxShape","SphereCollider":"SphereShape","CapsuleCollider":"CapsuleShape","MeshCollider":"TrimeshShape","CylinderCollider":"CylinderShape","ConeCollider":"ConeShape","TerrainCollider":"TerrainShape","SimplexCollider":"SimplexShape","PlaneCollider":"PlaneShape","PointToPointConstraint":"PointToPointConstraint","HingeConstraint":"HingeConstraint","FixedConstraint":"FixedConstraint","ConfigurableConstraint":"ConfigurableConstraint","BoxCharacterController":"BoxCharacterController","CapsuleCharacterController":"CapsuleCharacterController","SoftBody3D":null,"Cloth":null,"Rope3D":null,"DeformableMesh3D":null,"Fluid3D":null,"Vehicle3D":null} as const;
+export type Physics3DCapability = keyof typeof capabilitySlots;
+const plugins = new PhysicsBackendRegistry<Physics3DBackendAdapters>('3d',
+    Object.values(capabilitySlots).filter((value):value is NonNullable<typeof value>=>value!==null),
+    ["builtin","cannon.js","bullet","physx"]);
+
+/** Register a typed third-party backend without changing the active backend. */
+export function registerPhysics3DBackend (plugin: Physics3DBackendPlugin): void {
+    if (selector.physicsWorld || Object.prototype.hasOwnProperty.call(selector.backend,plugin.id)) {
+        throw new Error('Physics backend already registered or world initialized: '+plugin.id);
+    }
+    const registered=plugins.register(plugin);
+    selector.backend[registered.id]=registered.adapters;
+}
+
+/** Explicit project bootstrap selection, before world or component creation. */
+export function selectPhysics3DBackend (id: string): void {
+    if(selector.physicsWorld)throw new Error('Cannot change physics backend while a world exists');
+    const selected=plugins.select(id);
+    const mutable=selector as Mutable<IPhysicsSelector>;
+    mutable.id=selected.id;
+    mutable.wrapper=selected.adapters;
+    updateLegacyMacro(id);
+}
+
+export function listPhysics3DBackends (): readonly Physics3DBackendPlugin[] { return plugins.list(); }
+
+/** Adapter presence is not a guarantee that all solver operations work. */
+export function getPhysics3DCapability (capability: Physics3DCapability): PhysicsCapabilityDiagnostic {
+    if(!Object.prototype.hasOwnProperty.call(capabilitySlots,capability))throw new Error('Unknown physics capability: '+capability);
+    return plugins.describe(selector.id,selector.wrapper,capability,capabilitySlots[capability]);
+}
+
+/** Warn explicitly in both debug/release, including planned deformables. */
+export function checkPhysics3DCapability (capability: Physics3DCapability): boolean {
+    const diagnostic=getPhysics3DCapability(capability);
+    if(diagnostic.state==='adapter-present')return true;
+    warn(diagnostic.message);
+    return false;
 }
 
 interface IPhysicsBackend { [key: string]: IPhysicsWrapperObject; }
@@ -125,8 +172,10 @@ function updateLegacyMacro (id: string): void {
 }
 
 function register (id: IPhysicsEngineId, wrapper: IPhysicsWrapperObject): void {
+    if(plugins.has(id))throw new Error('Cannot replace a registered physics plugin: '+id);
     if (!EDITOR && !TEST) log(`[PHYSICS]: register ${id}.`);
     selector.backend[id] = wrapper;
+    if (plugins.selected) return; // Built-in registration order cannot override explicit selection.
     if (!selector.physicsWorld || selector.id === id) {
         updateLegacyMacro(id);
         const mutableSelector = selector as Mutable<IPhysicsSelector>;
@@ -143,6 +192,12 @@ export interface IWorldInitData {
 let worldInitData: IWorldInitData | null;
 
 function switchTo (id: IPhysicsEngineId): void {
+    if(plugins.selected){
+        if(id!==plugins.selected.id)throw new Error('Cannot switch an explicitly selected physics backend');
+        if(selector.physicsWorld)return;
+    }else if(plugins.has(id)){
+        throw new Error('Select a third-party physics backend explicitly before initialization');
+    }
     if (!selector.runInEditor) return;
     const mutableSelector = selector as Mutable<IPhysicsSelector>;
     if (selector.physicsWorld && id !== selector.id && selector.backend[id] != null) {
@@ -174,7 +229,7 @@ export const selector: IPhysicsSelector = {
     switchTo,
     register,
     wrapper: {} as any,
-    backend: {} as any,
+    backend: Object.create(null) as IPhysicsBackend,
     physicsWorld: null as any,
 
     /// hide for now ///
@@ -242,6 +297,8 @@ enum ECheckType {
 }
 
 function check (obj: any, type: ECheckType): boolean {
+    const capability=ECheckType[type] as Physics3DCapability;
+    plugins.guard(capability,capabilitySlots[capability]!,warn);
     if (obj == null) {
         if (selector.id) {
             warn(`${selector.id} physics does not support ${ECheckType[type]}`);

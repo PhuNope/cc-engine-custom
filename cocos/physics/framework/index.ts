@@ -97,3 +97,10 @@ cclegacy.ConstantForce = ConstantForce;
 export * from './physics-interface';
 export * from './physics-config';
 export * from './physics-enum';
+
+export { registerPhysics3DBackend, selectPhysics3DBackend, listPhysics3DBackends,
+    getPhysics3DCapability, checkPhysics3DCapability } from './physics-selector';
+export type { Physics3DBackendAdapters, Physics3DBackendPlugin, Physics3DCapability } from './physics-selector';
+
+// Same constructor and ccclass identity; never register a duplicate component.
+export { BoxCollider as CubeCollider };
