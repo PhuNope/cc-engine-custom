@@ -1,0 +1,41 @@
+name: Verify pinned native physics
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-smoke:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: erincatto/box2d
+          ref: 178495ba35695aefe9c321e569d2277f06db3b90
+          path: .physics-upstream/box2d
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: erincatto/box3d
+          ref: 8441b4a06d6d09dcfb0b0f704df4d847d1437b92
+          path: .physics-upstream/box3d
+          persist-credentials: false
+      - name: Extract pinned core blobs and verify notices
+        run: node scripts/physics/prepare-native-sources.cjs .physics-upstream/box2d .physics-upstream/box3d .physics-prepared
+      - name: Configure isolated scalar native smoke
+        run: cmake -S native-extension/physics -B .physics-build -DCMAKE_BUILD_TYPE=Release "-DCOCOS_PHYSICS_SOURCE_DIR=${{ github.workspace }}/.physics-prepared"
+      - run: cmake --build .physics-build --config Release --parallel 2
+      - run: ctest --test-dir .physics-build -C Release --output-on-failure

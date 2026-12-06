@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "solvers": [
+    {
+      "id": "box2d",
+      "repository": "erincatto/box2d",
+      "tag": "v3.2.0",
+      "commit": "178495ba35695aefe9c321e569d2277f06db3b90",
+      "tree": "896c9d1b236ccad344abcd2b857e124da5283984",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "blob": "e32198ea937cdcfb5028c149b97ea211d8064da6",
+          "spdx": "MIT"
+        }
+      ],
+      "paths": [
+        "CMakeLists.txt",
+        "LICENSE",
+        "include",
+        "src"
+      ]
+    },
+    {
+      "id": "box3d",
+      "repository": "erincatto/box3d",
+      "tag": "v0.1.0",
+      "commit": "8441b4a06d6d09dcfb0b0f704df4d847d1437b92",
+      "tree": "34c54538c7040f3a444143b8320535f727876cdd",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "blob": "cfff8ec228baf292c43e69ccae22d2990a68b717",
+          "spdx": "MIT"
+        },
+        {
+          "path": "src/verstable.h",
+          "blob": "c8601e6d42155230e34a0263b1b44efa4527f0e1",
+          "spdx": "MIT"
+        },
+        {
+          "path": "extern/sokol/LICENSE",
+          "blob": "efdc02e8faf47abd7c73b7b7373314fa682bf099",
+          "spdx": "Zlib",
+          "sampleOnly": true
+        }
+      ],
+      "paths": [
+        "CMakeLists.txt",
+        "LICENSE",
+        "include",
+        "src"
+      ]
+    }
+  ]
+}
