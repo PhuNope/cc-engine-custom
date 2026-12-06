@@ -70,3 +70,23 @@ test('graphics projection rejects unsupported state rather than dropping it',asy
         p=>p.stages[1].bytes.writeUInt32LE(0,0)
     ]){const p=graphicsFixture();mutate(p);assert.throws(()=>projectVulkanGraphics(p));}
 });
+
+test('graphics set-zero uniform and combined sampler must match reflected layout',async()=>{
+    const {projectVulkanGraphics}=await runtime;
+    const input=graphicsFixture();
+    const bufferLayout=[{name:'tint',type:'f32x4',offset:0,arrayCount:null,arrayStride:null,matrixStride:null,rowMajor:false}];
+    input.descriptor.bindings=[
+        {group:0,binding:0,kind:'uniform-buffer',visibility:['fragment'],minBytes:16,bufferLayout},
+        {group:0,binding:1,kind:'combined-texture-2d-float',visibility:['fragment'],minBytes:0}];
+    input.gfx.bindings=[
+        {set:0,binding:0,descriptorType:'UNIFORM_BUFFER',count:1,stageFlags:['FRAGMENT'],resourceKind:'uniform-buffer',minBytes:16,bufferLayout:structuredClone(bufferLayout)},
+        {set:0,binding:1,descriptorType:'SAMPLER_TEXTURE',count:1,stageFlags:['FRAGMENT'],resourceKind:'combined-texture-2d-float',minBytes:0}];
+    assert.deepEqual(projectVulkanGraphics(input).bindings,[
+        {binding:0,type:'uniform-buffer',stages:['fragment'],minBytes:16},
+        {binding:1,type:'combined-texture-2d-float',stages:['fragment'],minBytes:0}]);
+    for(const mutate of [
+        p=>p.descriptor.bindings[1].group=1,p=>p.descriptor.bindings[1].binding=0,
+        p=>p.gfx.bindings[1].count=2,p=>p.gfx.bindings[0].bufferLayout[0].offset=4,
+        p=>p.descriptor.bindings[1].kind='separate-sampler',p=>p.descriptor.bindings[0].runtimeArray={}
+    ]){const p=structuredClone(input);mutate(p);assert.throws(()=>projectVulkanGraphics(p));}
+});

@@ -826,14 +826,26 @@ test('native graphics imports reflected vertex and fragment SPIR-V, checks opaqu
         topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],depthStencil:null,sampleCount:1};
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-vulkan-graphics-'));
     try{
-        for(const mode of ['opaque','alpha']){
+        for(const mode of ['opaque','alpha','textured']){
+            const current=mode==='textured'?fixture({factor:'1.0',
+                v:'#version 450\n#include <shared/math>\nlayout(location=0) in vec2 position;\nvoid main(){gl_Position=vec4(scale(position),0,1);}\n',
+                f:'#version 450\n#include <shared/math>\nlayout(location=0) out vec4 color;\nlayout(set=0,binding=0,std140) uniform Params { vec4 tint; } p;\nlayout(set=0,binding=1) uniform sampler2D tex;\nvoid main(){color=texture(tex,scale(vec2(0.5)))*p.tint;}\n'}):f;
+            current.request.toolchainSha256=observed.sha256;
             const descriptor=structuredClone(base);
+            const selection=current.selection.passes[0].stages;
+            descriptor.stages={vertex:{planKey:selection.vertex,entryPoint:'main'},fragment:{planKey:selection.fragment,entryPoint:'main'}};
+            if(mode==='textured'){
+                const pass=reflectEffectPasses(current.request,current.descriptor,current.bytes,current.artifacts,current.sources,id=>current.data.get(id),current.selection,observed).passes[0];
+                descriptor.bindings=pass.bindings;
+                assert.equal(descriptor.bindings.length,2);
+            }
             if(mode==='alpha')descriptor.colorTargets[0].blend={color:{src:'src-alpha',dst:'one-minus-src-alpha',op:'add'},alpha:{src:'one',dst:'one-minus-src-alpha',op:'add'}};
-            const report=planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+            const report=planReflectedPipelines(current.request,current.descriptor,current.bytes,current.artifacts,current.sources,id=>current.data.get(id),
                 {version:1,pipelines:[{technique:0,pass:0,pipeline:descriptor}]},observed);
             const p=report.jobs[0];
             const request=projectVulkanGraphics({target:'linux-vulkan',descriptor:p.descriptor,gfx:p.gfx,stages:[...binaries.values()]});
             assert.equal(request.alphaBlend,mode==='alpha');assert.equal(request.stride,8);
+            assert.equal(request.bindings.length,mode==='textured'?2:0);
             const files=['vertex','fragment'].map(role=>{
                 const words=role==='vertex'?request.vertexWords:request.fragmentWords;
                 const bytes=Buffer.alloc(words.length*4);

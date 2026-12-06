@@ -46,6 +46,34 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device, const VkPhysicalDeviceLimits
             spec.cull == VK_CULL_MODE_BACK_BIT) &&
             (spec.frontFace == VK_FRONT_FACE_CLOCKWISE || spec.frontFace == VK_FRONT_FACE_COUNTER_CLOCKWISE) &&
             (spec.writeMask & ~15U) == 0, "Unsupported raster state");
+    require(spec.bindings.size() <= 8, "Too many graphics bindings");
+    std::array<uint32_t,2> uniform{}, sampler{};
+    uint32_t uniformTotal=0, samplerTotal=0, used=0;
+    std::vector<VkDescriptorSetLayoutBinding> bindings;
+    for(const auto& b:spec.bindings) {
+        require(b.binding<32 && !(used&(1U<<b.binding)) && b.stages!=0 &&
+            (b.stages&~(VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT))==0, "Invalid graphics binding identity");
+        used|=1U<<b.binding;
+        const bool isUniform=b.type==VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        require(isUniform || b.type==VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,"Unsupported graphics descriptor type");
+        require(isUniform ? b.minBytes>0 && b.minBytes<=16U*1024U*1024U && b.minBytes<=limits.maxUniformBufferRange
+                          : b.minBytes==0,"Invalid graphics descriptor size");
+        if(isUniform) ++uniformTotal; else ++samplerTotal;
+        for(size_t i=0;i<2;++i) {
+            if(b.stages & (i==0?VK_SHADER_STAGE_VERTEX_BIT:VK_SHADER_STAGE_FRAGMENT_BIT)) {
+                if(isUniform) ++uniform[i]; else ++sampler[i];
+            }
+        }
+        bindings.push_back({b.binding,b.type,1,b.stages,nullptr});
+    }
+    require((bindings.empty()||limits.maxBoundDescriptorSets>=1) &&
+        uniformTotal<=limits.maxDescriptorSetUniformBuffers &&
+        samplerTotal<=limits.maxDescriptorSetSamplers && samplerTotal<=limits.maxDescriptorSetSampledImages,
+        "Graphics descriptor set limit exceeded");
+    for(size_t i=0;i<2;++i)
+        require(uniform[i]<=limits.maxPerStageDescriptorUniformBuffers &&
+            sampler[i]<=limits.maxPerStageDescriptorSamplers && sampler[i]<=limits.maxPerStageDescriptorSampledImages &&
+            uniform[i]+sampler[i]<=limits.maxPerStageResources,"Graphics per-stage descriptor limit exceeded");
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
     try {
         vs = module(device, vertex); fs = module(device, fragment);
@@ -90,6 +118,13 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device, const VkPhysicalDeviceLimits
         dynamic.pDynamicStates = dynamicStates.data();
         VkPipelineLayoutCreateInfo layout{};
         layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        if(!bindings.empty()) {
+            VkDescriptorSetLayoutCreateInfo setInfo{};
+            setInfo.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+            setInfo.bindingCount=static_cast<uint32_t>(bindings.size()); setInfo.pBindings=bindings.data();
+            vkCheck(vkCreateDescriptorSetLayout(device,&setInfo,nullptr,&_setLayout),"vkCreateDescriptorSetLayout");
+            layout.setLayoutCount=1; layout.pSetLayouts=&_setLayout;
+        }
         vkCheck(vkCreatePipelineLayout(device, &layout, nullptr, &_layout), "vkCreatePipelineLayout");
         VkGraphicsPipelineCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -112,6 +147,7 @@ GraphicsPipeline::~GraphicsPipeline() { destroy(); }
 void GraphicsPipeline::destroy() noexcept {
     if (_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(_device, _pipeline, nullptr);
     if (_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(_device, _layout, nullptr);
-    _pipeline = VK_NULL_HANDLE; _layout = VK_NULL_HANDLE;
+    if (_setLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(_device,_setLayout,nullptr);
+    _pipeline = VK_NULL_HANDLE; _layout = VK_NULL_HANDLE; _setLayout = VK_NULL_HANDLE;
 }
 } // namespace cocos::shader_delivery

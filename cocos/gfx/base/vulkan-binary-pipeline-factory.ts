@@ -106,8 +106,15 @@ export interface VulkanGraphicsRequest {
     readonly frontFace: 'cw' | 'ccw';
     readonly writeMask: number;
     readonly alphaBlend: boolean;
+    readonly bindings: readonly VulkanGraphicsBinding[];
     readonly vertexWords: Uint32Array;
     readonly fragmentWords: Uint32Array;
+}
+export interface VulkanGraphicsBinding {
+    readonly binding: number;
+    readonly type: 'uniform-buffer'|'combined-texture-2d-float';
+    readonly stages: readonly ('vertex'|'fragment')[];
+    readonly minBytes: number;
 }
 export interface VulkanGraphicsBridge<Resource extends object> {
     createGraphicsPipeline(request: VulkanGraphicsRequest): Resource;
@@ -130,7 +137,7 @@ function graphicsWords(input: ShaderBinaryPipeline, role: 'vertex'|'fragment'): 
 export function projectVulkanGraphics(input: ShaderBinaryPipeline): VulkanGraphicsRequest {
     check(input.target==='linux-vulkan','Unsupported graphics target');
     const d=exact(input.descriptor,['kind','stages','bindings','vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']);
-    check(d.kind==='graphics'&&d.topology==='triangle-list'&&d.sampleCount===1&&d.depthStencil===null&&equal(d.bindings,[]),'Unsupported graphics state');
+    check(d.kind==='graphics'&&d.topology==='triangle-list'&&d.sampleCount===1&&d.depthStencil===null,'Unsupported graphics state');
     const stages=exact(d.stages,['vertex','fragment']);
     for(const role of ['vertex','fragment']){
         const stage=exact(stages[role],['sourceKey','entryPoint']);
@@ -146,12 +153,34 @@ export function projectVulkanGraphics(input: ShaderBinaryPipeline): VulkanGraphi
     const alpha={color:{src:'src-alpha',dst:'one-minus-src-alpha',op:'add'},alpha:{src:'one',dst:'one-minus-src-alpha',op:'add'}};
     check(color.blend===null||equal(color.blend,alpha),'Unsupported blend state');
     const gfx=exact(input.gfx,['bindings','attributes','colorTargets']);
-    check(equal(gfx.bindings,[])&&equal(gfx.attributes,[{location:0,format:'RG32F',stream:0,offset,stride,isNormalized:false,isInstanced:false}])&&
+    check(Array.isArray(d.bindings)&&d.bindings.length<=8&&Array.isArray(gfx.bindings)&&
+        gfx.bindings.length===d.bindings.length,'Invalid graphics descriptor inventory');
+    const slots=new Set<number>();
+    const bindings:VulkanGraphicsBinding[]=d.bindings.map((raw,index)=>{
+        const source=object(raw), uniform=source.kind==='uniform-buffer';
+        const b=exact(raw,['group','binding','kind','visibility','minBytes',...(uniform?['bufferLayout']:[])]);
+        const type=b.kind;
+        check(b.group===0&&(type==='uniform-buffer'||type==='combined-texture-2d-float'),'Unsupported graphics binding type or set');
+        const slot=int(b.binding,0,31);
+        check(!slots.has(slot),'Duplicate graphics binding');slots.add(slot);
+        const visibility=b.visibility;
+        check(Array.isArray(visibility)&&visibility.length>0&&visibility.length<=2&&
+            visibility.every(v=>v==='vertex'||v==='fragment')&&
+            new Set(visibility).size===visibility.length,'Invalid graphics binding visibility');
+        const minBytes=int(b.minBytes,uniform?1:0,uniform?16*1024*1024:0);
+        if(uniform)check(Array.isArray(b.bufferLayout)&&b.bufferLayout.length>0,'Missing typed uniform layout');
+        const expected={set:0,binding:slot,descriptorType:uniform?'UNIFORM_BUFFER':'SAMPLER_TEXTURE',count:1,
+            stageFlags:visibility.map(v=>v==='vertex'?'VERTEX':'FRAGMENT').sort(),resourceKind:type,minBytes,
+            ...(uniform?{bufferLayout:b.bufferLayout}:{})};
+        check(equal(gfx.bindings[index],expected),'Graphics binding projection mismatch');
+        return {binding:slot,type,stages:visibility.slice(),minBytes};
+    });
+    check(equal(gfx.attributes,[{location:0,format:'RG32F',stream:0,offset,stride,isNormalized:false,isInstanced:false}])&&
         equal(gfx.colorTargets,[{location:0,format:'RGBA8'}]),'Graphics projection mismatch');
     const cullMode=d.cullMode,frontFace=d.frontFace;
     check((cullMode==='none'||cullMode==='front'||cullMode==='back')&&(frontFace==='cw'||frontFace==='ccw'),'Unsupported cull or front face');
     check(input.stages.length===2,'Expected two graphics binary stages');
-    return {stride,offset,cullMode,frontFace,writeMask:int(color.writeMask,0,15),alphaBlend:color.blend!==null,
+    return {stride,offset,cullMode,frontFace,writeMask:int(color.writeMask,0,15),alphaBlend:color.blend!==null,bindings,
         vertexWords:graphicsWords(input,'vertex'),fragmentWords:graphicsWords(input,'fragment')};
 }
 

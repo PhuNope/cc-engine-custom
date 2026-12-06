@@ -56,7 +56,13 @@ struct Probe {
     VkFramebuffer framebuffer{VK_NULL_HANDLE};
     VkCommandPool commands{VK_NULL_HANDLE};
     VkFence fence{VK_NULL_HANDLE};
-    Buffer vertex, readback;
+    Buffer vertex, readback, uniform, upload;
+    VkImage texture{VK_NULL_HANDLE};
+    VkDeviceMemory textureMemory{VK_NULL_HANDLE};
+    VkImageView textureView{VK_NULL_HANDLE};
+    VkSampler sampler{VK_NULL_HANDLE};
+    VkDescriptorPool descriptorPool{VK_NULL_HANDLE};
+    VkDescriptorSet descriptorSet{VK_NULL_HANDLE};
     std::unique_ptr<GraphicsPipeline> pipeline;
     Probe() = default;
     Probe(const Probe&) = delete;
@@ -66,13 +72,18 @@ struct Probe {
             vkDeviceWaitIdle(device);
             if (fence != VK_NULL_HANDLE) vkDestroyFence(device, fence, nullptr);
             if (commands != VK_NULL_HANDLE) vkDestroyCommandPool(device, commands, nullptr);
+            if (descriptorPool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device,descriptorPool,nullptr);
             pipeline.reset();
+            if (sampler != VK_NULL_HANDLE) vkDestroySampler(device,sampler,nullptr);
+            if (textureView != VK_NULL_HANDLE) vkDestroyImageView(device,textureView,nullptr);
+            if (texture != VK_NULL_HANDLE) vkDestroyImage(device,texture,nullptr);
+            if (textureMemory != VK_NULL_HANDLE) vkFreeMemory(device,textureMemory,nullptr);
             if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device, framebuffer, nullptr);
             if (pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, pass, nullptr);
             if (view != VK_NULL_HANDLE) vkDestroyImageView(device, view, nullptr);
             if (image != VK_NULL_HANDLE) vkDestroyImage(device, image, nullptr);
             if (imageMemory != VK_NULL_HANDLE) vkFreeMemory(device, imageMemory, nullptr);
-            for (const auto& b : {vertex,readback}) {
+            for (const auto& b : {vertex,readback,uniform,upload}) {
                 if (b.handle != VK_NULL_HANDLE) vkDestroyBuffer(device, b.handle, nullptr);
                 if (b.memory != VK_NULL_HANDLE) vkFreeMemory(device, b.memory, nullptr);
             }
@@ -206,6 +217,69 @@ struct Probe {
         std::memcpy(mapped,positions,sizeof(positions));
         vkUnmapMemory(device,vertex.memory);
     }
+    void setupDescriptors() {
+        const std::array<float,4> tint{1,1,1,0.5F};
+        const std::array<uint8_t,4> texel{0,255,0,255};
+        makeBuffer(uniform,sizeof(tint),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        makeBuffer(upload,sizeof(texel),VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        void* mapped=nullptr;
+        vkCheck(vkMapMemory(device,uniform.memory,0,sizeof(tint),0,&mapped),"vkMapMemory uniform");
+        std::memcpy(mapped,tint.data(),sizeof(tint));vkUnmapMemory(device,uniform.memory);
+        vkCheck(vkMapMemory(device,upload.memory,0,sizeof(texel),0,&mapped),"vkMapMemory upload");
+        std::memcpy(mapped,texel.data(),sizeof(texel));vkUnmapMemory(device,upload.memory);
+        VkFormatProperties format{};
+        vkGetPhysicalDeviceFormatProperties(physical,VK_FORMAT_R8G8B8A8_UNORM,&format);
+        const VkFormatFeatureFlags required=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        require((format.optimalTilingFeatures&required)==required,"Unsupported sampled RGBA8 format");
+        VkImageCreateInfo imageInfo{};
+        imageInfo.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;imageInfo.imageType=VK_IMAGE_TYPE_2D;
+        imageInfo.format=VK_FORMAT_R8G8B8A8_UNORM;imageInfo.extent={1,1,1};imageInfo.mipLevels=1;imageInfo.arrayLayers=1;
+        imageInfo.samples=VK_SAMPLE_COUNT_1_BIT;imageInfo.tiling=VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+        imageInfo.sharingMode=VK_SHARING_MODE_EXCLUSIVE;imageInfo.initialLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+        vkCheck(vkCreateImage(device,&imageInfo,nullptr,&texture),"vkCreateImage sampled");
+        VkMemoryRequirements req{};vkGetImageMemoryRequirements(device,texture,&req);
+        textureMemory=allocate(req,0);vkCheck(vkBindImageMemory(device,texture,textureMemory,0),"vkBindImageMemory sampled");
+        VkImageViewCreateInfo vi{};vi.sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;vi.image=texture;
+        vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=imageInfo.format;vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+        vkCheck(vkCreateImageView(device,&vi,nullptr,&textureView),"vkCreateImageView sampled");
+        VkSamplerCreateInfo si{};si.sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        si.magFilter=si.minFilter=VK_FILTER_NEAREST;si.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        si.addressModeU=si.addressModeV=si.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        si.maxAnisotropy=1;si.maxLod=0;
+        vkCheck(vkCreateSampler(device,&si,nullptr,&sampler),"vkCreateSampler");
+        const std::array<VkDescriptorPoolSize,2> sizes{{{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1}}};
+        VkDescriptorPoolCreateInfo pool{};pool.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pool.maxSets=1;pool.poolSizeCount=static_cast<uint32_t>(sizes.size());pool.pPoolSizes=sizes.data();
+        vkCheck(vkCreateDescriptorPool(device,&pool,nullptr,&descriptorPool),"vkCreateDescriptorPool");
+        const auto layout=pipeline->setLayout();
+        require(layout!=VK_NULL_HANDLE,"Missing graphics descriptor layout");
+        VkDescriptorSetAllocateInfo alloc{};alloc.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        alloc.descriptorPool=descriptorPool;alloc.descriptorSetCount=1;alloc.pSetLayouts=&layout;
+        vkCheck(vkAllocateDescriptorSets(device,&alloc,&descriptorSet),"vkAllocateDescriptorSets");
+        const VkDescriptorBufferInfo bufferInfo{uniform.handle,0,sizeof(tint)};
+        const VkDescriptorImageInfo textureInfo{sampler,textureView,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        std::array<VkWriteDescriptorSet,2> writes{};
+        writes[0].sType=writes[1].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet=writes[1].dstSet=descriptorSet;
+        writes[0].descriptorCount=writes[1].descriptorCount=1;
+        writes[0].dstBinding=0;writes[0].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;writes[0].pBufferInfo=&bufferInfo;
+        writes[1].dstBinding=1;writes[1].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;writes[1].pImageInfo=&textureInfo;
+        vkUpdateDescriptorSets(device,static_cast<uint32_t>(writes.size()),writes.data(),0,nullptr);
+    }
+    void uploadTexture(VkCommandBuffer cmd) {
+        VkImageMemoryBarrier barrier{};barrier.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+        barrier.image=texture;barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+        barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+        VkBufferImageCopy copy{};copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={1,1,1};
+        vkCmdCopyBufferToImage(cmd,upload.handle,texture,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+        barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;barrier.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+    }
     void draw(bool blend) {
         VkCommandPoolCreateInfo ci{};
         ci.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO; ci.queueFamilyIndex=family;
@@ -218,6 +292,7 @@ struct Probe {
         VkCommandBufferBeginInfo begin{};
         begin.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO; begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkCheck(vkBeginCommandBuffer(cmd,&begin),"vkBeginCommandBuffer");
+        if(descriptorSet!=VK_NULL_HANDLE)uploadTexture(cmd);
         VkClearValue clear{}; clear.color.float32[0]=1; clear.color.float32[3]=1;
         VkRenderPassBeginInfo rp{};
         rp.sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; rp.renderPass=pass; rp.framebuffer=framebuffer;
@@ -227,6 +302,7 @@ struct Probe {
         const VkRect2D scissor{{0,0},{WIDTH,HEIGHT}};
         vkCmdSetViewport(cmd,0,1,&viewport); vkCmdSetScissor(cmd,0,1,&scissor);
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline->pipeline());
+        if(descriptorSet!=VK_NULL_HANDLE)vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline->layout(),0,1,&descriptorSet,0,nullptr);
         const VkDeviceSize offset=0;
         vkCmdBindVertexBuffers(cmd,0,1,&vertex.handle,&offset);
         vkCmdDraw(cmd,3,1,0,0); vkCmdEndRenderPass(cmd);
@@ -257,12 +333,15 @@ struct Probe {
 
 int main(int argc,char** argv) {
     try {
-        require(argc==4,"Usage: graphics-probe <vertex.spv> <fragment.spv> <opaque|alpha>");
-        const std::string mode=argv[3]; require(mode=="opaque"||mode=="alpha","Invalid blend mode");
+        require(argc==4,"Usage: graphics-probe <vertex.spv> <fragment.spv> <opaque|alpha|textured>");
+        const std::string mode=argv[3]; require(mode=="opaque"||mode=="alpha"||mode=="textured","Invalid blend mode");
         const auto vs=readSpirv(argv[1]),fs=readSpirv(argv[2]);
         Probe probe; probe.init(); probe.setup();
-        probe.pipeline=std::make_unique<GraphicsPipeline>(probe.device,probe.properties.limits,probe.pass,
-            GraphicsSpec{8,0,VK_CULL_MODE_NONE,VK_FRONT_FACE_COUNTER_CLOCKWISE,15,mode=="alpha"},vs,fs);
+        GraphicsSpec spec{8,0,VK_CULL_MODE_NONE,VK_FRONT_FACE_COUNTER_CLOCKWISE,15,mode=="alpha"};
+        if(mode=="textured")spec.bindings={{0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,VK_SHADER_STAGE_FRAGMENT_BIT,16},
+            {1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,VK_SHADER_STAGE_FRAGMENT_BIT,0}};
+        probe.pipeline=std::make_unique<GraphicsPipeline>(probe.device,probe.properties.limits,probe.pass,spec,vs,fs);
+        if(mode=="textured")probe.setupDescriptors();
         probe.draw(mode=="alpha");
         std::cout<<"{\"status\":\"vulkan-graphics-readback-verified\",\"pixels\":16,\"blend\":\""<<mode<<"\"}\n";
         return 0;
