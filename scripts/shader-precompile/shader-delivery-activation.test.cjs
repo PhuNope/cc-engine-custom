@@ -14,7 +14,7 @@ function uri(name){
 }
 const runtime=Promise.all([import(uri('shader-delivery-activation')),import(uri('shader-delivery-trust'))]);
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex'), json=v=>Buffer.from(JSON.stringify(v)), h=c=>c.repeat(64);
-function fixture(sequence=7, defect=''){
+function fixture(sequence=7, defect='', onDemand=false){
     const objects=new Map();
     const put=b=>{const bytes=Buffer.isBuffer(b)?b:json(b);const id=sha(bytes);objects.set(id,bytes);return id;};
     const target='linux-vulkan',toolchain=h('a'),groupKey=h('b'),effect={package:'core',id:'effect',sha256:h('c')};
@@ -34,13 +34,13 @@ function fixture(sequence=7, defect=''){
         requestSha256:request,preparationSha256:provenance,manifestSha256:compiled});
     const group={groupKey,files:{'request.json':request,'preparation.json':provenance,'prepared-bundle.json':wrapper,
         'compiled/shader-artifacts.json':compiled,['compiled/'+artifact+'.spv']:artifact}};
-    const pkg={id:'core',phase:'boot',dependencies:[],directGroups:[groupKey],requiredGroups:[groupKey]};
+    const pkg={id:'core',phase:onDemand?'on-demand':'boot',dependencies:[],directGroups:[groupKey],requiredGroups:[groupKey]};
     const payload=Object.fromEntries([...objects].map(([id,b])=>[id,b.length]));
     const packageManifest=put({version:1,status:'shader-package-published',target,toolchainSha256:toolchain,package:pkg,groups:[group],
         objects:payload,uniqueBytes:Object.values(payload).reduce((a,b)=>a+b,0)+(defect==='package'?1:0),runtimeQualified:false});
     const sourceIndexSha256=put({audit:1}),discoverySha256=put({audit:2});
     const manifest=json({version:2,status:'shader-delivery-published',target,toolchainSha256:toolchain,sourceIndexSha256,discoverySha256,
-        buildQualified:false,runtimeQualified:false,plan:{packages:[pkg],bootGroups:[groupKey]},groups:[group],packageManifests:{core:packageManifest},
+        buildQualified:false,runtimeQualified:false,plan:{packages:[pkg],bootGroups:onDemand?[]:[groupKey]},groups:[group],packageManifests:{core:packageManifest},
         objects:Object.fromEntries([...objects].map(([id,b])=>[id,b.length])),uniqueBytes:[...objects.values()].reduce((n,b)=>n+b.length,0)});
     return {objects,manifest,sequence,toolchain,artifact};
 }
@@ -91,4 +91,33 @@ test('signed but semantically inconsistent package, provenance or binary never a
     s.fail();
     await assert.rejects(s.activate(fixture(8)),/Concurrent/);
     assert.equal(s.active().sequence,7);
+});
+
+test('on-demand leases are scoped, ref-counted, revocable and stale after root changes',async()=>{
+    const s=await setup(),old=fixture(7,'',true),next=fixture(8,'',true),c=s.make();
+    await assert.rejects(c.loadPackage('core'),/No active/);
+    const boot=await s.activate(old,c);
+    assert.equal(boot.objects.length,0);
+    assert.equal(s.values.size,0);
+    const a=await c.loadPackage('core'),b=await c.loadPackage('core');
+    assert.equal(s.active().sequence,7);
+    assert.equal(c.referenceCount(old.artifact),2);
+    assert.deepEqual(Buffer.from(await c.readPackageObject(a,old.artifact)),old.objects.get(old.artifact));
+    await assert.rejects(c.readPackageObject({...a},old.artifact),/Unknown or released/);
+    await assert.rejects(c.readPackageObject(a,h('f')),/outside package/);
+    assert.equal(c.releasePackage(a),true);
+    assert.equal(c.releasePackage(a),false);
+    assert.equal(c.referenceCount(old.artifact),1);
+    await assert.rejects(c.readPackageObject(a,old.artifact),/released/);
+    s.values.set(old.artifact,new Uint8Array(20));
+    await assert.rejects(c.readPackageObject(b,old.artifact),/hash mismatch/);
+    s.values.set(old.artifact,new Uint8Array(old.objects.get(old.artifact)));
+    await s.activate(next,c);
+    await assert.rejects(c.readPackageObject(b,old.artifact),/stale active root/);
+    assert.equal(c.releasePackage(b),true);
+    assert.equal(c.referenceCount(old.artifact),0);
+    assert.equal(s.active().sequence,8);
+    assert.ok(s.values.has(old.artifact)); // release never deletes persistent cache
+    const cancel=new AbortController();cancel.abort();
+    await assert.rejects(c.loadPackage('core',cancel.signal),/cancelled/);
 });

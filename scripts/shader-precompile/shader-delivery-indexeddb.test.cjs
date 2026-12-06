@@ -77,5 +77,5 @@ test('real browser IndexedDB CAS, reopen, cache persistence and corruption rejec
             child.kill();
             await exited.catch(()=>{});
         }
-    }finally{server.close();fs.rmSync(profile,{recursive:true,force:true});}
+    }finally{server.close();fs.rmSync(profile,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });
