@@ -115,6 +115,14 @@ function normalizePipeline(value,target) {
     if(kind==='compute')return base;
     const colorTargets=array(value.colorTargets,4,'color targets').map(colorTarget),depth=depthStencil(value.depthStencil,target);
     if(!colorTargets.length&&!depth)throw Error('Pipeline requires attachment');
+    // Contract cap of four is not a device capability claim. Legacy GL
+    // backends require an extension for indexed blend/write masks; no
+    // device/extension evidence is available at host planning time.
+    if(['web-webgl2','android-gles3'].includes(target)&&colorTargets.length>1) {
+        const state=c=>JSON.stringify({writeMask:c.writeMask,blend:c.blend});
+        if(colorTargets.some(c=>state(c)!==state(colorTargets[0])))
+            throw Error('Independent color attachment blend/write mask unsupported for '+target);
+    }
     return {...base,vertexBuffers:vertexBuffers(value.vertexBuffers),topology:one(value.topology,['triangle-list','line-list','point-list'],'topology'),cullMode:one(value.cullMode,['none','front','back'],'cull mode'),frontFace:one(value.frontFace,['cw','ccw'],'front face'),colorTargets,depthStencil:depth,sampleCount:one(value.sampleCount,[1,4],'sample count')};
 }
 // Host-only descriptor identity. Device feature limits, reflection and compiled

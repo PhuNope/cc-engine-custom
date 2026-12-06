@@ -99,3 +99,30 @@ test('static per-face stencil identity preserves distinct masks and reference wi
         stencil:{mode:'static-per-face',front:other,back:other}};
     assert.throws(()=>run(legacy),/requires linux-vulkan/);assert.equal(legacy.reads(),0);
 });
+
+test('ordered MRT state changes PSO identity without changing shader stage identity',()=>{
+    const f=fixture('linux-vulkan'),get=()=>run(f).jobs[0];
+    f.graphics.colorTargets=[{format:'rgba16float',writeMask:15,blend:null},
+        {format:'rgba8unorm',writeMask:7,blend:null},{format:'rgba16float',writeMask:15,blend:null}];
+    const a=get();
+    f.graphics.colorTargets[1].writeMask=15;const b=get();
+    assert.notEqual(a.key,b.key);assert.deepEqual(a.descriptor.stages,b.descriptor.stages);
+    f.graphics.colorTargets.reverse();assert.equal(get().key,b.key);
+    [f.graphics.colorTargets[0],f.graphics.colorTargets[1]]=[f.graphics.colorTargets[1],f.graphics.colorTargets[0]];
+    assert.notEqual(get().key,b.key);
+    f.graphics.colorTargets.push({...f.graphics.colorTargets[0]},{...f.graphics.colorTargets[0]});
+    assert.throws(()=>get(),/Invalid color targets/);
+});
+test('GL raster targets allow shared MRT state and reject distinct indexed blend or write masks before reads',()=>{
+    for(const target of ['web-webgl2','android-gles3']) {
+        const f=fixture(target);
+        f.graphics.colorTargets.push({format:'rgba16float',writeMask:15,blend:null});
+        assert.equal(run(f).jobs.length,1);
+        const reads=f.reads();
+        f.graphics.colorTargets[1].writeMask=7;
+        assert.throws(()=>run(f),/Independent color attachment/);assert.equal(f.reads(),reads);
+        f.graphics.colorTargets[1].writeMask=15;
+        f.graphics.colorTargets[1].blend={color:{src:'one',dst:'one',op:'add'},alpha:{src:'one',dst:'zero',op:'add'}};
+        assert.throws(()=>run(f),/Independent color attachment/);assert.equal(f.reads(),reads);
+    }
+});

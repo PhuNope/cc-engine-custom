@@ -71,16 +71,49 @@ function resolveStencil(state,format) {
     if(format!=='depth24plus-stencil8')throw Error('Stencil requires stencil attachment');
     return {mode:'static-per-face',front:front.face,back:back.face};
 }
+// Canonical per-attachment policy. Keep attachment order; only the
+// effective state participates in the PSO identity (not isIndepend itself).
+function projectBlendTarget(target) {
+    if(!Number.isSafeInteger(target.blendColorMask)||target.blendColorMask<0||target.blendColorMask>15)
+        throw Error('Invalid color write mask');
+    function component(src,dst,op) {
+        const a=factorMap[factors.indexOf(choice(target[src],factors,'blend factor'))];
+        const b=factorMap[factors.indexOf(choice(target[dst],factors,'blend factor'))];
+        const c=opMap[ops.indexOf(choice(target[op],ops,'blend operation'))];
+        return ['min','max'].includes(c)?{src:'one',dst:'one',op:c}:{src:a,dst:b,op:c};
+    }
+    const blend=bool(target.blend,'blend enabled')?{
+        color:component('blendSrc','blendDst','blendEq'),alpha:component('blendSrcAlpha','blendDstAlpha','blendAlphaEq')
+    }:null;
+    return {writeMask:target.blendColorMask,blend};
+}
+function resolveColorTargets(targets,independent,formats) {
+    const projected=targets.map(projectBlendTarget);
+    if(!formats.length) {
+        if(independent||projected.length!==1||projected[0].blend||projected[0].writeMask!==15)
+            throw Error('Color state requires renderer color attachment');
+        return [];
+    }
+    if(projected.length>formats.length)throw Error('Blend target count exceeds renderer attachments');
+    if(independent&&projected.length!==formats.length)
+        throw Error('Independent blend requires an explicit state for each color attachment');
+    // Do not discard conflicting authored state in shared mode: this is
+    // ambiguous across existing GFX backend implementations.
+    if(!independent&&projected.some(p=>JSON.stringify(p)!==JSON.stringify(projected[0])))
+        throw Error('Conflicting blend targets require independent blend');
+    return formats.map((format,i)=>({format,...structuredClone(projected[independent?i:0])}));
+}
 function resolveRenderPolicy(effectPass,materialOverride,context) {
     const ctx=mapping(context,['vertexBuffers','colorFormats','depthFormat','sampleCount'],'renderer context');
     if(Object.keys(ctx).length!==4||!Array.isArray(ctx.vertexBuffers)||!Array.isArray(ctx.colorFormats)||
-        ctx.colorFormats.length>1||![1,4].includes(ctx.sampleCount)||
+        ctx.colorFormats.length>4||![1,4].includes(ctx.sampleCount)||
         !(ctx.depthFormat===null||typeof ctx.depthFormat==='string'))
-        throw Error('Invalid renderer context (single color attachment supported)');
+        throw Error('Invalid renderer context (up to four color attachments supported)');
     if(!effectPass||typeof effectPass!=='object')throw Error('Invalid effect render state');
     const override=mapping(materialOverride,stateKeys,'Material state override');
     let topology='triangle-list',cullMode='back',frontFace='ccw',depthTest=true,depthWrite=true,depthCompare='less';
-    const target={...targetDefaults},stencilState={...stencilDefaults};
+    const targets=[{...targetDefaults}],stencilState={...stencilDefaults};
+    let independent=false;
     // Apply authored state then the same pass-index Material override,
     // matching Pass.fillPipelineInfo's partial assignment per blend target.
     for(const layer of [effectPass,override]) {
@@ -101,11 +134,17 @@ function resolveRenderPolicy(effectPass,materialOverride,context) {
         }
         if(own(layer,'blendState')) {
             const bs=mapping(layer.blendState,['targets','isA2C','isIndepend','blendColor'],'blend state');
-            defaultOnly(bs,{isA2C:false,isIndepend:false},'blend state');
+            defaultOnly(bs,{isA2C:false},'blend state');
+            if(own(bs,'isIndepend'))independent=bool(bs.isIndepend,'independent blend');
             if(own(bs,'blendColor'))throw Error('Unsupported blend constant');
             if(own(bs,'targets')) {
-                if(!Array.isArray(bs.targets)||bs.targets.length>1)throw Error('Unsupported multiple blend targets');
-                if(bs.targets.length)Object.assign(target,mapping(bs.targets[0],Object.keys(targetDefaults),'blend target'));
+                if(!Array.isArray(bs.targets)||bs.targets.length>4)throw Error('Unsupported blend target count');
+                for(let i=0;i<bs.targets.length;i++) {
+                    if(!own(bs.targets,i))throw Error('Sparse blend targets are unsupported');
+                    const target=mapping(bs.targets[i],Object.keys(targetDefaults),'blend target');
+                    if(!targets[i])targets[i]={...targetDefaults};
+                    Object.assign(targets[i],target);
+                }
             }
         }
     }
@@ -114,23 +153,9 @@ function resolveRenderPolicy(effectPass,materialOverride,context) {
     const stencil=resolveStencil(stencilState,ctx.depthFormat);
     const depthStencil=ctx.depthFormat===null?null:{format:ctx.depthFormat,depthWrite,
         depthCompare:depthTest?depthCompare:'always',stencil};
-    if(!Number.isSafeInteger(target.blendColorMask)||target.blendColorMask<0||target.blendColorMask>15)
-        throw Error('Invalid color write mask');
-    function component(src,dst,op) {
-        const a=factorMap[factors.indexOf(choice(target[src],factors,'blend factor'))];
-        const b=factorMap[factors.indexOf(choice(target[dst],factors,'blend factor'))];
-        const c=opMap[ops.indexOf(choice(target[op],ops,'blend operation'))];
-        // min/max ignore factors in Vulkan; canonicalize to the planner's
-        // required representation. Other factors remain exact.
-        return ['min','max'].includes(c)?{src:'one',dst:'one',op:c}:{src:a,dst:b,op:c};
-    }
-    const blend=bool(target.blend,'blend enabled')?{
-        color:component('blendSrc','blendDst','blendEq'),alpha:component('blendSrcAlpha','blendDstAlpha','blendAlphaEq')
-    }:null;
-    if(!ctx.colorFormats.length&&(blend||target.blendColorMask!==15))throw Error('Color state requires renderer color attachment');
+    const colorTargets=resolveColorTargets(targets,independent,ctx.colorFormats);
     return {vertexBuffers:structuredClone(ctx.vertexBuffers),topology,cullMode,frontFace,
-        colorTargets:ctx.colorFormats.map(format=>({format,writeMask:target.blendColorMask,blend})),
-        depthStencil,sampleCount:ctx.sampleCount};
+        colorTargets,depthStencil,sampleCount:ctx.sampleCount};
 }
 // Opt-in UI mask stage policy, matching StencilManager.setStateFromStage.
 // The caller supplies only stages actually needed by a renderer. No

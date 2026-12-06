@@ -28,7 +28,7 @@ test('unsupported state fails closed before reflection',()=>{
         {depthStencilState:{depthTest:false}}
     ])assert.throws(()=>resolveRenderPolicy({},override,ctx),/Unsupported/);
     assert.throws(()=>resolveRenderPolicy({}, {},{...ctx,depthFormat:null}),/requires renderer depth/);
-    assert.throws(()=>resolveRenderPolicy({}, {},{...ctx,colorFormats:['rgba8unorm','rgba8unorm']}),/single color attachment/);
+    assert.throws(()=>resolveRenderPolicy({}, {},{...ctx,colorFormats:Array(5).fill('rgba8unorm')}),/up to four color attachments/);
 });
 
 test('per-face material stencil overrides preserve authored state and normalize GFX masks',()=>{
@@ -65,4 +65,31 @@ test('UI mask stages match eight-bit nesting patterns and preserve depth and ble
     for(const [stage,depth] of [['enabled',0],['enter',9],['exit',1],['disabled',1]])
         assert.throws(()=>applyUiMaskStencil(base,stage,depth),/Invalid UI mask/);
     assert.throws(()=>applyUiMaskStencil({...base,depthStencil:null},'enabled',1),/requires stencil attachment/);
+});
+
+test('shared MRT blend expands target zero and keeps attachment order and independent snapshots',()=>{
+    const context={...ctx,colorFormats:['rgba8unorm','rgba16float','rgba8unorm-srgb']};
+    const effect={blendState:{targets:[{blend:true,blendSrc:'src_alpha',blendDst:'one_minus_src_alpha'}]}};
+    const p=resolveRenderPolicy(effect,{},context);
+    assert.deepEqual(p.colorTargets.map(x=>x.format),context.colorFormats);
+    assert.ok(p.colorTargets.every(x=>x.writeMask===15&&x.blend.color.src==='src-alpha'));
+    p.colorTargets[0].blend.color.src='zero';
+    assert.equal(p.colorTargets[1].blend.color.src,'src-alpha');
+    const explicit={blendState:{isIndepend:true,targets:Array.from({length:3},()=>({...effect.blendState.targets[0]}))}};
+    assert.deepEqual(resolveRenderPolicy(explicit,{},context),resolveRenderPolicy(effect,{},context));
+});
+test('independent MRT targets merge overrides by index and validate attachment coverage',()=>{
+    const context={...ctx,colorFormats:['rgba16float','rgba16float','rgba16float']};
+    const effect={blendState:{isIndepend:true,targets:[{blend:true,blendSrc:2,blendDst:4},{blend:false},{blendColorMask:7}]}};
+    const override={blendState:{targets:[{}, {blend:true,blendSrc:1,blendDst:1}]}};
+    const p=resolveRenderPolicy(effect,override,context);
+    assert.equal(p.colorTargets[0].blend.color.src,'src-alpha');
+    assert.deepEqual(p.colorTargets[1].blend.color,{src:'one',dst:'one',op:'add'});
+    assert.deepEqual(p.colorTargets[2],{format:'rgba16float',writeMask:7,blend:null});
+    assert.throws(()=>resolveRenderPolicy(effect,{blendState:{isIndepend:false}},context),/Conflicting blend targets/);
+    assert.throws(()=>resolveRenderPolicy({blendState:{isIndepend:true,targets:[{}]}},{},context),/explicit state for each/);
+    assert.throws(()=>resolveRenderPolicy(effect,{},ctx),/count exceeds/);
+    assert.throws(()=>resolveRenderPolicy({blendState:{targets:[{},,{blend:false}]}},{},context),/Sparse blend targets/);
+    assert.throws(()=>resolveRenderPolicy(effect,{blendState:{isIndepend:'true'}},context),/Invalid independent blend/);
+    assert.throws(()=>resolveRenderPolicy(effect,{blendState:{targets:[{},{},{blendColorMask:16}]}},context),/Invalid color write mask/);
 });

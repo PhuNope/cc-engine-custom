@@ -548,3 +548,52 @@ test('UI mask stage selection shares real Vulkan shader stages and deduplicates 
     assert.ok(opened.manifest.pipelines.some(p=>p.descriptor.depthStencil.stencil?.front.reference===3));
     assert.equal(opened.manifest.runtimeQualified,false);
 });
+
+test('real Vulkan MRT reflection and material policies export ordered G-buffer PSOs sharing shader stages',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    // Match the three vec4 output locations of the repository deferred
+    // shading entry; use a bounded standalone shader, not the full renderer.
+    const mrt=fragment.replace('layout(location=0) out vec4 color;',
+        'layout(location=0) out vec4 color;\nlayout(location=1) out vec4 emissive;\nlayout(location=2) out vec4 normal;')
+        .replace('color=vec4(scale(uv),0,1)*p.tint;', 'color=vec4(scale(uv),0,1)*p.tint; emissive=vec4(0,0,0,1); normal=vec4(0,0,1,1);');
+    const f=fixture({f:mrt}),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n',
+        '      frag: local-f:main\n      blendState:\n        isIndepend: true\n        targets:\n        - { blend: false }\n        - { blend: false }\n        - { blend: false }\n'));
+    f.descriptor.sha256=hash(f.bytes);f.data.set(f.descriptor.sha256,f.bytes);
+    function material(mask) {
+        const bytes=Buffer.from(JSON.stringify({__type__:'cc.Material',_effectAsset:{__uuid__:uuid},_techIdx:0,
+            _defines:[{USE_SCALE:true}],_states:[{blendState:{targets:[{}, {blendColorMask:mask}]}}]}));
+        const sha256=hash(bytes);f.data.set(sha256,bytes);return sha256;
+    }
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[{package:'dlc',id:'full',sha256:material(15)},{package:'dlc',id:'masked',sha256:material(7)}],retained:[]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    assert.equal(c.discovery.groups.length,1);
+    const batch=c.prepareBatch(c.discovery.groups[0].key),ctx={vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',
+        attributes:[{location:0,offset:0,format:'float32x2'}]}],colorFormats:Array(3).fill('rgba16float'),depthFormat:'depth24plus-stencil8',sampleCount:1};
+    const {request,variants}=batch.makeMaterialCompileRequest(ctx,adapter);
+    assert.equal(variants.length,2);
+    const policies=request.pipelineManifest.pipelines.map(e=>e.pipeline);
+    assert.deepEqual(policies.map(p=>p.colorTargets[1].writeMask).sort((a,b)=>a-b),[7,15]);
+    // Explicit policy validation must also reject missing and extra
+    // attachments even when every declared attachment is otherwise valid.
+    const {id,vertexBuffers,topology,cullMode,frontFace,colorTargets,depthStencil,sampleCount}=policies[0];
+    const policy={id,vertexBuffers,topology,cullMode,frontFace,colorTargets,depthStencil,sampleCount};
+    assert.throws(()=>batch.makeReflectedCompileRequest({...policy,colorTargets:colorTargets.slice(0,2)},adapter),/Missing PSO color target/);
+    assert.throws(()=>batch.makeReflectedCompileRequest({...policy,colorTargets:[...colorTargets,colorTargets[0]]},adapter),/PSO fragment output mismatch/);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-mrt-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const out=path.join(dir,'out'),result=exportCompiledPipelines({...request,effectBytes:batch.readSource(request.effectDescriptor.sha256),
+        readArtifact:batch.readSource,outputDirectory:out,compilerOptions:{
+            glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,2);assert.equal(result.manifest.pipelines.length,2);
+    assert.notEqual(result.manifest.pipelines[0].key,result.manifest.pipelines[1].key);
+    assert.deepEqual(result.manifest.pipelines[0].stageRefs,result.manifest.pipelines[1].stageRefs);
+    for(const job of result.manifest.pipelines)
+        assert.deepEqual(job.gfx.colorTargets,[{location:0,format:'RGBA16F'},{location:1,format:'RGBA16F'},{location:2,format:'RGBA16F'}]);
+    assert.deepEqual(openCompiledBundle(out,result.manifestSha256).manifest,result.manifest);
+});
