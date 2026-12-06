@@ -76,6 +76,7 @@ function main(){
         const reports=lock.solvers.map((entry,index)=>prepare(entry,args[index],path.join(output,entry.id)));
         const report={version:1,status:'physics-core-source-prepared',solvers:reports};
         fs.writeFileSync(path.join(output,'source-receipt.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});
+        require('./verify-native-sources.cjs').verifyPreparedSources(output);
         console.log(JSON.stringify({status:report.status,solvers:reports.map(({id,commit,sourceInventorySha256,files})=>({id,commit,sourceInventorySha256,fileCount:files.length}))}));
     }catch(error){fs.rmSync(output,{recursive:true,force:true});throw error;}
 }

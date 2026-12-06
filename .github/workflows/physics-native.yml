@@ -35,6 +35,10 @@ jobs:
           persist-credentials: false
       - name: Extract pinned core blobs and verify notices
         run: node scripts/physics/prepare-native-sources.cjs .physics-upstream/box2d .physics-upstream/box3d .physics-prepared
+      - name: Verify source integrity regression cases
+        run: node --test scripts/physics/verify-native-sources.test.cjs
+      - name: Verify prepared source against pinned inventory
+        run: node scripts/physics/verify-native-sources.cjs .physics-prepared
       - name: Configure isolated scalar native smoke
         run: cmake -S native-extension/physics -B .physics-build -DCMAKE_BUILD_TYPE=Release "-DCOCOS_PHYSICS_SOURCE_DIR=${{ github.workspace }}/.physics-prepared"
       - run: cmake --build .physics-build --config Release --parallel 2

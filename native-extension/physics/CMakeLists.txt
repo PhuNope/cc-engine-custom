@@ -8,6 +8,21 @@ if(NOT IS_DIRECTORY "${COCOS_PHYSICS_SOURCE_DIR}/box2d/src" OR
    NOT EXISTS "${COCOS_PHYSICS_SOURCE_DIR}/source-receipt.json")
     message(FATAL_ERROR "Run scripts/physics/prepare-native-sources.cjs first")
 endif()
+# Do not execute upstream CMakeLists until every prepared byte is verified.
+find_program(COCOS_PHYSICS_NODE_EXECUTABLE NAMES node node.exe REQUIRED)
+execute_process(
+    COMMAND "${COCOS_PHYSICS_NODE_EXECUTABLE}"
+        "${CMAKE_CURRENT_LIST_DIR}/../../scripts/physics/verify-native-sources.cjs"
+        "${COCOS_PHYSICS_SOURCE_DIR}"
+    RESULT_VARIABLE physics_verify_result
+    OUTPUT_VARIABLE physics_verify_output
+    ERROR_VARIABLE physics_verify_error
+    TIMEOUT 60
+)
+if(NOT physics_verify_result STREQUAL "0")
+    message(FATAL_ERROR "Pinned physics source verification failed: ${physics_verify_error}")
+endif()
+message(STATUS "${physics_verify_output}")
 set(FETCHCONTENT_FULLY_DISCONNECTED ON)
 set(BUILD_SHARED_LIBS OFF)
 foreach(solver BOX2D BOX3D)

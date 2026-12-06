@@ -19,7 +19,9 @@
         "LICENSE",
         "include",
         "src"
-      ]
+      ],
+      "fileCount": 86,
+      "sourceInventorySha256": "6772d735780a4211e39198fcc931ccd07aeedf280fde8c2a224b5a1b73ba9a63"
     },
     {
       "id": "box3d",
@@ -50,7 +52,9 @@
         "LICENSE",
         "include",
         "src"
-      ]
+      ],
+      "fileCount": 97,
+      "sourceInventorySha256": "9a5975e14f413e04ae4786a05098de2a2cb6030e709c2b22f92bd6614d3597a6"
     }
   ]
 }
