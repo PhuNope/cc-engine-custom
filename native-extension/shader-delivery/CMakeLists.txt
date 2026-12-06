@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.16)
+project(CocosShaderDeliveryVulkan LANGUAGES CXX)
+
+find_package(Vulkan REQUIRED)
+add_library(cocos_shader_delivery_vulkan STATIC compute-pipeline.cpp)
+add_library(Cocos::ShaderDeliveryVulkan ALIAS cocos_shader_delivery_vulkan)
+target_compile_features(cocos_shader_delivery_vulkan PUBLIC cxx_std_17)
+target_include_directories(cocos_shader_delivery_vulkan PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(cocos_shader_delivery_vulkan PUBLIC Vulkan::Vulkan)
+set_target_properties(cocos_shader_delivery_vulkan PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+option(COCOS_SHADER_DELIVERY_BUILD_PROBE "Build isolated Vulkan acceptance executable (CI only)" OFF)
+option(COCOS_SHADER_DELIVERY_STRICT_WARNINGS "Treat extension compiler warnings as errors" OFF)
+
+function(cocos_shader_delivery_warnings target)
+    if(COCOS_SHADER_DELIVERY_STRICT_WARNINGS)
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /W4 /WX)
+        else()
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+        endif()
+    endif()
+endfunction()
+
+cocos_shader_delivery_warnings(cocos_shader_delivery_vulkan)
+
+if(COCOS_SHADER_DELIVERY_BUILD_PROBE)
+    add_executable(cocos-vulkan-compute-probe compute-probe.cpp)
+    target_link_libraries(cocos-vulkan-compute-probe PRIVATE Cocos::ShaderDeliveryVulkan)
+    cocos_shader_delivery_warnings(cocos-vulkan-compute-probe)
+endif()

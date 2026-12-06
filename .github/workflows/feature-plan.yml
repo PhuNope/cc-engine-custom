@@ -63,11 +63,12 @@ jobs:
         working-directory: scripts/shader-precompile
       - name: Build native Vulkan compute extension probe
         run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror native-extension/shader-delivery/compute-pipeline.cpp native-extension/shader-delivery/compute-probe.cpp -lvulkan -o "$RUNNER_TEMP/cocos-vulkan-compute-probe"
+          cmake -S native-extension/shader-delivery -B "$RUNNER_TEMP/cocos-vulkan-build" -DCMAKE_BUILD_TYPE=Release -DCOCOS_SHADER_DELIVERY_BUILD_PROBE=ON -DCOCOS_SHADER_DELIVERY_STRICT_WARNINGS=ON
+          cmake --build "$RUNNER_TEMP/cocos-vulkan-build" --config Release --parallel 2
       - name: Reflect and execute precompiled compute SPIR-V on Lavapipe
         timeout-minutes: 5
         run: |
-          export COCOS_VULKAN_COMPUTE_PROBE="$RUNNER_TEMP/cocos-vulkan-compute-probe"
+          export COCOS_VULKAN_COMPUTE_PROBE="$RUNNER_TEMP/cocos-vulkan-build/cocos-vulkan-compute-probe"
           export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -x "$COCOS_VULKAN_COMPUTE_PROBE"
           test -f "$VK_DRIVER_FILES"
