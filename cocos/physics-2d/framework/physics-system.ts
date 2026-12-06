@@ -24,7 +24,7 @@
 
 import { BUILD, EDITOR_NOT_IN_PREVIEW, LOAD_BOX2D_MANUALLY } from 'internal:constants';
 import { System, Vec2, IVec2Like, Rect, Eventify, Enum, settings, cclegacy, SettingsCategory, SystemPriority } from '../../core';
-import { createPhysicsWorld, selector, IPhysicsSelector } from './physics-selector';
+import { createPhysicsWorld, selector, IPhysicsSelector, requirePhysics2DOperation } from './physics-selector';
 
 import { DelayEvent } from './physics-internal-types';
 import { ICollisionMatrix } from '../../physics/framework/physics-config';
@@ -360,6 +360,7 @@ export class PhysicsSystem2D extends Eventify(System) {
      * @return {[PhysicsRayCastResult]}
      */
     raycast (p1: IVec2Like, p2: IVec2Like, type: ERaycast2DType = ERaycast2DType.Closest, mask = 0xffffffff): readonly Readonly<RaycastResult2D>[] {
+        requirePhysics2DOperation('raycast');
         return this.physicsWorld.raycast(p1, p2, type, mask);
     }
 
@@ -368,6 +369,7 @@ export class PhysicsSystem2D extends Eventify(System) {
      * @zh 检测给定点在哪些碰撞体内。
      */
     testPoint (p: Vec2): readonly Collider2D[] {
+        requirePhysics2DOperation('testPoint');
         return this.physicsWorld.testPoint(p);
     }
 
@@ -376,6 +378,7 @@ export class PhysicsSystem2D extends Eventify(System) {
      * @zh 检测给定点在哪些碰撞体内。
      */
     testAABB (rect: Rect): readonly Collider2D[] {
+        requirePhysics2DOperation('testAABB');
         return this.physicsWorld.testAABB(rect);
     }
     static constructAndRegister (): void {

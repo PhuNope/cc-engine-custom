@@ -11,11 +11,30 @@ export interface PhysicsCapabilityDiagnostic {
     readonly message: string;
 }
 
-export interface PhysicsBackendPlugin<Adapters extends object> {
+export type PhysicsOperationState = 'declared-supported' | 'unsupported' | 'undeclared' | 'not-integrated';
+export interface PhysicsOperationDiagnostic {
+    readonly dimension: PhysicsBackendDimension;
+    readonly backendId: string;
+    readonly operation: string;
+    readonly state: PhysicsOperationState;
+    readonly code: 'PHYSICS_OPERATION_DECLARED_SUPPORTED' | 'PHYSICS_OPERATION_UNSUPPORTED' |
+        'PHYSICS_OPERATION_UNDECLARED' | 'PHYSICS_OPERATION_NOT_INTEGRATED';
+    readonly message: string;
+}
+export class PhysicsOperationError extends Error {
+    constructor (readonly diagnostic: PhysicsOperationDiagnostic) {
+        super(diagnostic.message);
+        this.name = 'PhysicsOperationError';
+    }
+}
+
+export interface PhysicsBackendPlugin<Adapters extends object, Operation extends string = string> {
     readonly apiVersion: 1;
     readonly id: string;
     readonly version: string;
     readonly adapters: Adapters;
+    /** Explicit optional operation claims; omission means undeclared, not supported. */
+    readonly operations?: Readonly<Partial<Record<Operation, boolean>>>;
 }
 
 export class PhysicsCapabilityError extends Error {
@@ -32,15 +51,16 @@ function check (condition: unknown, message: string): asserts condition {
 /** The wrapper only describes installed component adapters, not full solver
  * conformance. Soft-body features remain not-integrated until real ports
  * and components exist, regardless of what an upstream library supports. */
-export class PhysicsBackendRegistry<Adapters extends object> {
-    private readonly plugins = new Map<string, PhysicsBackendPlugin<Adapters>>();
-    private chosen: PhysicsBackendPlugin<Adapters> | undefined;
+export class PhysicsBackendRegistry<Adapters extends object, Operation extends string = string> {
+    private readonly plugins = new Map<string, PhysicsBackendPlugin<Adapters, Operation>>();
+    private chosen: PhysicsBackendPlugin<Adapters, Operation> | undefined;
     private sealed = false;
 
     constructor (private readonly dimension: PhysicsBackendDimension,
-        private readonly slots: readonly string[], private readonly reserved: readonly string[]) {}
+        private readonly slots: readonly string[], private readonly reserved: readonly string[],
+        private readonly operationSlots: Readonly<Record<Operation, string | null>>) {}
 
-    register (plugin: PhysicsBackendPlugin<Adapters>): PhysicsBackendPlugin<Adapters> {
+    register (plugin: PhysicsBackendPlugin<Adapters, Operation>): PhysicsBackendPlugin<Adapters, Operation> {
         check(!this.sealed, 'Physics backend registration is closed after world/component initialization');
         check(plugin && plugin.apiVersion === 1 && typeof plugin.id === 'string' &&
             /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$/.test(plugin.id) && plugin.id.length <= 128 &&
@@ -63,14 +83,32 @@ export class PhysicsBackendRegistry<Adapters extends object> {
             copy[key] = field.value;
         }
         check(typeof copy.PhysicsWorld === 'function', 'PhysicsWorld adapter is required');
-        const registered: PhysicsBackendPlugin<Adapters> = Object.freeze({
-            apiVersion:1,id:plugin.id,version:plugin.version,adapters:Object.freeze(copy) as Adapters,
+        const operations = Object.create(null) as Partial<Record<Operation, boolean>>;
+        if (plugin.operations !== undefined) {
+            const declared = plugin.operations;
+            check(declared && typeof declared === 'object' &&
+                (Object.getPrototypeOf(declared) === Object.prototype || Object.getPrototypeOf(declared) === null),
+                'Physics operations must be a plain record');
+            for (const key of Reflect.ownKeys(declared)) {
+                check(typeof key === 'string' && Object.prototype.hasOwnProperty.call(this.operationSlots,key),
+                    'Unknown physics operation');
+                const field = Object.getOwnPropertyDescriptor(declared,key);
+                check(field && 'value' in field && typeof field.value === 'boolean', 'Expected boolean physics operation: '+key);
+                const slot = this.operationSlots[key as Operation];
+                check(!field.value || (slot !== null && typeof copy[slot] === 'function'),
+                    'Physics operation requires an integrated adapter: '+key);
+                operations[key as Operation] = field.value;
+            }
+        }
+        const registered: PhysicsBackendPlugin<Adapters, Operation> = Object.freeze({
+            apiVersion:1,id:plugin.id,version:plugin.version,adapters:Object.freeze(copy) as unknown as Adapters,
+            operations:Object.freeze(operations),
         });
         this.plugins.set(registered.id,registered);
         return registered;
     }
 
-    select (id: string): PhysicsBackendPlugin<Adapters> {
+    select (id: string): PhysicsBackendPlugin<Adapters, Operation> {
         check(!this.sealed, 'Physics backend selection is closed after world/component initialization');
         const plugin=this.plugins.get(id);
         check(plugin, 'Physics plugin is not registered: ' + id);
@@ -79,9 +117,9 @@ export class PhysicsBackendRegistry<Adapters extends object> {
         return plugin;
     }
 
-    get selected (): PhysicsBackendPlugin<Adapters> | undefined { return this.chosen; }
+    get selected (): PhysicsBackendPlugin<Adapters, Operation> | undefined { return this.chosen; }
     has (id: string): boolean { return this.plugins.has(id); }
-    list (): readonly PhysicsBackendPlugin<Adapters>[] { return Array.from(this.plugins.values()); }
+    list (): readonly PhysicsBackendPlugin<Adapters, Operation>[] { return Array.from(this.plugins.values()); }
     seal (): void { this.sealed=true; }
 
     describe (backendId:string, wrapper:object, capability:string, slot:string|null): PhysicsCapabilityDiagnostic {
@@ -95,6 +133,32 @@ export class PhysicsBackendRegistry<Adapters extends object> {
             '['+this.dimension+'] '+label+' cannot use '+capability+
                 (state==='not-integrated'?': engine integration is not available.':': backend adapter is missing.');
         return Object.freeze({dimension:this.dimension,backendId,capability,state,code,message});
+    }
+
+    describeOperation (backendId: string, wrapper: object, operation: Operation): PhysicsOperationDiagnostic {
+        check(Object.prototype.hasOwnProperty.call(this.operationSlots,operation), 'Unknown physics operation: '+operation);
+        const slot = this.operationSlots[operation];
+        const claim = this.chosen?.operations?.[operation];
+        const state: PhysicsOperationState = slot === null ? 'not-integrated'
+            : typeof (wrapper as Record<string,unknown>)[slot] !== 'function' || claim === false ? 'unsupported'
+            : claim === true ? 'declared-supported' : 'undeclared';
+        const code = state === 'declared-supported' ? 'PHYSICS_OPERATION_DECLARED_SUPPORTED'
+            : state === 'unsupported' ? 'PHYSICS_OPERATION_UNSUPPORTED'
+            : state === 'undeclared' ? 'PHYSICS_OPERATION_UNDECLARED' : 'PHYSICS_OPERATION_NOT_INTEGRATED';
+        const message = '['+this.dimension+'] '+(backendId||'(no backend)')+' '+operation+': '+state+
+            (state==='declared-supported'?' (backend declaration, not conformance evidence).':'.');
+        return Object.freeze({dimension:this.dimension,backendId,operation,state,code,message});
+    }
+
+    /** Runtime guards apply to explicitly selected plugins only. Legacy
+     * adapters have no operation manifest and keep their previous behavior. */
+    guardOperation (operation: Operation, warn: (message:string)=>void): void {
+        if (!this.chosen) return;
+        const diagnostic = this.describeOperation(this.chosen.id,this.chosen.adapters,operation);
+        if (diagnostic.state !== 'declared-supported') {
+            warn(diagnostic.message);
+            throw new PhysicsOperationError(diagnostic);
+        }
     }
 
     /** Existing legacy selectors retain legacy behavior. Explicit plugins

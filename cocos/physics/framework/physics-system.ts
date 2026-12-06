@@ -31,7 +31,7 @@ import { PhysicsRayResult, PhysicsLineStripCastResult } from './physics-ray-resu
 import { IPhysicsConfig, ICollisionMatrix } from './physics-config';
 import { CollisionMatrix } from './collision-matrix';
 import { PhysicsGroup } from './physics-enum';
-import { constructDefaultWorld, IWorldInitData, selector } from './physics-selector';
+import { constructDefaultWorld, IWorldInitData, selector, requirePhysics3DOperation } from './physics-selector';
 import { assetManager, builtinResMgr } from '../../asset/asset-manager';
 
 cclegacy.internal.PhysicsGroup = PhysicsGroup;
@@ -509,6 +509,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
      * @return {boolean} @zh 表示是否有检测到碰撞 @en Indicates whether a collision has been detected
      */
     raycast (worldRay: geometry.Ray, mask = 0xffffffff, maxDistance = 10000000, queryTrigger = true): boolean {
+        requirePhysics3DOperation('raycast');
         if (!this.physicsWorld) return false;
         this.raycastResultPool.reset();
         this.raycastResults.length = 0;
@@ -532,6 +533,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
      * @return {boolean} @zh 表示是否有检测到碰撞 @en Indicates whether a collision has been detected
      */
     raycastClosest (worldRay: geometry.Ray, mask = 0xffffffff, maxDistance = 10000000, queryTrigger = true): boolean {
+        requirePhysics3DOperation('raycastClosest');
         if (!this.physicsWorld) return false;
         this.raycastOptions.mask = mask >>> 0;
         this.raycastOptions.maxDistance = maxDistance;
@@ -654,6 +656,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepBox');
         if (!this.physicsWorld) return false;
         this.sweepResultPool.reset();
         this.sweepCastResults.length = 0;
@@ -693,6 +696,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepBoxClosest');
         if (!this.physicsWorld) return false;
         this.raycastOptions.mask = mask >>> 0;
         this.raycastOptions.maxDistance = maxDistance;
@@ -727,6 +731,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepSphere');
         if (!this.physicsWorld) return false;
         this.sweepResultPool.reset();
         this.sweepCastResults.length = 0;
@@ -763,6 +768,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepSphereClosest');
         if (!this.physicsWorld) return false;
         this.raycastOptions.mask = mask >>> 0;
         this.raycastOptions.maxDistance = maxDistance;
@@ -802,6 +808,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepCapsule');
         if (!this.physicsWorld) return false;
         this.sweepResultPool.reset();
         this.sweepCastResults.length = 0;
@@ -846,6 +853,7 @@ export class PhysicsSystem extends System implements IWorldInitData {
         maxDistance = 10000000,
         queryTrigger = true,
     ): boolean {
+        requirePhysics3DOperation('sweepCapsuleClosest');
         if (!this.physicsWorld) return false;
         this.raycastOptions.mask = mask >>> 0;
         this.raycastOptions.maxDistance = maxDistance;

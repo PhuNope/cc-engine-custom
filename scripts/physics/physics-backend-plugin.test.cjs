@@ -22,7 +22,7 @@ export const EJoint2DType={SPRING:0,DISTANCE:1,FIXED:2,MOUSE:3,RELATIVE:4,SLIDER
 export const EConstraintType={POINT_TO_POINT:0,HINGE:1,FIXED:2,CONFIGURABLE:3};
 export const ECharacterControllerType={BOX:0,CAPSULE:1};
 `;
-    return import(uri(mock+source+'\n// isolated '+(++nonce)));
+    return import(uri(mock+source+'\nconst fixtureInstance = '+(++nonce)+';'));
 }
 class World {constructor(){this.name='world';}setGravity(){}setAllowSleep(){}}
 class Body {constructor(){this.name='body';}}
@@ -89,4 +89,36 @@ test('legacy 3D registration and missing-shape placeholder behavior preserved',a
     assert.ok(p.createShape(p.EColliderType.BOX) instanceof Box);
     assert.equal(p.createShape(p.EColliderType.SPHERE).impl,null);
     assert.ok(p.warnings.some(w=>w.includes('SphereCollider')));
+});
+
+test('operation declarations are distinct from adapter presence and guarded',async()=>{
+    const p=await selector('3d');
+    const input={...plugin(),operations:{raycast:true,sweepSphere:false,ccd:true}};
+    p.registerPhysics3DBackend(input);
+    input.operations.raycast=false;
+    p.selectPhysics3DBackend(input.id);
+    assert.equal(p.getPhysics3DCapability('CubeCollider').state,'adapter-present');
+    assert.equal(p.getPhysics3DOperation('raycast').state,'declared-supported');
+    assert.equal(p.getPhysics3DOperation('sweepSphere').state,'unsupported');
+    assert.equal(p.getPhysics3DOperation('raycastClosest').state,'undeclared');
+    assert.equal(p.getPhysics3DOperation('cloth').state,'not-integrated');
+    assert.equal(p.checkPhysics3DOperation('cloth'),false);
+    p.requirePhysics3DOperation('raycast');
+    assert.throws(()=>p.requirePhysics3DOperation('sweepSphere'),e=>e.name==='PhysicsOperationError'&&e.diagnostic.code==='PHYSICS_OPERATION_UNSUPPORTED');
+    assert.throws(()=>p.requirePhysics3DOperation('raycastClosest'),/undeclared/);
+    for(const operations of [{cloth:true},{unknown:true},{raycast:'yes'}])
+        assert.throws(()=>p.registerPhysics3DBackend({...plugin('studio.bad'),operations}));
+    assert.throws(()=>p.registerPhysics3DBackend({...plugin('studio.bad',{PhysicsWorld:World}),operations:{ccd:true}}),/requires an integrated adapter/);
+});
+test('legacy operation guard leaves existing queries intact; explicit 2D claims required',async()=>{
+    const legacy=await selector('2d');
+    legacy.selector.register('box2d',{PhysicsWorld:World});
+    assert.equal(legacy.getPhysics2DOperation('raycast').state,'undeclared');
+    legacy.requirePhysics2DOperation('raycast');
+    const p=await selector('2d');
+    p.registerPhysics2DBackend({...plugin(),operations:{raycast:true}});
+    p.selectPhysics2DBackend('studio.external');
+    p.requirePhysics2DOperation('raycast');
+    assert.throws(()=>p.requirePhysics2DOperation('testAABB'),/undeclared/);
+    assert.equal(p.checkPhysics2DOperation('softBody'),false);
 });

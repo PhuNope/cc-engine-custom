@@ -73,3 +73,6 @@ export type { Physics2DBackendAdapters, Physics2DBackendPlugin, Physics2DCapabil
 export type { IPhysicsWorld as Physics2DWorldAdapter } from '../spec/i-physics-world';
 export type { IRigidBody2D as Physics2DRigidBodyAdapter } from '../spec/i-rigid-body';
 export type { IBoxShape as Physics2DBoxShapeAdapter, ICircleShape as Physics2DCircleShapeAdapter } from '../spec/i-physics-shape';
+
+export { getPhysics2DOperation, checkPhysics2DOperation } from './physics-selector';
+export type { Physics2DOperation } from './physics-selector';

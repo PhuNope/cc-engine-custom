@@ -104,3 +104,6 @@ export type { Physics3DBackendAdapters, Physics3DBackendPlugin, Physics3DCapabil
 
 // Same constructor and ccclass identity; never register a duplicate component.
 export { BoxCollider as CubeCollider };
+
+export { getPhysics3DOperation, checkPhysics3DOperation } from './physics-selector';
+export type { Physics3DOperation } from './physics-selector';

@@ -40,7 +40,7 @@ import { EColliderType, EConstraintType, ECharacterControllerType } from './phys
 import { PhysicsMaterial } from '.';
 
 import { PhysicsBackendRegistry } from '../../physics-shared/backend-plugin';
-import type { PhysicsBackendPlugin, PhysicsCapabilityDiagnostic } from '../../physics-shared/backend-plugin';
+import type { PhysicsBackendPlugin, PhysicsCapabilityDiagnostic, PhysicsOperationDiagnostic } from '../../physics-shared/backend-plugin';
 
 // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 export type IPhysicsEngineId = 'builtin' | 'cannon.js' | 'bullet' | 'physx' | string;
@@ -66,13 +66,28 @@ interface IPhysicsWrapperObject {
 }
 
 export type Physics3DBackendAdapters = IPhysicsWrapperObject & { PhysicsWorld: Constructor<IPhysicsWorld> };
-export type Physics3DBackendPlugin = PhysicsBackendPlugin<Physics3DBackendAdapters>;
+const operationSlots = {
+    raycast: 'PhysicsWorld',
+    raycastClosest: 'PhysicsWorld',
+    sweepBox: 'PhysicsWorld',
+    sweepBoxClosest: 'PhysicsWorld',
+    sweepSphere: 'PhysicsWorld',
+    sweepSphereClosest: 'PhysicsWorld',
+    sweepCapsule: 'PhysicsWorld',
+    sweepCapsuleClosest: 'PhysicsWorld',
+    ccd: 'RigidBody',
+    softBody: null,
+    cloth: null,
+    rigidDeformableCoupling: null,
+} as const;
+export type Physics3DOperation = keyof typeof operationSlots;
+export type Physics3DBackendPlugin = PhysicsBackendPlugin<Physics3DBackendAdapters, Physics3DOperation>;
 
-const capabilitySlots = {"World":"PhysicsWorld","RigidBody":"RigidBody","BoxCollider":"BoxShape","SphereCollider":"SphereShape","CapsuleCollider":"CapsuleShape","MeshCollider":"TrimeshShape","CylinderCollider":"CylinderShape","ConeCollider":"ConeShape","TerrainCollider":"TerrainShape","SimplexCollider":"SimplexShape","PlaneCollider":"PlaneShape","PointToPointConstraint":"PointToPointConstraint","HingeConstraint":"HingeConstraint","FixedConstraint":"FixedConstraint","ConfigurableConstraint":"ConfigurableConstraint","BoxCharacterController":"BoxCharacterController","CapsuleCharacterController":"CapsuleCharacterController","SoftBody3D":null,"Cloth":null,"Rope3D":null,"DeformableMesh3D":null,"Fluid3D":null,"Vehicle3D":null} as const;
+const capabilitySlots = {"World":"PhysicsWorld","RigidBody":"RigidBody","BoxCollider":"BoxShape","CubeCollider":"BoxShape","SphereCollider":"SphereShape","CapsuleCollider":"CapsuleShape","MeshCollider":"TrimeshShape","CylinderCollider":"CylinderShape","ConeCollider":"ConeShape","TerrainCollider":"TerrainShape","SimplexCollider":"SimplexShape","PlaneCollider":"PlaneShape","PointToPointConstraint":"PointToPointConstraint","HingeConstraint":"HingeConstraint","FixedConstraint":"FixedConstraint","ConfigurableConstraint":"ConfigurableConstraint","BoxCharacterController":"BoxCharacterController","CapsuleCharacterController":"CapsuleCharacterController","SoftBody3D":null,"Cloth":null,"Rope3D":null,"DeformableMesh3D":null,"Fluid3D":null,"Vehicle3D":null} as const;
 export type Physics3DCapability = keyof typeof capabilitySlots;
-const plugins = new PhysicsBackendRegistry<Physics3DBackendAdapters>('3d',
+const plugins = new PhysicsBackendRegistry<Physics3DBackendAdapters, Physics3DOperation>('3d',
     Object.values(capabilitySlots).filter((value):value is NonNullable<typeof value>=>value!==null),
-    ["builtin","cannon.js","bullet","physx"]);
+    ["builtin","cannon.js","bullet","physx"], operationSlots);
 
 /** Register a typed third-party backend without changing the active backend. */
 export function registerPhysics3DBackend (plugin: Physics3DBackendPlugin): void {
@@ -94,6 +109,22 @@ export function selectPhysics3DBackend (id: string): void {
 }
 
 export function listPhysics3DBackends (): readonly Physics3DBackendPlugin[] { return plugins.list(); }
+
+export function getPhysics3DOperation (operation: Physics3DOperation): PhysicsOperationDiagnostic {
+    return plugins.describeOperation(selector.id,selector.wrapper,operation);
+}
+
+export function checkPhysics3DOperation (operation: Physics3DOperation): boolean {
+    const diagnostic=getPhysics3DOperation(operation);
+    if(diagnostic.state==='declared-supported')return true;
+    warn(diagnostic.message);
+    return false;
+}
+
+/** @engineInternal Guard optional operation dispatch for explicit plugins. */
+export function requirePhysics3DOperation (operation: Physics3DOperation): void {
+    plugins.guardOperation(operation,warn);
+}
 
 /** Adapter presence is not a guarantee that all solver operations work. */
 export function getPhysics3DCapability (capability: Physics3DCapability): PhysicsCapabilityDiagnostic {

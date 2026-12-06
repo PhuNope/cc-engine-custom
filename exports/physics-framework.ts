@@ -91,3 +91,7 @@ export type { PhysicsCapabilityDiagnostic, PhysicsCapabilityState } from '../coc
 export type { IPhysicsWorld as Physics3DWorldAdapter } from '../cocos/physics/spec/i-physics-world';
 export type { IRigidBody as Physics3DRigidBodyAdapter } from '../cocos/physics/spec/i-rigid-body';
 export type { IBoxShape as Physics3DBoxShapeAdapter, ISphereShape as Physics3DSphereShapeAdapter } from '../cocos/physics/spec/i-physics-shape';
+
+export { getPhysics3DOperation, checkPhysics3DOperation } from '../cocos/physics/framework';
+export type { Physics3DOperation } from '../cocos/physics/framework';
+export type { PhysicsOperationState, PhysicsOperationDiagnostic } from '../cocos/physics-shared/backend-plugin';

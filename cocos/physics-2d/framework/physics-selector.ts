@@ -33,7 +33,7 @@ import { IJoint2D, IDistanceJoint, ISpringJoint, IFixedJoint, IMouseJoint,
     IRelativeJoint, ISliderJoint, IWheelJoint, IHingeJoint } from '../spec/i-physics-joint';
 
 import { PhysicsBackendRegistry } from '../../physics-shared/backend-plugin';
-import type { PhysicsBackendPlugin, PhysicsCapabilityDiagnostic } from '../../physics-shared/backend-plugin';
+import type { PhysicsBackendPlugin, PhysicsCapabilityDiagnostic, PhysicsOperationDiagnostic } from '../../physics-shared/backend-plugin';
 
 // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 export type IPhysicsEngineId = 'builtin' | 'box2d' | 'box2d-wasm'| string;
@@ -71,13 +71,22 @@ export interface Physics2DBackendAdapters {
     WheelJoint?: new () => IWheelJoint;
     HingeJoint?: new () => IHingeJoint;
 }
-export type Physics2DBackendPlugin = PhysicsBackendPlugin<Physics2DBackendAdapters>;
+const operationSlots = {
+    raycast: 'PhysicsWorld',
+    testPoint: 'PhysicsWorld',
+    testAABB: 'PhysicsWorld',
+    softBody: null,
+    cloth: null,
+    rigidDeformableCoupling: null,
+} as const;
+export type Physics2DOperation = keyof typeof operationSlots;
+export type Physics2DBackendPlugin = PhysicsBackendPlugin<Physics2DBackendAdapters, Physics2DOperation>;
 
 const capabilitySlots = {"World":"PhysicsWorld","RigidBody2D":"RigidBody","BoxCollider2D":"BoxShape","CircleCollider2D":"CircleShape","PolygonCollider2D":"PolygonShape","DistanceJoint2D":"DistanceJoint","FixedJoint2D":"FixedJoint","MouseJoint2D":"MouseJoint","SpringJoint2D":"SpringJoint","RelativeJoint2D":"RelativeJoint","SliderJoint2D":"SliderJoint","WheelJoint2D":"WheelJoint","HingeJoint2D":"HingeJoint","SoftBody2D":null,"Cloth2D":null,"Rope2D":null,"DeformableMesh2D":null,"Fluid2D":null} as const;
 export type Physics2DCapability = keyof typeof capabilitySlots;
-const plugins = new PhysicsBackendRegistry<Physics2DBackendAdapters>('2d',
+const plugins = new PhysicsBackendRegistry<Physics2DBackendAdapters, Physics2DOperation>('2d',
     Object.values(capabilitySlots).filter((value):value is NonNullable<typeof value>=>value!==null),
-    ["builtin","box2d","box2d-wasm","box2d-jsb"]);
+    ["builtin","box2d","box2d-wasm","box2d-jsb"], operationSlots);
 
 /** Register a typed third-party backend without changing the active backend. */
 export function registerPhysics2DBackend (plugin: Physics2DBackendPlugin): void {
@@ -99,6 +108,22 @@ export function selectPhysics2DBackend (id: string): void {
 }
 
 export function listPhysics2DBackends (): readonly Physics2DBackendPlugin[] { return plugins.list(); }
+
+export function getPhysics2DOperation (operation: Physics2DOperation): PhysicsOperationDiagnostic {
+    return plugins.describeOperation(selector.id,selector.wrapper,operation);
+}
+
+export function checkPhysics2DOperation (operation: Physics2DOperation): boolean {
+    const diagnostic=getPhysics2DOperation(operation);
+    if(diagnostic.state==='declared-supported')return true;
+    warn(diagnostic.message);
+    return false;
+}
+
+/** @engineInternal Guard optional operation dispatch for explicit plugins. */
+export function requirePhysics2DOperation (operation: Physics2DOperation): void {
+    plugins.guardOperation(operation,warn);
+}
 
 /** Adapter presence is not a guarantee that all solver operations work. */
 export function getPhysics2DCapability (capability: Physics2DCapability): PhysicsCapabilityDiagnostic {
