@@ -55,15 +55,30 @@ function stencilFace(value) {
     record(value,['compare','fail','depthFail','pass'],'stencil face');
     return {compare:one(value.compare,comparisons,'stencil compare'),fail:one(value.fail,stencilOps,'stencil fail'),depthFail:one(value.depthFail,stencilOps,'stencil depth fail'),pass:one(value.pass,stencilOps,'stencil pass')};
 }
-function depthStencil(value) {
+function staticStencilFace(value) {
+    record(value,['compare','fail','depthFail','pass','readMask','writeMask','reference'],'static stencil face');
+    const {readMask,writeMask,reference,...face}=value;
+    return {...stencilFace(face),readMask:integer(readMask,0,255,'stencil read mask'),
+        writeMask:integer(writeMask,0,255,'stencil write mask'),reference:integer(reference,0,255,'stencil reference')};
+}
+function depthStencil(value,target) {
     if(value===null)return null;
     record(value,['format','depthWrite','depthCompare','stencil'],'depth stencil');
     const format=one(value.format,['depth16unorm','depth24plus','depth24plus-stencil8','depth32float'],'depth format');
     let stencil=null;
     if(value.stencil!==null){
         if(format!=='depth24plus-stencil8')throw Error('Stencil requires stencil attachment');
-        record(value.stencil,['front','back','readMask','writeMask'],'stencil');
-        stencil={front:stencilFace(value.stencil.front),back:stencilFace(value.stencil.back),readMask:integer(value.stencil.readMask,0,255,'stencil read mask'),writeMask:integer(value.stencil.writeMask,0,255,'stencil write mask')};
+        if(Object.hasOwn(value.stencil,'mode')) {
+            record(value.stencil,['mode','front','back'],'static stencil');
+            if(value.stencil.mode!=='static-per-face'||target!=='linux-vulkan')
+                throw Error('Static per-face stencil requires linux-vulkan');
+            stencil={mode:'static-per-face',front:staticStencilFace(value.stencil.front),back:staticStencilFace(value.stencil.back)};
+        } else {
+            // Preserve legacy contract and identity exactly. Its reference
+            // is external to the descriptor; never reinterpret it as static.
+            record(value.stencil,['front','back','readMask','writeMask'],'stencil');
+            stencil={front:stencilFace(value.stencil.front),back:stencilFace(value.stencil.back),readMask:integer(value.stencil.readMask,0,255,'stencil read mask'),writeMask:integer(value.stencil.writeMask,0,255,'stencil write mask')};
+        }
     }
     return {format,depthWrite:bool(value.depthWrite,'depth write'),depthCompare:one(value.depthCompare,comparisons,'depth compare'),stencil};
 }
@@ -98,7 +113,7 @@ function normalizePipeline(value,target) {
     }));
     const base={package:token(value.package,'pipeline package'),id:token(value.id,'pipeline ID'),kind,stages,bindings:bindingLayout(value.bindings,roles,target)};
     if(kind==='compute')return base;
-    const colorTargets=array(value.colorTargets,4,'color targets').map(colorTarget),depth=depthStencil(value.depthStencil);
+    const colorTargets=array(value.colorTargets,4,'color targets').map(colorTarget),depth=depthStencil(value.depthStencil,target);
     if(!colorTargets.length&&!depth)throw Error('Pipeline requires attachment');
     return {...base,vertexBuffers:vertexBuffers(value.vertexBuffers),topology:one(value.topology,['triangle-list','line-list','point-list'],'topology'),cullMode:one(value.cullMode,['none','front','back'],'cull mode'),frontFace:one(value.frontFace,['cw','ccw'],'front face'),colorTargets,depthStencil:depth,sampleCount:one(value.sampleCount,[1,4],'sample count')};
 }

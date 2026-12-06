@@ -83,3 +83,19 @@ test('typed member layouts affect PSO identity and validate offsets and strides'
     binding.bufferLayout[0].matrixStride=12;assert.throws(()=>get(),/matrix stride/);
     binding.bufferLayout[0].matrixStride=16;binding.bufferLayout[0].offset=4;assert.throws(()=>get(),/exceeds minimum range/);
 });
+
+test('static per-face stencil identity preserves distinct masks and reference without changing stages',()=>{
+    const f=fixture('linux-vulkan'),face={compare:'equal',fail:'keep',depthFail:'keep',pass:'replace',
+        readMask:3,writeMask:2,reference:3};
+    f.graphics.depthStencil={format:'depth24plus-stencil8',depthWrite:false,depthCompare:'always',
+        stencil:{mode:'static-per-face',front:face,back:{...face,reference:1}}};
+    const a=run(f).jobs[0];face.reference=2;
+    const b=run(f).jobs[0];assert.notEqual(a.key,b.key);assert.deepEqual(a.descriptor.stages,b.descriptor.stages);
+    assert.equal(b.descriptor.depthStencil.stencil.back.reference,1);
+    face.reference=256;assert.throws(()=>run(f),/Invalid stencil reference/);
+    face.reference=2;face.readMask=-1;assert.throws(()=>run(f),/Invalid stencil read mask/);
+    const legacy=fixture(),other={...face,readMask:3};
+    legacy.graphics.depthStencil={format:'depth24plus-stencil8',depthWrite:false,depthCompare:'always',
+        stencil:{mode:'static-per-face',front:other,back:other}};
+    assert.throws(()=>run(legacy),/requires linux-vulkan/);assert.equal(legacy.reads(),0);
+});

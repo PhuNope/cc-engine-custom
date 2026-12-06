@@ -7,7 +7,7 @@ const {bindShaderSources,scanIncludes}=require('./shader-sources.cjs');
 const {planPipelines}=require('./pipeline-plan.cjs');
 const {reflectEffectPasses}=require('./effect-reflection.cjs');
 const {projectBindings,projectGraphics}=require('./gfx-layout-projection.cjs');
-const {resolveRenderPolicy}=require('./material-render-policy.cjs');
+const {resolveRenderPolicy,applyUiMaskStencil}=require('./material-render-policy.cjs');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -212,6 +212,20 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
             return result;
         }
         function makeMaterialCompileRequest(context,adapter) {
+            return makeMaterialPolicies(context,adapter,null);
+        }
+        function makeUiMaskCompileRequest(context,stages,adapter) {
+            if(!Array.isArray(stages)||!stages.length||stages.length>41)throw Error('Invalid UI mask stage selection');
+            const selected=structuredClone(stages),keys=new Set();
+            for(const stage of selected) {
+                record(stage,['stage','depth'],'UI mask stage');
+                const key=JSON.stringify([stage.stage,stage.depth]);
+                if(keys.has(key))throw Error('Duplicate UI mask stage');keys.add(key);
+            }
+            selected.sort((a,b)=>order(a.stage,b.stage)||a.depth-b.depth);
+            return makeMaterialPolicies(context,adapter,selected);
+        }
+        function makeMaterialPolicies(context,adapter,maskStages) {
             if(pass.kind!=='raster')throw Error('Material render policy requires graphics pass');
             const variants=new Map();
             for(const consumer of group.consumers) {
@@ -229,15 +243,23 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                 // Retained variants use Effect state. Explicit runtime
                 // state overrides need their own future retention contract.
                 const policy=resolveRenderPolicy(pass.metadata,overrides,context);
-                const id='state-'+digest(policy);
-                if(!variants.has(id))variants.set(id,{policy:{id,...policy},consumers:[]});
-                variants.get(id).consumers.push(structuredClone(consumer));
+                for(const mask of maskStages??[null]) {
+                    const resolved=mask?applyUiMaskStencil(policy,mask.stage,mask.depth):policy;
+                    const id='state-'+digest(resolved);
+                    if(!variants.has(id)) {
+                        if(variants.size>=1024)throw Error('Material PSO variant limit exceeded');
+                        variants.set(id,{policy:{id,...resolved},consumers:[]});
+                    }
+                    // Retain stage/depth provenance even if two mask stages
+                    // have identical fixed state and share a pipeline.
+                    variants.get(id).consumers.push({...structuredClone(consumer),...(mask?{mask}:{})});
+                }
             }
             const sorted=[...variants.values()].sort((a,b)=>order(a.policy.id,b.policy.id));
             const result=reflectPolicies(sorted.map(v=>v.policy),adapter);
             return {request:result,variants:sorted.map(v=>({pipelineId:v.policy.id,consumers:v.consumers}))};
         }
-        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest,makeMaterialCompileRequest});
+        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest,makeMaterialCompileRequest,makeUiMaskCompileRequest});
     }
     return Object.freeze({discovery:structuredClone(discovery),prepareBatch});
 }

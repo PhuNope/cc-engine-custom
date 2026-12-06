@@ -516,3 +516,35 @@ test('material state variants share actual compiler stages and export distinct P
     assert.notEqual(result.manifest.pipelines[0].key,result.manifest.pipelines[1].key);
     assert.deepEqual(result.manifest.pipelines[0].stageRefs,result.manifest.pipelines[1].stageRefs);
 });
+
+test('UI mask stage selection shares real Vulkan shader stages and deduplicates equivalent static PSOs',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    const f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n','      frag: local-f:main\n      depthStencilState: { depthTest: false, depthWrite: false }\n'));
+    f.descriptor.sha256=hash(f.bytes);f.data.set(f.descriptor.sha256,f.bytes);
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'ui-mask',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    const batch=c.prepareBatch(c.discovery.groups[0].key),ctx={vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',
+        attributes:[{location:0,offset:0,format:'float32x2'}]}],colorFormats:['rgba8unorm'],depthFormat:'depth24plus-stencil8',sampleCount:1};
+    const stages=[{stage:'clear',depth:1},{stage:'enter-inverted',depth:1},{stage:'enter',depth:1},
+        {stage:'enabled',depth:1},{stage:'enabled',depth:2},{stage:'disabled',depth:0}];
+    const {request,variants}=batch.makeUiMaskCompileRequest(ctx,stages,adapter);
+    assert.equal(variants.length,5);assert.equal(variants.reduce((n,v)=>n+v.consumers.length,0),6);
+    assert.deepEqual(batch.makeUiMaskCompileRequest(ctx,[...stages].reverse(),adapter),{request,variants});
+    assert.throws(()=>batch.makeUiMaskCompileRequest(ctx,[stages[0],stages[0]],adapter),/Duplicate UI mask stage/);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-ui-stencil-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const out=path.join(dir,'out'),result=exportCompiledPipelines({...request,effectBytes:batch.readSource(request.effectDescriptor.sha256),
+        readArtifact:batch.readSource,outputDirectory:out,compilerOptions:{
+            glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,2);assert.equal(result.manifest.pipelines.length,5);
+    assert.ok(result.manifest.pipelines.every(p=>JSON.stringify(p.stageRefs)===JSON.stringify(result.manifest.pipelines[0].stageRefs)));
+    const opened=openCompiledBundle(out,result.manifestSha256);
+    assert.ok(opened.manifest.pipelines.some(p=>p.descriptor.depthStencil.stencil?.front.reference===3));
+    assert.equal(opened.manifest.runtimeQualified,false);
+});
