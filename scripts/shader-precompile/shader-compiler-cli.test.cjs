@@ -91,3 +91,15 @@ test('prepare rejects stale catalog, stale fingerprint, unknown group and unsupp
     error(prepare({...s,context:{}}),'INVALID_REQUEST');
     fs.appendFileSync(f.catalog,'\n');error(prepare(s),'STALE_DISCOVERY');
 });
+
+test('prepared commands reject missing digest and dynamic legacy compile request',t=>{
+    const f=discoveryFixture(t);
+    error(run(['compile-prepared',f.dir]),'USAGE',2);
+    error(run(['verify-prepared',f.dir,'bad']),'INVALID_HASH');
+    error(run(['verify-prepared',f.dir,'0'.repeat(64)]),'VERIFY_PREPARED_FAILED');
+    const host=path.join(f.dir,'host.json'),request=path.join(f.dir,'request.json');
+    fs.writeFileSync(host,JSON.stringify({version:1,glslangValidator:path.join(f.dir,'none'),spirvCross:path.join(f.dir,'none2')}));
+    fs.writeFileSync(request,JSON.stringify({version:1,request:{},effectDescriptor:{},artifactManifest:{},sourceManifest:{},
+        pipelineManifest:{version:1,pipelines:[{pipeline:{dynamicStates:2}}]}}));
+    error(run(['compile',request,f.source,path.join(f.dir,'output'),host]),'INVALID_REQUEST');
+});

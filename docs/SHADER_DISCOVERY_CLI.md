@@ -18,4 +18,15 @@ Select a group from discovery/discovery.json. Copy catalogSha256 and discoveryFi
 - `material`: `context` (`vertexBuffers`, `colorFormats`, `depthFormat`, `sampleCount`).
 - `ui-mask`: same `context` plus `stages` array of `{stage,depth}`.
 
-All selections require `version:1`, `catalogSha256`, `discoveryFingerprint`, `groupKey`, `mode`. Unknown keys fail. Stale catalog bytes or discovery fingerprint require rerunning discover. Prepare revalidates raw inputs and host identity. Output directories must not exist, cannot be inside source store. `preparation.json` binds the exact request digest and consumer provenance; retain this file and the returned digest separately. Compile currently publishes only compiled artifacts, NOT preparation provenance. Dynamic preparation is deliberately excluded until sidecar publication is verified end-to-end. No GPU qualification is claimed. One group per prepare. The CLI always emits one versioned JSON response with status and diagnostics on failure. Large metadata is written to files, not stdout.
+All selections require `version:1`, `catalogSha256`, `discoveryFingerprint`, `groupKey`, `mode`. Unknown keys fail. Stale catalog bytes or discovery fingerprint require rerunning discover. Prepare revalidates raw inputs and host identity. Output directories must not exist, cannot be inside source store. `preparation.json` binds the exact request digest and consumer provenance; retain this file and the returned digest separately. Compile currently publishes only compiled artifacts, NOT preparation provenance. Use the prepared publication commands below to retain provenance, including dynamic draw state. No GPU qualification is claimed. One group per prepare. The CLI always emits one versioned JSON response with status and diagnostics on failure. Large metadata is written to files, not stdout.
+
+## Verified prepared publication
+
+New selection modes `dynamic-material` (`context`, `flags`) and `dynamic-ui-mask` (`context`, `stages`, `flags`) use explicit GFX flags 2/16/32, and preserve draw values inside preparation.json. Legacy compile CLI rejects enabled dynamic flags. Existing direct module APIs remain unchanged.
+
+```sh
+node scripts/shader-precompile/shader-compiler-cli.cjs compile-prepared /work/prepared /work/published /host/options.json <request-sha256> <preparation-sha256>
+node scripts/shader-precompile/shader-compiler-cli.cjs verify-prepared /work/published <bundle-sha256>
+```
+
+Use both digests returned by prepare; keep bundleSha256 returned by compile-prepared in trusted build metadata. New output contains `prepared-bundle.json`, exact `request.json`, exact `preparation.json`, and `compiled/` (unchanged v1 artifact bundle). Index binds all three digests, written last, readback verifies mapping and every binary, rejects unexpected files. Compile checks source fingerprint again before compilation. The outer digest is integrity, not signing/attestation or reconstruction of original Material catalog. One group/pass per bundle; Rust Editor currently consumes only legacy compiled bundle, not this new wrapper. GPU execution and runtime dynamic command binding are not qualified.

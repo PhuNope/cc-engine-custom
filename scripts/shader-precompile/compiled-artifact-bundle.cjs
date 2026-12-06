@@ -142,4 +142,4 @@ function openCompiledBundle(directory,expectedManifestSha256) {
         return Buffer.from(binary);
     }};
 }
-module.exports={writeCompiledBundle,openCompiledBundle};
+module.exports={writeCompiledBundle,openCompiledBundle,readBounded};

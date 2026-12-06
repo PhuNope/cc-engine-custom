@@ -719,3 +719,48 @@ test('CLI discover and prepare produce request-bound provenance, then compile an
     assert.deepEqual(fs.readdirSync(source),[f.descriptor.sha256]);
     assert.equal(run(['prepare',catalogFile,source,prepared,host,selectionFile],1).code,'OUTPUT_EXISTS');
 });
+
+test('dynamic CLI preparation publishes verified provenance and shader binaries together',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-prepared-dynamic-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const cli=path.join(__dirname,'shader-compiler-cli.cjs');
+    function run(args,status=0) {
+        const result=spawnSync(process.execPath,[cli,...args],{encoding:'utf8',timeout:60000,maxBuffer:256*1024});
+        assert.ifError(result.error);assert.equal(result.status,status,result.stdout+result.stderr);
+        assert.equal(result.stderr,'');const response=JSON.parse(result.stdout);
+        assert.equal(response.ok,status===0);return status===0?response.result:response.diagnostics[0];
+    }
+    const host=path.join(dir,'host.json'),source=path.join(dir,'raw'),catalogFile=path.join(dir,'catalog.json'),
+        selectionFile=path.join(dir,'selection.json'),discoveryDir=path.join(dir,'discovery'),prepared=path.join(dir,'prepared');
+    fs.writeFileSync(host,JSON.stringify({version:1,glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',cacheDirectory:path.join(dir,'cache')}));
+    const identity=run(['identify',host]),f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n','      frag: local-f:main\n      depthStencilState: { depthTest: false, depthWrite: false }\n'));
+    f.descriptor.sha256=hash(f.bytes);
+    fs.mkdirSync(source);for(const [id,bytes] of f.data)fs.writeFileSync(path.join(source,id),bytes);
+    fs.writeFileSync(path.join(source,f.descriptor.sha256),f.bytes);
+    const input={version:1,request:{...f.request,toolchainSha256:identity.toolchainSha256,packages:f.request.packages.map(p=>({...p,variants:[]}))},
+        catalog:{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],materials:[],
+            retained:[{package:'dlc',id:'ui-mask',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]},
+        chunkCatalog:{version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))}};
+    fs.writeFileSync(catalogFile,JSON.stringify(input));
+    const d=run(['discover',catalogFile,source,discoveryDir]),group=JSON.parse(fs.readFileSync(path.join(discoveryDir,'discovery.json'),'utf8')).discovery.groups[0];
+    const context={vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        colorFormats:['rgba8unorm'],depthFormat:'depth24plus-stencil8',sampleCount:1};
+    fs.writeFileSync(selectionFile,JSON.stringify({version:1,catalogSha256:d.catalogSha256,discoveryFingerprint:d.discoveryFingerprint,
+        groupKey:group.key,mode:'dynamic-ui-mask',context,flags:48,stages:[{stage:'disabled',depth:0},{stage:'enabled',depth:1},{stage:'enabled',depth:8}]}));
+    const p=run(['prepare',catalogFile,source,prepared,host,selectionFile]);assert.equal(p.pipelineCount,2);
+    const out=path.join(dir,'out'),args=['compile-prepared',prepared,out,host,p.requestSha256,p.preparationSha256];
+    const compiled=run(args);assert.equal(compiled.pipelineCount,2);assert.equal(compiled.stageCount,2);
+    assert.equal(compiled.metrics.cacheHits,2);assert.equal(compiled.runtimeQualified,false);
+    const verified=run(['verify-prepared',out,compiled.bundleSha256]);assert.equal(verified.preparationSha256,p.preparationSha256);
+    const side=JSON.parse(fs.readFileSync(path.join(out,'preparation.json'),'utf8'));
+    const active=side.variants.find(v=>v.consumers.length===2);
+    assert.equal(active.consumers.find(c=>c.mask.depth===8).drawState.stencil.front.reference,255);
+    assert.equal(run(args,1).code,'OUTPUT_EXISTS');
+    const bad=path.join(dir,'bad');fs.appendFileSync(path.join(prepared,'preparation.json'),'\n');
+    assert.equal(run(['compile-prepared',prepared,bad,host,p.requestSha256,p.preparationSha256],1).code,'COMPILE_PREPARED_FAILED');
+    assert.equal(fs.existsSync(bad),false);
+    fs.appendFileSync(path.join(out,'preparation.json'),'\n');
+    assert.equal(run(['verify-prepared',out,compiled.bundleSha256],1).code,'VERIFY_PREPARED_FAILED');
+});

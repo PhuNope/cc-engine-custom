@@ -123,14 +123,14 @@ function discoverCommand(args) {
 }
 function readSelection(file) {
     const s=readJson(file);
-    record(s,['version','catalogSha256','discoveryFingerprint','groupKey','mode'],['policy','context','stages'],'prepare selection');
+    record(s,['version','catalogSha256','discoveryFingerprint','groupKey','mode'],['policy','context','stages','flags'],'prepare selection');
     if(s.version!==1)throw new CliError('INVALID_REQUEST','Unsupported prepare selection version');
     sha(s.catalogSha256);sha(s.discoveryFingerprint);sha(s.groupKey);
-    const payload={reflected:['policy'],material:['context'],'ui-mask':['context','stages']};
+    const payload={reflected:['policy'],material:['context'],'ui-mask':['context','stages'],
+        'dynamic-material':['context','flags'],'dynamic-ui-mask':['context','stages','flags']};
     if(!Object.hasOwn(payload,s.mode))throw new CliError('INVALID_REQUEST','Unsupported prepare mode');
     record(s,['version','catalogSha256','discoveryFingerprint','groupKey','mode',...payload[s.mode]],[],'prepare selection');
-    // Dynamic values require a separate verified compiled publication
-    // contract; never export an orphaned dynamic placeholder via this CLI.
+    // Explicit reflected policies cannot supply per-consumer draw values.
     if(s.mode==='reflected'&&Object.hasOwn(s.policy??{},'dynamicStates')&&s.policy.dynamicStates!==0)
         throw new CliError('INVALID_REQUEST','Dynamic state preparation requires sidecar publication support');
     return s;
@@ -161,9 +161,11 @@ function prepareCommand(args) {
         request=batch.makeReflectedCompileRequest(selection.policy,adapter);
         variants=[{pipelineId:request.pipelineManifest.pipelines[0].pipeline.id,consumers:group.consumers}];
     } else {
-        ({request,variants}=selection.mode==='material'?
-            batch.makeMaterialCompileRequest(selection.context,adapter):
-            batch.makeUiMaskCompileRequest(selection.context,selection.stages,adapter));
+        const {mode,context,stages,flags}=selection;
+        ({request,variants}=mode==='material'?batch.makeMaterialCompileRequest(context,adapter):
+            mode==='ui-mask'?batch.makeUiMaskCompileRequest(context,stages,adapter):
+            mode==='dynamic-material'?batch.makeDynamicMaterialCompileRequest(context,flags,adapter):
+            batch.makeDynamicUiMaskCompileRequest(context,stages,flags,adapter));
     }
     const {writePreparedShaderSourceBatch}=require('./shader-source-batch-output.cjs');
     const written=writePreparedShaderSourceBatch(batch,request,{
@@ -181,11 +183,40 @@ function summary(manifest) {
         artifactCount:manifest.artifacts.length,pipelineCount:manifest.pipelines.length,
         binaryBytes:manifest.artifacts.reduce((n,a)=>n+a.bytes,0)};
 }
+function compilePreparedCommand(args) {
+    const {readPreparedMetadata,publishPreparedBundle}=require('./prepared-shader-bundle.cjs');
+    const directory=plainDirectory(args[1]),store=sourceStore(path.join(directory,'sources'));
+    const outputDirectory=outputPath(args[2],directory);
+    const metadata=readPreparedMetadata(directory,sha(args[4]),sha(args[5])),input=metadata.request;
+    const options=readCompilerOptions(args[3]),{cacheDirectory,...identityOptions}=options;
+    const {createVulkanReflectionAdapter}=require('./vulkan-reflection.cjs');
+    if(createVulkanReflectionAdapter(identityOptions).sha256!==input.request.toolchainSha256)
+        throw new CliError('TOOLCHAIN_MISMATCH','Compiler identity differs from request; run identify again');
+    const effectBytes=store.read(input.effectDescriptor.sha256);
+    const {bindShaderSources}=require('./shader-sources.cjs');
+    const bound=bindShaderSources(input.request,input.artifactManifest,input.sourceManifest,store.read,
+        input.effectDescriptor.externals.map(e=>e.sha256));
+    if(bound.report.fingerprint!==metadata.preparation.sourceFingerprint)
+        throw new CliError('STALE_PREPARATION','Prepared source fingerprint mismatch');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const result=publishPreparedBundle(outputDirectory,metadata,destination=>exportCompiledPipelines({
+        ...input,effectBytes,readArtifact:store.read,compilerOptions:options,outputDirectory:destination
+    }));
+    return {bundleSha256:result.bundleSha256,requestSha256:result.index.requestSha256,
+        preparationSha256:result.index.preparationSha256,manifestSha256:result.index.manifestSha256,
+        ...summary(result.manifest),metrics:result.metrics};
+}
+function verifyPreparedCommand(args) {
+    const {openPreparedBundle}=require('./prepared-shader-bundle.cjs');
+    const bundleSha256=sha(args[2]),opened=openPreparedBundle(plainDirectory(args[1]),bundleSha256);
+    return {bundleSha256,requestSha256:opened.index.requestSha256,preparationSha256:opened.index.preparationSha256,
+        manifestSha256:opened.index.manifestSha256,...summary(opened.manifest)};
+}
 function execute(args) {
     const command=args[0];
-    const expected={identify:2,discover:4,prepare:6,compile:5,verify:3};
+    const expected={identify:2,discover:4,prepare:6,compile:5,verify:3,'compile-prepared':6,'verify-prepared':3};
     if(!Object.hasOwn(expected,command)||args.length!==expected[command])
-        throw new CliError('USAGE','Usage: identify <host-options.json> | discover <catalog.json> <source-dir> <output-dir> | prepare <catalog.json> <source-dir> <output-dir> <host-options.json> <selection.json> | compile <request.json> <source-dir> <output-dir> <host-options.json> | verify <output-dir> <manifest-sha256>');
+        throw new CliError('USAGE','Usage: identify <host-options.json> | discover <catalog.json> <source-dir> <output-dir> | prepare <catalog.json> <source-dir> <output-dir> <host-options.json> <selection.json> | compile <request.json> <source-dir> <output-dir> <host-options.json> | verify <output-dir> <manifest-sha256> | compile-prepared <prepared-dir> <output-dir> <host-options.json> <request-sha256> <preparation-sha256> | verify-prepared <output-dir> <bundle-sha256>');
     if(command==='identify') {
         const {createVulkanReflectionAdapter}=require('./vulkan-reflection.cjs');
         const {cacheDirectory,...options}=readCompilerOptions(args[1]);
@@ -195,6 +226,8 @@ function execute(args) {
     }
     if(command==='discover')return discoverCommand(args);
     if(command==='prepare')return prepareCommand(args);
+    if(command==='compile-prepared')return compilePreparedCommand(args);
+    if(command==='verify-prepared')return verifyPreparedCommand(args);
     const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
     if(command==='verify') {
         const digest=sha(args[2]),opened=openCompiledBundle(plainDirectory(args[1]),digest);
@@ -203,6 +236,8 @@ function execute(args) {
     const input=readJson(args[1]),options=readCompilerOptions(args[4]);
     record(input,['version','request','effectDescriptor','artifactManifest','sourceManifest','pipelineManifest'],[],'compile request');
     if(input.version!==1)throw new CliError('INVALID_REQUEST','Unsupported compile request version');
+    if(input.pipelineManifest?.pipelines?.some(p=>p.pipeline?.dynamicStates!==undefined&&p.pipeline.dynamicStates!==0))
+        throw new CliError('INVALID_REQUEST','Dynamic pipelines require compile-prepared with verified provenance');
     const store=sourceStore(args[2]),outputDirectory=outputPath(args[3],store.root);
     const {createVulkanReflectionAdapter}=require('./vulkan-reflection.cjs');
     const {cacheDirectory,...identityOptions}=options;
@@ -219,14 +254,15 @@ function execute(args) {
     return {manifestSha256:result.manifestSha256,...summary(opened.manifest),metrics:result.metrics};
 }
 function main(args) {
-    const command=['identify','discover','prepare','compile','verify'].includes(args[0])?args[0]:null;
+    const command=['identify','discover','prepare','compile','verify','compile-prepared','verify-prepared'].includes(args[0])?args[0]:null;
     try {
         const result=execute(args);
         return {exitCode:0,response:{version:1,ok:true,command,result}};
     } catch(error) {
         const code=error instanceof CliError?error.code:command==='compile'?'COMPILE_FAILED':
             command==='verify'?'VERIFY_FAILED':command==='identify'?'TOOLCHAIN_FAILED':
-            command==='discover'?'DISCOVER_FAILED':command==='prepare'?'PREPARE_FAILED':'USAGE';
+            command==='discover'?'DISCOVER_FAILED':command==='prepare'?'PREPARE_FAILED':
+            command==='compile-prepared'?'COMPILE_PREPARED_FAILED':command==='verify-prepared'?'VERIFY_PREPARED_FAILED':'USAGE';
         const message=(error instanceof Error?error.message:String(error)).slice(0,32768);
         return {exitCode:code==='USAGE'?2:1,response:{version:1,ok:false,command,diagnostics:[{severity:'error',code,message}]}};
     }

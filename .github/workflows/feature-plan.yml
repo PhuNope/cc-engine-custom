@@ -37,6 +37,7 @@ jobs:
       - run: node --test scripts/shader-precompile/effect-reflection.test.cjs
       - run: node --test scripts/shader-precompile/gfx-runtime-layout.test.cjs
       - run: node --test scripts/shader-precompile/shader-compiler-cli.test.cjs
+      - run: node --test scripts/shader-precompile/prepared-shader-bundle.test.cjs
   vulkan-compiler:
     runs-on: ubuntu-24.04
     steps:
