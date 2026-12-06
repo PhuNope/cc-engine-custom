@@ -9,7 +9,7 @@ let nonce=0;
 // solver or scene graph mock is used to claim physical simulation conformance.
 async function selector(dimension){
     const file=dimension==='3d'?'cocos/physics/framework/physics-selector.ts':'cocos/physics-2d/framework/physics-selector.ts';
-    const source=fs.readFileSync(path.join(root,file),'utf8').replace(/^import\s[\s\S]*?;\n/gm,'');
+    const source=fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n').replace(/^import\s[\s\S]*?;\n/gm,'');
     const mock=`
 import {PhysicsBackendRegistry} from ${JSON.stringify(registry)};
 const EDITOR=false, TEST=false, DEBUG=false, EDITOR_NOT_IN_PREVIEW=false;
