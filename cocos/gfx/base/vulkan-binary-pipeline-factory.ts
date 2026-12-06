@@ -96,3 +96,69 @@ export class VulkanBinaryComputeFactory<Resource extends object> implements Bina
     }
     retire(resource: Resource): void { this.bridge.retireComputePipeline(resource); }
 }
+
+/** Initial graphics ABI; native renderer owns compatible RGBA8 render pass,
+ * viewport/scissor and synchronization. All other layouts fail closed. */
+export interface VulkanGraphicsRequest {
+    readonly stride: number;
+    readonly offset: number;
+    readonly cullMode: 'none' | 'front' | 'back';
+    readonly frontFace: 'cw' | 'ccw';
+    readonly writeMask: number;
+    readonly alphaBlend: boolean;
+    readonly vertexWords: Uint32Array;
+    readonly fragmentWords: Uint32Array;
+}
+export interface VulkanGraphicsBridge<Resource extends object> {
+    createGraphicsPipeline(request: VulkanGraphicsRequest): Resource;
+    retireGraphicsPipeline(resource: Resource): void;
+}
+
+function graphicsWords(input: ShaderBinaryPipeline, role: 'vertex'|'fragment'): Uint32Array {
+    const stage=input.stages.find(s=>s.role===role);
+    check(stage&&stage.entryPoint==='main'&&SHA.test(stage.artifactSha256),'Missing graphics binary stage');
+    const bytes=stage.bytes;
+    check(bytes instanceof Uint8Array&&bytes.length>=20&&bytes.length<=16*1024*1024&&bytes.length%4===0,'Invalid graphics binary size');
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),version=view.getUint32(4,true);
+    check(view.getUint32(0,true)===0x07230203&&version>=0x00010000&&version<=0x00010300&&
+        (version&0xFF0000FF)===0&&view.getUint32(12,true)>0&&view.getUint32(16,true)===0,'Invalid Vulkan 1.1 SPIR-V header');
+    const words=new Uint32Array(bytes.length/4);
+    for(let i=0;i<words.length;i++)words[i]=view.getUint32(i*4,true);
+    return words;
+}
+
+export function projectVulkanGraphics(input: ShaderBinaryPipeline): VulkanGraphicsRequest {
+    check(input.target==='linux-vulkan','Unsupported graphics target');
+    const d=exact(input.descriptor,['kind','stages','bindings','vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']);
+    check(d.kind==='graphics'&&d.topology==='triangle-list'&&d.sampleCount===1&&d.depthStencil===null&&equal(d.bindings,[]),'Unsupported graphics state');
+    const stages=exact(d.stages,['vertex','fragment']);
+    for(const role of ['vertex','fragment']){
+        const stage=exact(stages[role],['sourceKey','entryPoint']);
+        check(typeof stage.sourceKey==='string'&&SHA.test(stage.sourceKey)&&typeof stage.entryPoint==='string'&&
+            /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(stage.entryPoint),'Invalid graphics stage identity');
+    }
+    const vb=exact(single(d.vertexBuffers),['slot','stride','stepMode','attributes']);
+    const attribute=exact(single(vb.attributes),['location','offset','format']);
+    const stride=int(vb.stride,8,2048), offset=int(attribute.offset,0,stride-8);
+    check(vb.slot===0&&vb.stepMode==='vertex'&&attribute.location===0&&attribute.format==='float32x2'&&stride%4===0&&offset%4===0,'Unsupported vertex layout');
+    const color=exact(single(d.colorTargets),['format','writeMask','blend']);
+    check(color.format==='rgba8unorm','Unsupported graphics color format');
+    const alpha={color:{src:'src-alpha',dst:'one-minus-src-alpha',op:'add'},alpha:{src:'one',dst:'one-minus-src-alpha',op:'add'}};
+    check(color.blend===null||equal(color.blend,alpha),'Unsupported blend state');
+    const gfx=exact(input.gfx,['bindings','attributes','colorTargets']);
+    check(equal(gfx.bindings,[])&&equal(gfx.attributes,[{location:0,format:'RG32F',stream:0,offset,stride,isNormalized:false,isInstanced:false}])&&
+        equal(gfx.colorTargets,[{location:0,format:'RGBA8'}]),'Graphics projection mismatch');
+    const cullMode=d.cullMode,frontFace=d.frontFace;
+    check((cullMode==='none'||cullMode==='front'||cullMode==='back')&&(frontFace==='cw'||frontFace==='ccw'),'Unsupported cull or front face');
+    check(input.stages.length===2,'Expected two graphics binary stages');
+    return {stride,offset,cullMode,frontFace,writeMask:int(color.writeMask,0,15),alphaBlend:color.blend!==null,
+        vertexWords:graphicsWords(input,'vertex'),fragmentWords:graphicsWords(input,'fragment')};
+}
+
+export class VulkanBinaryGraphicsFactory<Resource extends object> implements BinaryPipelineFactory<Resource> {
+    constructor(private readonly bridge: VulkanGraphicsBridge<Resource>) {}
+    create(input: ShaderBinaryPipeline): Resource {
+        return this.bridge.createGraphicsPipeline(projectVulkanGraphics(input));
+    }
+    retire(resource: Resource): void { this.bridge.retireGraphicsPipeline(resource); }
+}

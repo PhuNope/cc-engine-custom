@@ -39,3 +39,34 @@ test('unsupported compute layouts or binaries fail before native creation',async
         p=>p.stages[0].bytes.writeUInt32LE(0,0),p=>p.stages[0].bytes.writeUInt32LE(0x00010600,4)
     ]){const input=fixture();mutate(input);assert.throws(()=>factory.create(input));}
 });
+
+function graphicsFixture(){
+    const compute=fixture(),stage=compute.stages[0];
+    return {...compute,descriptor:{kind:'graphics',stages:{vertex:{sourceKey:h('4'),entryPoint:'main'},fragment:{sourceKey:h('5'),entryPoint:'main'}},
+        bindings:[],vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],depthStencil:null,sampleCount:1},
+        gfx:{bindings:[],attributes:[{location:0,format:'RG32F',stream:0,offset:0,stride:8,isNormalized:false,isInstanced:false}],colorTargets:[{location:0,format:'RGBA8'}]},
+        stages:[{...stage,role:'vertex',bytes:Buffer.from(stage.bytes)},{...stage,role:'fragment',bytes:Buffer.from(stage.bytes)}]};
+}
+test('graphics factory maps two detached stages, vertex input and supported blending',async()=>{
+    const {VulkanBinaryGraphicsFactory}=await runtime;
+    const input=graphicsFixture(),resource={},calls=[];
+    const factory=new VulkanBinaryGraphicsFactory({createGraphicsPipeline:req=>{calls.push(req);return resource;},retireGraphicsPipeline:r=>calls.push(r)});
+    assert.equal(factory.create(input),resource);
+    assert.equal(calls[0].stride,8);assert.equal(calls[0].alphaBlend,false);
+    assert.equal(calls[0].vertexWords[0],0x07230203);
+    input.stages[0].bytes.fill(0);assert.equal(calls[0].vertexWords[0],0x07230203);
+    const alpha=graphicsFixture();alpha.descriptor.colorTargets[0].blend={color:{src:'src-alpha',dst:'one-minus-src-alpha',op:'add'},alpha:{src:'one',dst:'one-minus-src-alpha',op:'add'}};
+    factory.create(alpha);assert.equal(calls[1].alphaBlend,true);
+    factory.retire(resource);assert.equal(calls[2],resource);
+});
+test('graphics projection rejects unsupported state rather than dropping it',async()=>{
+    const {projectVulkanGraphics}=await runtime;
+    for(const mutate of [
+        p=>p.descriptor.depthStencil={},p=>p.descriptor.sampleCount=4,p=>p.descriptor.dynamicStates=32,
+        p=>p.descriptor.bindings=[{}],p=>p.descriptor.colorTargets[0].blend={},
+        p=>p.descriptor.colorTargets[0].format='rgba16float',p=>p.gfx.attributes[0].format='R32F',
+        p=>p.descriptor.vertexBuffers[0].stepMode='instance',p=>p.stages[1].role='vertex',
+        p=>p.stages[1].bytes.writeUInt32LE(0,0)
+    ]){const p=graphicsFixture();mutate(p);assert.throws(()=>projectVulkanGraphics(p));}
+});

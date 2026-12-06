@@ -798,3 +798,56 @@ test('native Vulkan compute imports actual host-compiled SPIR-V and verifies dis
         assert.match(rejected.stderr,/Invalid Vulkan 1.1 SPIR-V header/);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('native graphics imports reflected vertex and fragment SPIR-V, checks opaque and alpha pixels',
+    {skip:!process.env.COCOS_VULKAN_GRAPHICS_PROBE,timeout:60000},async()=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {spawnSync}=require('node:child_process');
+    const {stripTypeScriptTypes}=require('node:module');
+    const source=fs.readFileSync(path.join(__dirname,'../../cocos/gfx/base/vulkan-binary-pipeline-factory.ts'),'utf8');
+    const {projectVulkanGraphics}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source,{mode:'transform'})).toString('base64'));
+    const probe=process.env.COCOS_VULKAN_GRAPHICS_PROBE;
+    assert.ok(path.isAbsolute(probe)&&fs.statSync(probe).isFile());
+    const binaries=new Map();
+    const observed=createVulkanReflectionAdapter({
+        glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',
+        onCompiledStage:(stage,bytes)=>{assert.equal(hash(bytes),stage.artifactSha256);
+            binaries.set(stage.role,{role:stage.role,entryPoint:stage.binaryEntryPoint,artifactSha256:stage.artifactSha256,bytes});}
+    });
+    const f=fixture({factor:'1.0',
+        v:'#version 450\n#include <shared/math>\nlayout(location=0) in vec2 position;\nvoid main(){gl_Position=vec4(scale(position),0,1);}\n',
+        f:'#version 450\n#include <shared/math>\nlayout(location=0) out vec4 color;\nvoid main(){color=vec4(scale(vec2(0,1)),0,0.5);}\n'});
+    f.request.toolchainSha256=observed.sha256;
+    const {planReflectedPipelines}=require('./reflected-pipeline-plan.cjs');
+    const refs=f.selection.passes[0].stages;
+    const base={package:'dlc',id:'graphics',kind:'graphics',stages:{vertex:{planKey:refs.vertex,entryPoint:'main'},fragment:{planKey:refs.fragment,entryPoint:'main'}},
+        bindings:[],vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',attributes:[{location:0,offset:0,format:'float32x2'}]}],
+        topology:'triangle-list',cullMode:'none',frontFace:'ccw',colorTargets:[{format:'rgba8unorm',writeMask:15,blend:null}],depthStencil:null,sampleCount:1};
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-vulkan-graphics-'));
+    try{
+        for(const mode of ['opaque','alpha']){
+            const descriptor=structuredClone(base);
+            if(mode==='alpha')descriptor.colorTargets[0].blend={color:{src:'src-alpha',dst:'one-minus-src-alpha',op:'add'},alpha:{src:'one',dst:'one-minus-src-alpha',op:'add'}};
+            const report=planReflectedPipelines(f.request,f.descriptor,f.bytes,f.artifacts,f.sources,id=>f.data.get(id),
+                {version:1,pipelines:[{technique:0,pass:0,pipeline:descriptor}]},observed);
+            const p=report.jobs[0];
+            const request=projectVulkanGraphics({target:'linux-vulkan',descriptor:p.descriptor,gfx:p.gfx,stages:[...binaries.values()]});
+            assert.equal(request.alphaBlend,mode==='alpha');assert.equal(request.stride,8);
+            const files=['vertex','fragment'].map(role=>{
+                const words=role==='vertex'?request.vertexWords:request.fragmentWords;
+                const bytes=Buffer.alloc(words.length*4);
+                for(let i=0;i<words.length;i++)bytes.writeUInt32LE(words[i],i*4);
+                assert.equal(hash(bytes),binaries.get(role).artifactSha256);
+                const file=path.join(dir,role+'.spv');fs.writeFileSync(file,bytes);return file;
+            });
+            const run=spawnSync(probe,[...files,mode],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024});
+            assert.equal(run.status,0,String(run.error||'')+' '+run.stderr);
+            assert.deepEqual(JSON.parse(run.stdout),{status:'vulkan-graphics-readback-verified',pixels:16,blend:mode});
+        }
+        const invalid=path.join(dir,'fragment.spv'),bytes=fs.readFileSync(invalid);
+        bytes.writeUInt32LE(0,0);fs.writeFileSync(invalid,bytes);
+        const bad=spawnSync(probe,[path.join(dir,'vertex.spv'),invalid,'opaque'],{encoding:'utf8',timeout:20000});
+        assert.equal(bad.status,1,bad.stderr);assert.match(bad.stderr,/Invalid Vulkan 1.1 SPIR-V header/);
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
