@@ -4,6 +4,7 @@ const {normalizeBufferLayout}=require('./typed-buffer-layout.cjs');
 const {normalizeRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
+const {advancedRasterKeys,normalizeAdvancedRasterState}=require('./advanced-raster-state.cjs');
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0;
 function record(value,keys,label) {
@@ -104,7 +105,7 @@ function bindingLayout(value,stages,target) {
 function normalizePipeline(value,target) {
     const kind=one(value?.kind,['graphics','compute'],'pipeline kind');
     const roles=kind==='graphics'?['vertex','fragment']:['compute'];
-    record(value,['package','id','kind','stages','bindings',...(kind==='graphics'?['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']:[])],'pipeline descriptor');
+    record(value,['package','id','kind','stages','bindings',...(kind==='graphics'?['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount',...advancedRasterKeys(value)]:[])],'pipeline descriptor');
     record(value.stages,roles,'pipeline stages');
     const stages=Object.fromEntries(roles.map(role=>{
         const s=value.stages[role];record(s,['planKey','entryPoint'],'shader stage');
@@ -123,7 +124,9 @@ function normalizePipeline(value,target) {
         if(colorTargets.some(c=>state(c)!==state(colorTargets[0])))
             throw Error('Independent color attachment blend/write mask unsupported for '+target);
     }
-    return {...base,vertexBuffers:vertexBuffers(value.vertexBuffers),topology:one(value.topology,['triangle-list','line-list','point-list'],'topology'),cullMode:one(value.cullMode,['none','front','back'],'cull mode'),frontFace:one(value.frontFace,['cw','ccw'],'front face'),colorTargets,depthStencil:depth,sampleCount:one(value.sampleCount,[1,4],'sample count')};
+    const graphics={...base,vertexBuffers:vertexBuffers(value.vertexBuffers),topology:one(value.topology,['triangle-list','line-list','point-list'],'topology'),cullMode:one(value.cullMode,['none','front','back'],'cull mode'),frontFace:one(value.frontFace,['cw','ccw'],'front face'),colorTargets,depthStencil:depth,sampleCount:one(value.sampleCount,[1,4],'sample count')};
+    const advanced=Object.fromEntries(advancedRasterKeys(value).map(k=>[k,value[k]]));
+    return {...graphics,...normalizeAdvancedRasterState({...graphics,...advanced},target)};
 }
 // Host-only descriptor identity. Device feature limits, reflection and compiled
 // shader entry points are intentionally not asserted by this planning contract.

@@ -8,6 +8,7 @@ const {planPipelines}=require('./pipeline-plan.cjs');
 const {reflectEffectPasses}=require('./effect-reflection.cjs');
 const {projectBindings,projectGraphics}=require('./gfx-layout-projection.cjs');
 const {resolveRenderPolicy,applyUiMaskStencil}=require('./material-render-policy.cjs');
+const {advancedRasterKeys}=require('./advanced-raster-state.cjs');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -164,7 +165,7 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
         function makeCompileRequest(pipelineState) {
             const kind=pass.kind==='compute'?'compute':'graphics';
             record(pipelineState,['id','bindings',...(kind==='graphics'?
-                ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']:[])],'renderer pipeline policy');
+                ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount',...advancedRasterKeys(pipelineState)]:[])],'renderer pipeline policy');
             const pipeline={...structuredClone(pipelineState),package:descriptor.package,kind,
                 stages:Object.fromEntries(Object.entries(group.stages).map(([role,s])=>[role,{planKey:s.planKey,entryPoint:s.entryPoint??'main'}]))};
             // This checks the explicit policy using existing planner, not
@@ -178,7 +179,7 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
         function makeReflectedCompileRequest(rendererPolicy,adapter) {
             const kind=pass.kind==='compute'?'compute':'graphics';
             record(rendererPolicy,['id',...(kind==='graphics'?
-                ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']:[])],
+                ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount',...advancedRasterKeys(rendererPolicy)]:[])],
                 'reflection-driven renderer policy');
             return reflectPolicies([structuredClone(rendererPolicy)],adapter);
         }

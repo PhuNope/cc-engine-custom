@@ -126,3 +126,34 @@ test('GL raster targets allow shared MRT state and reject distinct indexed blend
         assert.throws(()=>run(f),/Independent color attachment/);assert.equal(f.reads(),reads);
     }
 });
+
+test('advanced raster fields preserve legacy keys when disabled and distinguish enabled PSOs',()=>{
+    const f=fixture('linux-vulkan'),get=()=>run(f).jobs[0];
+    f.graphics.sampleCount=4;
+    f.graphics.depthStencil={format:'depth24plus',depthWrite:true,depthCompare:'less',stencil:null};
+    const base=get();
+    f.graphics.alphaToCoverage=false;f.graphics.depthBias=null;
+    assert.deepEqual(get(),base);
+    f.graphics.alphaToCoverage=true;const a=get();assert.notEqual(a.key,base.key);
+    assert.equal(a.descriptor.alphaToCoverage,true);
+    f.graphics.depthBias={constantFactor:0.1,slopeFactor:1,clamp:0};const b=get();
+    assert.notEqual(b.key,a.key);assert.deepEqual(b.descriptor.stages,base.descriptor.stages);
+    f.graphics.depthBias.constantFactor=Math.fround(0.1);assert.deepEqual(get(),b);
+    f.graphics.depthBias.slopeFactor=-1;assert.notEqual(get().key,b.key);
+    f.graphics.depthBias={constantFactor:0,slopeFactor:0,clamp:0};
+    assert.ok(get().descriptor.depthBias);
+});
+test('advanced raster state rejects unsupported backends and invalid combinations before source reads',()=>{
+    for(const [target,mutate,pattern] of [
+        ['web-webgpu',g=>{g.sampleCount=4;g.alphaToCoverage=true;},/requires linux-vulkan/],
+        ['linux-vulkan',g=>{g.alphaToCoverage=true;},/requires MSAA 4x/],
+        ['linux-vulkan',g=>{g.alphaToCoverage='true';},/Invalid alpha-to-coverage/],
+        ['linux-vulkan',g=>{g.depthBias={constantFactor:1,slopeFactor:1,clamp:0};},/requires triangle topology and a depth attachment/],
+        ['linux-vulkan',g=>{g.depthBias={constantFactor:Infinity,slopeFactor:1,clamp:0};},/Invalid depth bias coefficient/],
+        ['linux-vulkan',g=>{g.depthBias={constantFactor:1,slopeFactor:1};},/Invalid depth bias state/],
+    ]) {
+        const f=fixture(target);mutate(f.graphics);assert.throws(()=>run(f),pattern);assert.equal(f.reads(),0);
+    }
+    const f=fixture();f.gpuPipeline.alphaToCoverage=false;
+    assert.throws(()=>run(f),/Invalid pipeline descriptor/);assert.equal(f.reads(),0);
+});

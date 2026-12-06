@@ -597,3 +597,42 @@ test('real Vulkan MRT reflection and material policies export ordered G-buffer P
         assert.deepEqual(job.gfx.colorTargets,[{location:0,format:'RGBA16F'},{location:1,format:'RGBA16F'},{location:2,format:'RGBA16F'}]);
     assert.deepEqual(openCompiledBundle(out,result.manifestSha256).manifest,result.manifest);
 });
+
+test('advanced material raster variants export separate PSO keys sharing actual compiled stages',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    const f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n',
+        '      frag: local-f:main\n      blendState: { isA2C: true }\n      rasterizerState: { depthBiasEnabled: true, depthBias: 2, depthBiasSlop: 1.25, depthBiasClamp: 0.5 }\n'));
+    f.descriptor.sha256=hash(f.bytes);f.data.set(f.descriptor.sha256,f.bytes);
+    function material(states) {
+        const bytes=Buffer.from(JSON.stringify({__type__:'cc.Material',_effectAsset:{__uuid__:uuid},_techIdx:0,
+            _defines:[{USE_SCALE:true}],_states:[states]}));
+        const sha256=hash(bytes);f.data.set(sha256,bytes);return sha256;
+    }
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[{package:'dlc',id:'default',sha256:material({})},
+            {package:'dlc',id:'offset',sha256:material({rasterizerState:{depthBias:-1}})},
+            {package:'dlc',id:'off',sha256:material({blendState:{isA2C:false},rasterizerState:{depthBiasEnabled:false}})}],retained:[]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    const batch=c.prepareBatch(c.discovery.groups[0].key),ctx={vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',
+        attributes:[{location:0,offset:0,format:'float32x2'}]}],colorFormats:['rgba8unorm'],depthFormat:'depth24plus',sampleCount:4};
+    const {request,variants}=batch.makeMaterialCompileRequest(ctx,adapter);
+    assert.equal(variants.length,3);
+    assert.throws(()=>batch.makeMaterialCompileRequest({...ctx,sampleCount:1},adapter),/requires MSAA 4x/);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-advanced-raster-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const out=path.join(dir,'out'),result=exportCompiledPipelines({...request,effectBytes:batch.readSource(request.effectDescriptor.sha256),
+        readArtifact:batch.readSource,outputDirectory:out,compilerOptions:{
+            glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,2);assert.equal(result.manifest.pipelines.length,3);
+    assert.equal(new Set(result.manifest.pipelines.map(p=>p.key)).size,3);
+    assert.ok(result.manifest.pipelines.every(p=>JSON.stringify(p.stageRefs)===JSON.stringify(result.manifest.pipelines[0].stageRefs)));
+    const descriptors=result.manifest.pipelines.map(p=>p.descriptor);
+    assert.deepEqual(descriptors.filter(p=>p.alphaToCoverage).map(p=>p.depthBias.constantFactor).sort((a,b)=>a-b),[-1,2]);
+    assert.ok(descriptors.some(p=>!Object.hasOwn(p,'alphaToCoverage')&&!Object.hasOwn(p,'depthBias')));
+    assert.deepEqual(openCompiledBundle(out,result.manifestSha256).manifest,result.manifest);
+});

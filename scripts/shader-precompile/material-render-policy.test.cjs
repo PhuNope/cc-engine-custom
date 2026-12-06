@@ -22,8 +22,8 @@ test('GFX defaults and numeric/symbolic state resolve to same policy',()=>{
 });
 test('unsupported state fails closed before reflection',()=>{
     for(const override of [
-        {dynamicStates:1},{primitive:8},{rasterizerState:{depthBiasEnabled:true}},
-        {depthStencilState:{unknownStencil:true}},{blendState:{isA2C:true}},
+        {dynamicStates:1},{primitive:8},{rasterizerState:{isDiscard:true}},
+        {depthStencilState:{unknownStencil:true}},{blendState:{blendColor:{}}},
         {blendState:{targets:[{blend:true,blendSrc:11}]}},{phase:'other'},
         {depthStencilState:{depthTest:false}}
     ])assert.throws(()=>resolveRenderPolicy({},override,ctx),/Unsupported/);
@@ -92,4 +92,33 @@ test('independent MRT targets merge overrides by index and validate attachment c
     assert.throws(()=>resolveRenderPolicy({blendState:{targets:[{},,{blend:false}]}},{},context),/Sparse blend targets/);
     assert.throws(()=>resolveRenderPolicy(effect,{blendState:{isIndepend:'true'}},context),/Invalid independent blend/);
     assert.throws(()=>resolveRenderPolicy(effect,{blendState:{targets:[{},{},{blendColorMask:16}]}},context),/Invalid color write mask/);
+});
+
+test('alpha-to-coverage and depth bias resolve Effect state and partial Material overrides',()=>{
+    const effect={blendState:{isA2C:true},rasterizerState:{depthBiasEnabled:true,depthBias:2,
+        depthBiasSlop:1.25,depthBiasClamp:0.5}};
+    const context={...ctx,sampleCount:4};
+    const a=resolveRenderPolicy(effect,{rasterizerState:{depthBias:-3}},context);
+    assert.equal(a.alphaToCoverage,true);
+    assert.deepEqual(a.depthBias,{constantFactor:-3,slopeFactor:1.25,clamp:0.5});
+    assert.equal(a.colorTargets[0].blend,null);
+    const off=resolveRenderPolicy(effect,{blendState:{isA2C:false},rasterizerState:{depthBiasEnabled:false}},context);
+    assert.deepEqual(off,resolveRenderPolicy({}, {},context));
+    assert.throws(()=>resolveRenderPolicy(effect,{},ctx),/requires MSAA 4x/);
+    assert.throws(()=>resolveRenderPolicy(effect,{}, {...context,colorFormats:[]}),/requires MSAA 4x/);
+    assert.throws(()=>resolveRenderPolicy({}, {rasterizerState:{depthBiasEnabled:true}}, {...ctx,depthFormat:null}),/requires renderer depth/);
+    assert.throws(()=>resolveRenderPolicy({primitive:'line_list',rasterizerState:{depthBiasEnabled:true}}, {},ctx),/requires triangle topology/);
+    for(const coefficient of [NaN,Infinity,1e7,'2'])assert.throws(
+        ()=>resolveRenderPolicy({}, {rasterizerState:{depthBias:coefficient}},ctx),/Invalid depth bias coefficient/);
+    const rounded=resolveRenderPolicy({rasterizerState:{depthBiasEnabled:true,depthBias:0.1,depthBiasSlop:-0}}, {},ctx);
+    assert.equal(rounded.depthBias.constantFactor,Math.fround(0.1));
+    assert.equal(Object.is(rounded.depthBias.slopeFactor,-0),false);
+});
+test('UI mask policy preserves supported advanced raster state',()=>{
+    const {applyUiMaskStencil}=require('./material-render-policy.cjs');
+    const base=resolveRenderPolicy({blendState:{isA2C:true},rasterizerState:{depthBiasEnabled:true,depthBias:2}}, {},
+        {...ctx,depthFormat:'depth24plus-stencil8',sampleCount:4});
+    const masked=applyUiMaskStencil(base,'enabled',2);
+    assert.deepEqual(masked.depthBias,base.depthBias);assert.equal(masked.alphaToCoverage,true);
+    assert.equal(masked.depthStencil.stencil.front.reference,3);
 });

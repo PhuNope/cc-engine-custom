@@ -3,6 +3,7 @@
 // Pass.fillPipelineInfo. Numeric Material values and authored Effect
 // enum tokens map to the same canonical PSO values. Do not guess state
 // that cannot be represented by pipeline-plan v1.
+const {normalizeDepthBias,normalizeAdvancedRasterState}=require('./advanced-raster-state.cjs');
 const own=(o,k)=>Object.hasOwn(o,k);
 function mapping(v,keys,label) {
     if(!v||typeof v!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(v))||
@@ -28,8 +29,8 @@ const factorMap=['zero','one','src-alpha','dst-alpha','one-minus-src-alpha','one
     'src','dst','one-minus-src','one-minus-dst','src-alpha-saturated'];
 const ops=['add','sub','rev_sub','min','max'];
 const opMap=['add','subtract','reverse-subtract','min','max'];
-const rasterDefaults={isDiscard:false,polygonMode:0,shadeModel:0,depthBiasEnabled:false,depthBias:0,
-    depthBiasClamp:0,depthBiasSlop:0,isDepthClip:true,isMultisample:false,lineWidth:1};
+const rasterDefaults={isDiscard:false,polygonMode:0,shadeModel:0,isDepthClip:true,isMultisample:false,lineWidth:1};
+const biasDefaults={depthBiasEnabled:false,depthBias:0,depthBiasClamp:0,depthBiasSlop:0};
 const stencilOps=['zero','keep','replace','incr','decr','invert','incr_wrap','decr_wrap'];
 const stencilOpMap=['zero','keep','replace','increment-clamp','decrement-clamp','invert','increment-wrap','decrement-wrap'];
 const stencilDefaults=Object.fromEntries(['Front','Back'].flatMap(side=>[
@@ -113,15 +114,17 @@ function resolveRenderPolicy(effectPass,materialOverride,context) {
     const override=mapping(materialOverride,stateKeys,'Material state override');
     let topology='triangle-list',cullMode='back',frontFace='ccw',depthTest=true,depthWrite=true,depthCompare='less';
     const targets=[{...targetDefaults}],stencilState={...stencilDefaults};
-    let independent=false;
+    let independent=false,alphaToCoverage=false;
+    const bias={...biasDefaults};
     // Apply authored state then the same pass-index Material override,
     // matching Pass.fillPipelineInfo's partial assignment per blend target.
     for(const layer of [effectPass,override]) {
         if(own(layer,'primitive'))topology=choice(layer.primitive,primitive,'primitive').replaceAll('_','-');
         if(own(layer,'dynamicStates')&&layer.dynamicStates!==0)throw Error('Unsupported dynamic states');
         if(own(layer,'rasterizerState')) {
-            const rs=mapping(layer.rasterizerState,['cullMode','isFrontFaceCCW',...Object.keys(rasterDefaults)],'rasterizer state');
+            const rs=mapping(layer.rasterizerState,['cullMode','isFrontFaceCCW',...Object.keys(rasterDefaults),...Object.keys(biasDefaults)],'rasterizer state');
             defaultOnly(rs,rasterDefaults,'rasterizer state');
+            for(const key of Object.keys(biasDefaults))if(own(rs,key))bias[key]=rs[key];
             if(own(rs,'cullMode'))cullMode=choice(rs.cullMode,culls,'cull mode');
             if(own(rs,'isFrontFaceCCW'))frontFace=bool(rs.isFrontFaceCCW,'front face')?'ccw':'cw';
         }
@@ -134,7 +137,7 @@ function resolveRenderPolicy(effectPass,materialOverride,context) {
         }
         if(own(layer,'blendState')) {
             const bs=mapping(layer.blendState,['targets','isA2C','isIndepend','blendColor'],'blend state');
-            defaultOnly(bs,{isA2C:false},'blend state');
+            if(own(bs,'isA2C'))alphaToCoverage=bool(bs.isA2C,'alpha-to-coverage');
             if(own(bs,'isIndepend'))independent=bool(bs.isIndepend,'independent blend');
             if(own(bs,'blendColor'))throw Error('Unsupported blend constant');
             if(own(bs,'targets')) {
@@ -154,8 +157,14 @@ function resolveRenderPolicy(effectPass,materialOverride,context) {
     const depthStencil=ctx.depthFormat===null?null:{format:ctx.depthFormat,depthWrite,
         depthCompare:depthTest?depthCompare:'always',stencil};
     const colorTargets=resolveColorTargets(targets,independent,ctx.colorFormats);
-    return {vertexBuffers:structuredClone(ctx.vertexBuffers),topology,cullMode,frontFace,
+    const graphics={vertexBuffers:structuredClone(ctx.vertexBuffers),topology,cullMode,frontFace,
         colorTargets,depthStencil,sampleCount:ctx.sampleCount};
+    const enabled=bool(bias.depthBiasEnabled,'depth bias enabled');
+    const coefficients=normalizeDepthBias({constantFactor:bias.depthBias,slopeFactor:bias.depthBiasSlop,clamp:bias.depthBiasClamp});
+    // Context resolution is host-only. The target-specific planner checks
+    // support again before any reflection; preserve absent disabled state.
+    return {...graphics,...normalizeAdvancedRasterState({...graphics,alphaToCoverage,
+        depthBias:enabled?coefficients:null},'linux-vulkan')};
 }
 // Opt-in UI mask stage policy, matching StencilManager.setStateFromStage.
 // The caller supplies only stages actually needed by a renderer. No
