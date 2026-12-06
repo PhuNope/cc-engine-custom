@@ -55,7 +55,8 @@ async function executeComputeFixture(coordinator,manifest,probe){
                     if(groups.has(key))continue;
                     const g=manifest.groups.find(g=>g.groupKey===key);
                     assert.ok(g);
-                    const compiled=JSON.parse(await coordinator.readPackageObject(packageLease,g.files['compiled/shader-artifacts.json']));
+                    const compiledBytes=await coordinator.readPackageObject(packageLease,g.files['compiled/shader-artifacts.json']);
+                    const compiled=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(compiledBytes));
                     for(const pipeline of compiled.pipelines){
                         assert.equal(pipeline.descriptor.kind,'compute');
                         assert.equal(pipeline.stageRefs.length,1);
