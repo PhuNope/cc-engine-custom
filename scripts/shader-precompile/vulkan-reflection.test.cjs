@@ -678,3 +678,44 @@ test('dynamic UI mask PSOs share compiler stages and retain per-depth draw state
         {method:'setStencilWriteMask',args:[2,128]},{method:'setStencilCompareMask',args:[2,255,255]}]);
     assert.equal(manifest.runtimeQualified,false);
 });
+
+test('CLI discover and prepare produce request-bound provenance, then compile and verify actual SPIR-V',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-prepare-cli-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const cli=path.join(__dirname,'shader-compiler-cli.cjs');
+    function run(args,status=0) {
+        const result=spawnSync(process.execPath,[cli,...args],{encoding:'utf8',timeout:60000,maxBuffer:256*1024});
+        assert.ifError(result.error);assert.equal(result.status,status,result.stdout+result.stderr);
+        assert.equal(result.stderr,'');const response=JSON.parse(result.stdout);
+        assert.equal(response.version,1);assert.equal(response.ok,status===0);return status===0?response.result:response.diagnostics[0];
+    }
+    const host=path.join(dir,'host.json'),source=path.join(dir,'sources'),catalogFile=path.join(dir,'catalog.json'),
+        selectionFile=path.join(dir,'selection.json'),discoveryDir=path.join(dir,'discovery'),prepared=path.join(dir,'prepared'),out=path.join(dir,'compiled');
+    fs.writeFileSync(host,JSON.stringify({version:1,glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+        spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross',cacheDirectory:path.join(dir,'cache')}));
+    const identity=run(['identify',host]);
+    const f=fixture({kind:'compute'}),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    fs.mkdirSync(source);fs.writeFileSync(path.join(source,f.descriptor.sha256),f.bytes);
+    const input={version:1,request:{...f.request,toolchainSha256:identity.toolchainSha256,packages:f.request.packages.map(p=>({...p,variants:[]}))},
+        catalog:{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],materials:[],
+            retained:[{package:'dlc',id:'runtime',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]},chunkCatalog:{version:1,chunks:[]}};
+    fs.writeFileSync(catalogFile,JSON.stringify(input));
+    const d=run(['discover',catalogFile,source,discoveryDir]),group=JSON.parse(fs.readFileSync(path.join(discoveryDir,'discovery.json'),'utf8')).discovery.groups[0];
+    const s={version:1,catalogSha256:d.catalogSha256,discoveryFingerprint:d.discoveryFingerprint,groupKey:group.key,
+        mode:'reflected',policy:{id:'auto-compute'}};
+    fs.writeFileSync(selectionFile,JSON.stringify(s));
+    const p=run(['prepare',catalogFile,source,prepared,host,selectionFile]);
+    assert.equal(p.pipelineCount,1);assert.equal(p.sourceCount,2);assert.equal(p.buildQualified,false);
+    const requestPath=path.join(prepared,'request.json'),requestBytes=fs.readFileSync(requestPath),
+        provenanceBytes=fs.readFileSync(path.join(prepared,'preparation.json')),provenance=JSON.parse(provenanceBytes);
+    assert.equal(p.requestSha256,hash(requestBytes));assert.equal(p.preparationSha256,hash(provenanceBytes));
+    assert.equal(provenance.requestSha256,p.requestSha256);assert.equal(provenance.groupKey,group.key);
+    assert.deepEqual(provenance.variants,[{pipelineId:'auto-compute',consumers:group.consumers}]);
+    assert.equal(JSON.parse(requestBytes).pipelineManifest.pipelines[0].pipeline.bindings[0].minBytes,128);
+    const b=run(['compile',requestPath,path.join(prepared,'sources'),out,host]);
+    assert.equal(b.pipelineCount,1);assert.equal(b.metrics.cacheHits,1);assert.equal(b.runtimeQualified,false);
+    assert.equal(run(['verify',out,b.manifestSha256]).manifestSha256,b.manifestSha256);
+    // Preparation did not mutate the original source store or catalog.
+    assert.deepEqual(fs.readdirSync(source),[f.descriptor.sha256]);
+    assert.equal(run(['prepare',catalogFile,source,prepared,host,selectionFile],1).code,'OUTPUT_EXISTS');
+});

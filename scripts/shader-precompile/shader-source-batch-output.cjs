@@ -25,7 +25,12 @@ function writeDynamicUiMaskShaderSourceBatch(batch,context,stages,flags,adapter,
     const {request,variants}=batch.makeDynamicUiMaskCompileRequest(context,stages,flags,adapter);
     return writeRequest(batch,request,directory,variants);
 }
-function writeRequest(batch,request,directory,dynamicVariants=null) {
+// Internal preparation boundary. Static provenance is distinct from
+// dynamic draw-state metadata and is bound to exact emitted request bytes.
+function writePreparedShaderSourceBatch(batch,request,provenance,directory) {
+    return writeRequest(batch,request,directory,null,provenance);
+}
+function writeRequest(batch,request,directory,dynamicVariants=null,provenance=null) {
     if(typeof directory!=='string'||!path.isAbsolute(directory))throw Error('Expected absolute source batch output directory');
     const ids=[...new Set([request.effectDescriptor.sha256,
         ...request.artifactManifest.artifacts.map(a=>a.sha256)])].sort();
@@ -44,17 +49,21 @@ function writeRequest(batch,request,directory,dynamicVariants=null) {
         version:1,requestSha256,variants:dynamicVariants
     }),'utf8');
     if(sidecar&&sidecar.length>8*1024*1024)throw Error('Dynamic draw state metadata budget exceeded');
+    const provenanceBytes=provenance===null?null:Buffer.from(JSON.stringify({...provenance,version:1,requestSha256}),'utf8');
+    if(provenanceBytes&&provenanceBytes.length>8*1024*1024)throw Error('Preparation provenance metadata budget exceeded');
     fs.mkdirSync(directory,{mode:0o700});
     try {
         const sources=path.join(directory,'sources');fs.mkdirSync(sources,{mode:0o700});
         for(const [id,bytes] of snapshots)fs.writeFileSync(path.join(sources,id),bytes,{flag:'wx',mode:0o600});
+        if(provenanceBytes)fs.writeFileSync(path.join(directory,'preparation.json'),provenanceBytes,{flag:'wx',mode:0o600});
         if(sidecar)fs.writeFileSync(path.join(directory,'dynamic-draw-states.json'),sidecar,{flag:'wx',mode:0o600});
         const pending=path.join(directory,'.request.tmp');fs.writeFileSync(pending,metadata,{flag:'wx',mode:0o600});
         fs.renameSync(pending,path.join(directory,'request.json'));
-        return {requestSha256,sourceCount:ids.length,sourceBytes:total,...(sidecar?{drawStateSha256:hash(sidecar)}:{})};
+        return {requestSha256,sourceCount:ids.length,sourceBytes:total,...(sidecar?{drawStateSha256:hash(sidecar)}:{}),
+            ...(provenanceBytes?{preparationSha256:hash(provenanceBytes)}:{})};
     } catch(error) {
         fs.rmSync(directory,{recursive:true,force:true});throw error;
     }
 }
 module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch,writeMaterialShaderSourceBatch,
-    writeDynamicMaterialShaderSourceBatch,writeDynamicUiMaskShaderSourceBatch};
+    writeDynamicMaterialShaderSourceBatch,writeDynamicUiMaskShaderSourceBatch,writePreparedShaderSourceBatch};
