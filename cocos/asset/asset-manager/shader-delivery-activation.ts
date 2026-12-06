@@ -1,0 +1,87 @@
+import { ShaderDeliveryAdmission } from './shader-delivery-trust';
+import type { AcceptedDelivery, AuthenticatedDelivery, DeliveryAdmissionInput, DeliveryCrypto, DeliverySequenceStore } from './shader-delivery-trust';
+import { ShaderDeliveryStager } from './shader-delivery-fetch';
+import type { ShaderObjectCache, ShaderObjectFetcher } from './shader-delivery-fetch';
+import { ShaderDeliveryValidator } from './shader-delivery-validation';
+
+export interface ActiveShaderDelivery extends AcceptedDelivery {
+    readonly manifest: Uint8Array;
+    readonly signature: Uint8Array;
+}
+
+/** @engineInternal Commit active root and sequence floor as a single durable
+ * compare-and-set. Never advance the sequence independently after activation.
+ */
+export interface ShaderActivationStore extends DeliverySequenceStore {
+    readActive (namespace: string): Promise<ActiveShaderDelivery | null>;
+    commitActive (namespace: string, expected: AcceptedDelivery | null, next: ActiveShaderDelivery): Promise<boolean>;
+}
+
+function check (condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(message);
+}
+function copy (value: Uint8Array, max: number): Uint8Array {
+    check(value instanceof Uint8Array&&value.length>0&&value.length<=max,'Invalid activation input');
+    return new Uint8Array(value);
+}
+function checkpoint (signal?: AbortSignal): void {
+    check(!signal||!signal.aborted,'Shader activation cancelled');
+}
+
+/** @engineInternal Boot-root activation only, not GPU activation. A trusted
+ * application supplies policy bytes independently of transport. No fallback to
+ * an older root on failure. Cache is reverified on restore and before use.
+ */
+export class ShaderActivationCoordinator {
+    private readonly admission: ShaderDeliveryAdmission;
+    private readonly stager: ShaderDeliveryStager;
+    private readonly validator: ShaderDeliveryValidator;
+    private readonly policy: Uint8Array;
+    private readonly namespace: string;
+
+    constructor (crypto: DeliveryCrypto, private readonly store: ShaderActivationStore,
+        cache: ShaderObjectCache, fetcher: ShaderObjectFetcher,
+        applicationId: string, toolchain: string, trustedPolicy: Uint8Array) {
+        this.policy=copy(trustedPolicy,128*1024);
+        const policy=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(this.policy));
+        const id=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+        check(typeof policy.publisher==='string'&&id.test(policy.publisher)&&typeof policy.channel==='string'&&id.test(policy.channel),'Invalid activation policy');
+        this.namespace=JSON.stringify([applicationId,policy.publisher,policy.channel]);
+        this.admission=new ShaderDeliveryAdmission(crypto,store,applicationId,toolchain);
+        this.stager=new ShaderDeliveryStager(this.admission,crypto,cache,fetcher);
+        this.validator=new ShaderDeliveryValidator(crypto,cache);
+    }
+
+    private input (manifest: Uint8Array, signature: Uint8Array): DeliveryAdmissionInput {
+        return {manifest:copy(manifest,16*1024*1024),signature:copy(signature,4096),
+            trustedPolicy:new Uint8Array(this.policy),scope:{kind:'boot'}};
+    }
+    async activate (manifest: Uint8Array, signature: Uint8Array, signal?: AbortSignal): Promise<AuthenticatedDelivery> {
+        checkpoint(signal);
+        const input=this.input(manifest,signature);
+        await this.stager.stage(input,signal);
+        const admitted=await this.admission.inspect(input);
+        await this.validator.validate(input.manifest,admitted,signal);
+        const prior=await this.store.read(this.namespace);
+        check(!prior||admitted.sequence>prior.sequence||(admitted.sequence===prior.sequence&&
+            admitted.manifestSha256===prior.manifestSha256),'Activation rollback or conflict');
+        checkpoint(signal);
+        // Cancellation is honored before commit. Once committed, report success
+        // even if cancellation races with the transaction's completion.
+        check(await this.store.commitActive(this.namespace,prior,{sequence:admitted.sequence,
+            manifestSha256:admitted.manifestSha256,manifest:input.manifest,signature:input.signature}),'Concurrent shader activation; retry');
+        return admitted;
+    }
+    async restore (signal?: AbortSignal): Promise<AuthenticatedDelivery|null> {
+        checkpoint(signal);
+        const active=await this.store.readActive(this.namespace);
+        if(!active)return null;
+        const input=this.input(active.manifest,active.signature);
+        const admitted=await this.admission.inspect(input);
+        check(admitted.sequence===active.sequence&&admitted.manifestSha256===active.manifestSha256,'Active shader root identity mismatch');
+        await this.validator.validate(input.manifest,admitted,signal);
+        const current=await this.store.read(this.namespace);
+        check(current&&current.sequence===active.sequence&&current.manifestSha256===active.manifestSha256,'Active shader root changed during restore');
+        checkpoint(signal);return admitted;
+    }
+}

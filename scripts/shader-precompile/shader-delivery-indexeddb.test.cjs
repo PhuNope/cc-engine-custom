@@ -32,6 +32,15 @@ test('real browser IndexedDB CAS, reopen, cache persistence and corruption rejec
         assert(await first.compareAndSet(ns,null,b)===false);
         let rejected=false;try{await first.compareAndSet(ns,accepted,{sequence:1,manifestSha256:id});}catch{rejected=true;}
         assert(rejected);
+        const active={sequence:9,manifestSha256:id,manifest:new Uint8Array([1,2]),signature:new Uint8Array([3])};
+        assert(await first.commitActive(ns,accepted,active));
+        assert((await first.read(ns)).sequence===9);
+        assert((await first.readActive(ns)).manifest.join(',')==='1,2');
+        assert(await first.commitActive(ns,accepted,active)===false);
+        rejected=false;try{await first.compareAndSet(ns,active,{sequence:10,manifestSha256:id});}catch{rejected=true;}assert(rejected);
+        first.close();first=await Store.open(indexedDB,'fixture');
+        assert((await first.readActive(ns)).sequence===9);
+        assert((await first.readActive(ns)).signature[0]===3);
         first.close();
         const raw=await new Promise((resolve,reject)=>{const q=indexedDB.open('cocos-shader-delivery-fixture',1);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
         await new Promise((resolve,reject)=>{const tx=raw.transaction('sequences','readwrite');tx.objectStore('sequences').put({namespace:ns,sequence:0,manifestSha256:id});tx.oncomplete=resolve;tx.onabort=reject;});

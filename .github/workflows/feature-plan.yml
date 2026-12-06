@@ -40,6 +40,7 @@ jobs:
       - run: node --test scripts/shader-precompile/prepared-shader-bundle.test.cjs
       - run: node --test scripts/shader-precompile/shader-delivery-trust.test.cjs
       - run: node --test scripts/shader-precompile/shader-delivery-fetch.test.cjs
+      - run: node --test scripts/shader-precompile/shader-delivery-activation.test.cjs
       - name: Real browser IndexedDB delivery storage
         if: runner.os == 'Linux'
         run: |

@@ -1,5 +1,6 @@
-import type { AcceptedDelivery, DeliverySequenceStore } from './shader-delivery-trust';
+import type { AcceptedDelivery } from './shader-delivery-trust';
 import type { ShaderObjectCache } from './shader-delivery-fetch';
+import type { ActiveShaderDelivery, ShaderActivationStore } from './shader-delivery-activation';
 
 const SHA = /^[0-9a-f]{64}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -30,8 +31,17 @@ function same (a: AcceptedDelivery | null, b: AcceptedDelivery | null): boolean 
 function storedSequence (value: unknown, namespace: string): AcceptedDelivery | null {
     if (value === undefined) return null;
     check(value !== null && typeof value === 'object' && (value as {namespace:string}).namespace === namespace &&
-        Object.keys(value).length === 3, 'Corrupt delivery sequence record');
+        (Object.keys(value).length === 3 || Object.keys(value).length === 5), 'Corrupt delivery sequence record');
+    if (Object.keys(value).length === 5) activeValue(value);
     return sequenceValue(value);
+}
+
+function activeValue (value: unknown): ActiveShaderDelivery {
+    const state=sequenceValue(value);
+    const row=value as ActiveShaderDelivery;
+    check(row.manifest instanceof Uint8Array&&row.manifest.length>0&&row.manifest.length<=MAX_OBJECT&&
+        row.signature instanceof Uint8Array&&row.signature.length>0&&row.signature.length<=4096,'Corrupt active shader root');
+    return {...state,manifest:new Uint8Array(row.manifest),signature:new Uint8Array(row.signature)};
 }
 
 /** @engineInternal Browser-only persistent adapter. Both CAS and object
@@ -39,7 +49,7 @@ function storedSequence (value: unknown, namespace: string): AcceptedDelivery | 
  * Origin data clearing/eviction or hostile same-origin code can erase trust;
  * this is not hardware-backed rollback-resistant storage.
  */
-export class IndexedDbShaderDeliveryStore implements DeliverySequenceStore {
+export class IndexedDbShaderDeliveryStore implements ShaderActivationStore {
     private constructor (private readonly db: IDBDatabase) {
         db.onversionchange = (): void => db.close();
     }
@@ -116,10 +126,48 @@ export class IndexedDbShaderDeliveryStore implements DeliverySequenceStore {
             const request = store.get(namespace);
             request.onsuccess = (): void => {
                 try {
-                    if (!same(storedSequence(request.result,namespace),before)) { done(false); return; }
+                    const stored=storedSequence(request.result,namespace);
+                    if (!same(stored,before)) { done(false); return; }
+                    if (request.result && Object.keys(request.result).length===5) {
+                        // A legacy sequence-only caller cannot discard the active root.
+                        check(same(stored,after),'Active shader root requires atomic activation');
+                        done(true);return;
+                    }
                     const write = store.put({namespace,...after});
                     write.onsuccess = (): void => done(true);
                 } catch (error) { fail(error); }
+            };
+        });
+    }
+
+    readActive (namespace: string): Promise<ActiveShaderDelivery|null> {
+        namespaceKey(namespace);
+        return this.transaction<ActiveShaderDelivery|null>(SEQUENCES,'readonly',(store,done,fail)=>{
+            const request=store.get(namespace);
+            request.onsuccess=():void=>{
+                try {
+                    const floor=storedSequence(request.result,namespace);
+                    if(!floor){done(null);return;}
+                    // Legacy sequence-only row is not a restorable active release.
+                    check(Object.keys(request.result).length===5,'No active root for accepted shader sequence');
+                    done(activeValue(request.result));
+                }catch(error){fail(error);}
+            };
+        });
+    }
+
+    commitActive (namespace: string, expected: AcceptedDelivery|null, next: ActiveShaderDelivery): Promise<boolean> {
+        namespaceKey(namespace);
+        const before=expected===null?null:sequenceValue(expected), after=activeValue(next);
+        check(before===null||after.sequence>before.sequence||same(before,after),'Nonmonotonic shader activation');
+        return this.transaction<boolean>(SEQUENCES,'readwrite',(store,done,fail)=>{
+            const request=store.get(namespace);
+            request.onsuccess=():void=>{
+                try {
+                    if(!same(storedSequence(request.result,namespace),before)){done(false);return;}
+                    const write=store.put({namespace,...after});
+                    write.onsuccess=():void=>done(true);
+                }catch(error){fail(error);}
             };
         });
     }
