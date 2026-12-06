@@ -1,7 +1,7 @@
 'use strict';
 // Shared optional graphics descriptor fields. Keep disabled state absent
 // from normalized v1 descriptors so existing pipeline keys remain stable.
-const keys=Object.freeze(['alphaToCoverage','depthBias']);
+const keys=Object.freeze(['alphaToCoverage','depthBias','dynamicStates']);
 const own=(o,k)=>Object.hasOwn(o,k);
 function advancedRasterKeys(value) {return keys.filter(k=>own(value??{},k));}
 function biasNumber(value) {

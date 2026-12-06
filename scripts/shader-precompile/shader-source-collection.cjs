@@ -9,6 +9,7 @@ const {reflectEffectPasses}=require('./effect-reflection.cjs');
 const {projectBindings,projectGraphics}=require('./gfx-layout-projection.cjs');
 const {resolveRenderPolicy,applyUiMaskStencil}=require('./material-render-policy.cjs');
 const {advancedRasterKeys}=require('./advanced-raster-state.cjs');
+const {Dynamic,splitDynamicRasterState,projectDynamicDrawCommands}=require('./dynamic-raster-state.cjs');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -213,9 +214,18 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
             return result;
         }
         function makeMaterialCompileRequest(context,adapter) {
-            return makeMaterialPolicies(context,adapter,null);
+            return makeMaterialPolicies(context,adapter,null,null);
+        }
+        function makeDynamicMaterialCompileRequest(context,flags,adapter) {
+            return makeMaterialPolicies(context,adapter,null,flags);
         }
         function makeUiMaskCompileRequest(context,stages,adapter) {
+            return makeMaskPolicies(context,stages,adapter,null);
+        }
+        function makeDynamicUiMaskCompileRequest(context,stages,flags,adapter) {
+            return makeMaskPolicies(context,stages,adapter,flags);
+        }
+        function makeMaskPolicies(context,stages,adapter,dynamicFlags) {
             if(!Array.isArray(stages)||!stages.length||stages.length>41)throw Error('Invalid UI mask stage selection');
             const selected=structuredClone(stages),keys=new Set();
             for(const stage of selected) {
@@ -224,11 +234,14 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                 if(keys.has(key))throw Error('Duplicate UI mask stage');keys.add(key);
             }
             selected.sort((a,b)=>order(a.stage,b.stage)||a.depth-b.depth);
-            return makeMaterialPolicies(context,adapter,selected);
+            return makeMaterialPolicies(context,adapter,selected,dynamicFlags);
         }
-        function makeMaterialPolicies(context,adapter,maskStages) {
+        function makeMaterialPolicies(context,adapter,maskStages,dynamicFlags) {
             if(pass.kind!=='raster')throw Error('Material render policy requires graphics pass');
             const variants=new Map();
+            let uses=0;
+            if(dynamicFlags!==null&&(!Number.isSafeInteger(dynamicFlags)||dynamicFlags<=0||dynamicFlags>50||(dynamicFlags&~50)!==0))
+                throw Error('Unsupported dynamic state flags');
             for(const consumer of group.consumers) {
                 let overrides={};
                 if(consumer.kind==='material') {
@@ -245,7 +258,15 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                 // state overrides need their own future retention contract.
                 const policy=resolveRenderPolicy(pass.metadata,overrides,context);
                 for(const mask of maskStages??[null]) {
-                    const resolved=mask?applyUiMaskStencil(policy,mask.stage,mask.depth):policy;
+                    if(++uses>16384)throw Error('Material PSO consumer use limit exceeded');
+                    const fixed=mask?applyUiMaskStencil(policy,mask.stage,mask.depth):policy;
+                    // Disabled mask draws have no stencil state. Only those
+                    // draws may drop requested stencil flags, not other cases.
+                    const flags=mask?.stage==='disabled'&&dynamicFlags!==null?
+                        dynamicFlags&~(Dynamic.STENCIL_COMPARE_MASK|Dynamic.STENCIL_WRITE_MASK):dynamicFlags;
+                    const split=flags===null?{policy:fixed}:splitDynamicRasterState(fixed,flags,request.features.target);
+                    const resolved=split.policy;
+                    if(flags!==null)projectDynamicDrawCommands(resolved,split.drawState,request.features.target);
                     const id='state-'+digest(resolved);
                     if(!variants.has(id)) {
                         if(variants.size>=1024)throw Error('Material PSO variant limit exceeded');
@@ -253,14 +274,15 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
                     }
                     // Retain stage/depth provenance even if two mask stages
                     // have identical fixed state and share a pipeline.
-                    variants.get(id).consumers.push({...structuredClone(consumer),...(mask?{mask}:{})});
+                    variants.get(id).consumers.push({...structuredClone(consumer),...(mask?{mask}:{}),
+                        ...(flags!==null?{drawState:split.drawState}:{})});
                 }
             }
             const sorted=[...variants.values()].sort((a,b)=>order(a.policy.id,b.policy.id));
             const result=reflectPolicies(sorted.map(v=>v.policy),adapter);
             return {request:result,variants:sorted.map(v=>({pipelineId:v.policy.id,consumers:v.consumers}))};
         }
-        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest,makeMaterialCompileRequest,makeUiMaskCompileRequest});
+        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest,makeMaterialCompileRequest,makeUiMaskCompileRequest,makeDynamicMaterialCompileRequest,makeDynamicUiMaskCompileRequest});
     }
     return Object.freeze({discovery:structuredClone(discovery),prepareBatch});
 }

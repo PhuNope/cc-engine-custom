@@ -5,6 +5,7 @@ const {normalizeRuntimeArray}=require('./runtime-storage-layout.cjs');
 const {planShaders}=require('./shader-plan.cjs');
 const {bindShaderSources}=require('./shader-sources.cjs');
 const {advancedRasterKeys,normalizeAdvancedRasterState}=require('./advanced-raster-state.cjs');
+const {normalizeDynamicPipelineState}=require('./dynamic-raster-state.cjs');
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0;
 function record(value,keys,label) {
@@ -126,7 +127,9 @@ function normalizePipeline(value,target) {
     }
     const graphics={...base,vertexBuffers:vertexBuffers(value.vertexBuffers),topology:one(value.topology,['triangle-list','line-list','point-list'],'topology'),cullMode:one(value.cullMode,['none','front','back'],'cull mode'),frontFace:one(value.frontFace,['cw','ccw'],'front face'),colorTargets,depthStencil:depth,sampleCount:one(value.sampleCount,[1,4],'sample count')};
     const advanced=Object.fromEntries(advancedRasterKeys(value).map(k=>[k,value[k]]));
-    return {...graphics,...normalizeAdvancedRasterState({...graphics,...advanced},target)};
+    const normalized={...graphics,...normalizeAdvancedRasterState({...graphics,...advanced},target)};
+    const dynamicInput={...normalized,...(Object.hasOwn(advanced,'dynamicStates')?{dynamicStates:advanced.dynamicStates}:{})};
+    return {...normalized,...normalizeDynamicPipelineState(dynamicInput,target)};
 }
 // Host-only descriptor identity. Device feature limits, reflection and compiled
 // shader entry points are intentionally not asserted by this planning contract.

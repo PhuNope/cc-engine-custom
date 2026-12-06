@@ -15,7 +15,17 @@ function writeMaterialShaderSourceBatch(batch,context,adapter,directory) {
     const {request,variants}=batch.makeMaterialCompileRequest(context,adapter);
     return {...writeRequest(batch,request,directory),variants};
 }
-function writeRequest(batch,request,directory) {
+// Explicit dynamic source batch output retains draw values alongside
+// the exact request digest. Never ship the placeholder request alone.
+function writeDynamicMaterialShaderSourceBatch(batch,context,flags,adapter,directory) {
+    const {request,variants}=batch.makeDynamicMaterialCompileRequest(context,flags,adapter);
+    return writeRequest(batch,request,directory,variants);
+}
+function writeDynamicUiMaskShaderSourceBatch(batch,context,stages,flags,adapter,directory) {
+    const {request,variants}=batch.makeDynamicUiMaskCompileRequest(context,stages,flags,adapter);
+    return writeRequest(batch,request,directory,variants);
+}
+function writeRequest(batch,request,directory,dynamicVariants=null) {
     if(typeof directory!=='string'||!path.isAbsolute(directory))throw Error('Expected absolute source batch output directory');
     const ids=[...new Set([request.effectDescriptor.sha256,
         ...request.artifactManifest.artifacts.map(a=>a.sha256)])].sort();
@@ -29,15 +39,22 @@ function writeRequest(batch,request,directory) {
     }
     const metadata=Buffer.from(JSON.stringify(request),'utf8');
     if(metadata.length>8*1024*1024)throw Error('Source request too large');
+    const requestSha256=hash(metadata);
+    const sidecar=dynamicVariants===null?null:Buffer.from(JSON.stringify({
+        version:1,requestSha256,variants:dynamicVariants
+    }),'utf8');
+    if(sidecar&&sidecar.length>8*1024*1024)throw Error('Dynamic draw state metadata budget exceeded');
     fs.mkdirSync(directory,{mode:0o700});
     try {
         const sources=path.join(directory,'sources');fs.mkdirSync(sources,{mode:0o700});
         for(const [id,bytes] of snapshots)fs.writeFileSync(path.join(sources,id),bytes,{flag:'wx',mode:0o600});
+        if(sidecar)fs.writeFileSync(path.join(directory,'dynamic-draw-states.json'),sidecar,{flag:'wx',mode:0o600});
         const pending=path.join(directory,'.request.tmp');fs.writeFileSync(pending,metadata,{flag:'wx',mode:0o600});
         fs.renameSync(pending,path.join(directory,'request.json'));
-        return {requestSha256:hash(metadata),sourceCount:ids.length,sourceBytes:total};
+        return {requestSha256,sourceCount:ids.length,sourceBytes:total,...(sidecar?{drawStateSha256:hash(sidecar)}:{})};
     } catch(error) {
         fs.rmSync(directory,{recursive:true,force:true});throw error;
     }
 }
-module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch,writeMaterialShaderSourceBatch};
+module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch,writeMaterialShaderSourceBatch,
+    writeDynamicMaterialShaderSourceBatch,writeDynamicUiMaskShaderSourceBatch};

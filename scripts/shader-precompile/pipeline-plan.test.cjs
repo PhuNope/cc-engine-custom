@@ -157,3 +157,22 @@ test('advanced raster state rejects unsupported backends and invalid combination
     const f=fixture();f.gpuPipeline.alphaToCoverage=false;
     assert.throws(()=>run(f),/Invalid pipeline descriptor/);assert.equal(f.reads(),0);
 });
+
+test('dynamic state placeholders preserve stage identity and reject unsupported or unsplit state before reads',()=>{
+    const f=fixture('linux-vulkan');
+    f.graphics.depthStencil={format:'depth24plus',depthWrite:true,depthCompare:'less',stencil:null};
+    f.graphics.depthBias={constantFactor:0,slopeFactor:0,clamp:0};
+    const fixed=run(f).jobs[0];
+    f.graphics.dynamicStates=0;assert.deepEqual(run(f).jobs[0],fixed);
+    f.graphics.dynamicStates=2;const dynamic=run(f).jobs[0];
+    assert.notEqual(dynamic.key,fixed.key);assert.deepEqual(dynamic.descriptor.stages,fixed.descriptor.stages);
+    const reads=f.reads();f.graphics.depthBias.constantFactor=1;
+    assert.throws(()=>run(f),/zero PSO placeholders/);assert.equal(f.reads(),reads);
+    f.graphics.depthBias.constantFactor=0;f.graphics.dynamicStates=4;
+    assert.throws(()=>run(f),/Unsupported dynamic state flags/);assert.equal(f.reads(),reads);
+    f.graphics.dynamicStates=16;assert.throws(()=>run(f),/requires per-face stencil/);
+    const web=fixture();web.graphics.dynamicStates=2;
+    assert.throws(()=>run(web),/requires linux-vulkan/);assert.equal(web.reads(),0);
+    const compute=fixture();compute.gpuPipeline.dynamicStates=0;
+    assert.throws(()=>run(compute),/Invalid pipeline descriptor/);
+});

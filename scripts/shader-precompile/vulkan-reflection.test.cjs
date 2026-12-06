@@ -636,3 +636,45 @@ test('advanced material raster variants export separate PSO keys sharing actual 
     assert.ok(descriptors.some(p=>!Object.hasOwn(p,'alphaToCoverage')&&!Object.hasOwn(p,'depthBias')));
     assert.deepEqual(openCompiledBundle(out,result.manifestSha256).manifest,result.manifest);
 });
+
+test('dynamic UI mask PSOs share compiler stages and retain per-depth draw states in source sidecar',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {writeDynamicUiMaskShaderSourceBatch}=require('./shader-source-batch-output.cjs');
+    const {projectDynamicDrawCommands}=require('./dynamic-raster-state.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const {openCompiledBundle}=require('./compiled-artifact-bundle.cjs');
+    const f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n','      frag: local-f:main\n      depthStencilState: { depthTest: false, depthWrite: false }\n'));
+    f.descriptor.sha256=hash(f.bytes);f.data.set(f.descriptor.sha256,f.bytes);
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[],retained:[{package:'dlc',id:'ui-mask',effectUuid:uuid,technique:0,defines:[{USE_SCALE:true}]}]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    const batch=c.prepareBatch(c.discovery.groups[0].key),ctx={vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',
+        attributes:[{location:0,offset:0,format:'float32x2'}]}],colorFormats:['rgba8unorm'],depthFormat:'depth24plus-stencil8',sampleCount:1};
+    const stages=[{stage:'disabled',depth:0},...Array.from({length:8},(_,i)=>({stage:'enabled',depth:i+1}))];
+    assert.equal(batch.makeUiMaskCompileRequest(ctx,stages,adapter).variants.length,9);
+    const result=batch.makeDynamicUiMaskCompileRequest(ctx,stages,48,adapter);
+    assert.equal(result.variants.length,2);
+    const active=result.variants.find(v=>v.consumers.length===8);
+    assert.ok(active);assert.equal(active.consumers.find(c=>c.mask.depth===8).drawState.stencil.front.reference,255);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-dynamic-mask-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const input=path.join(dir,'input'),out=path.join(dir,'out');
+    const written=writeDynamicUiMaskShaderSourceBatch(batch,ctx,stages,48,adapter,input);
+    const requestBytes=fs.readFileSync(path.join(input,'request.json')),sideBytes=fs.readFileSync(path.join(input,'dynamic-draw-states.json'));
+    const request=JSON.parse(requestBytes),side=JSON.parse(sideBytes);
+    assert.equal(written.requestSha256,hash(requestBytes));assert.equal(written.drawStateSha256,hash(sideBytes));
+    assert.equal(side.requestSha256,written.requestSha256);assert.deepEqual(side.variants,result.variants);
+    const compiled=exportCompiledPipelines({...request,effectBytes:batch.readSource(request.effectDescriptor.sha256),
+        readArtifact:batch.readSource,outputDirectory:out,compilerOptions:{
+            glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    const manifest=openCompiledBundle(out,compiled.manifestSha256).manifest;
+    assert.equal(manifest.stages.length,2);assert.equal(manifest.pipelines.length,2);
+    const p=manifest.pipelines.find(p=>p.consumers.some(c=>c.id===active.pipelineId));
+    assert.equal(p.descriptor.dynamicStates,48);
+    assert.deepEqual(projectDynamicDrawCommands(p.descriptor,active.consumers.find(c=>c.mask.depth===8).drawState),[
+        {method:'setStencilWriteMask',args:[1,128]},{method:'setStencilCompareMask',args:[1,255,255]},
+        {method:'setStencilWriteMask',args:[2,128]},{method:'setStencilCompareMask',args:[2,255,255]}]);
+    assert.equal(manifest.runtimeQualified,false);
+});
