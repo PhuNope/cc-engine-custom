@@ -61,11 +61,18 @@ test('real browser IndexedDB CAS, reopen, cache persistence and corruption rejec
         res.end(req.url==='/store.js'?moduleSource:html);
     });
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-    const profile=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-idb-'));
+    const profile=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),'cocos-idb-'));
     try{
+        const group=process.platform!=='win32';
         const child=spawn(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
+            '--disable-breakpad','--disable-crash-reporter','--no-first-run','--no-default-browser-check',
             '--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],
-            {stdio:['ignore','ignore','ignore']});
+            {stdio:['ignore','ignore','ignore'],detached:group});
+        const stop=(signal)=>{
+            if(!child.pid)return;
+            try{if(group)process.kill(-child.pid,signal);else child.kill(signal);}
+            catch(error){if(error.code!=='ESRCH')throw error;}
+        };
         const exited=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve);});
         let timer;
         try {
@@ -74,8 +81,21 @@ test('real browser IndexedDB CAS, reopen, cache persistence and corruption rejec
             assert.equal(result,'INDEXEDDB_PASS');
         } finally {
             clearTimeout(timer);
-            child.kill();
+            stop('SIGTERM');
+            // The browser parent can exit before its renderer/utility children.
+            // Kill the isolated process group after a short grace period.
+            await new Promise(resolve=>setTimeout(resolve,300));
+            stop('SIGKILL');
             await exited.catch(()=>{});
         }
-    }finally{server.close();fs.rmSync(profile,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
+    }finally{
+        server.close();
+        try{fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
+        catch(error){
+            // Only temporary profile cleanup races are nonfatal; keep browser
+            // assertion result authoritative and let runner temp cleanup own it.
+            if(!['ENOTEMPTY','EBUSY','EPERM'].includes(error.code))throw error;
+            console.warn('Temporary Chrome profile cleanup deferred: '+error.code);
+        }
+    }
 });
