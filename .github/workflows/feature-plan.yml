@@ -39,6 +39,13 @@ jobs:
       - run: node --test scripts/shader-precompile/shader-compiler-cli.test.cjs
       - run: node --test scripts/shader-precompile/prepared-shader-bundle.test.cjs
       - run: node --test scripts/shader-precompile/shader-delivery-trust.test.cjs
+      - run: node --test scripts/shader-precompile/shader-delivery-fetch.test.cjs
+      - name: Real browser IndexedDB delivery storage
+        if: runner.os == 'Linux'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          test -n "$COCOS_TEST_CHROME"
+          node --test scripts/shader-precompile/shader-delivery-indexeddb.test.cjs
   vulkan-compiler:
     runs-on: ubuntu-24.04
     steps:
