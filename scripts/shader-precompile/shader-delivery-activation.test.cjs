@@ -7,12 +7,12 @@ const uris=new Map();
 function uri(name){
     if(!uris.has(name)){
         const src=stripTypeScriptTypes(fs.readFileSync(path.join(dir,name+'.ts'),'utf8'),{mode:'transform'})
-            .replace(/from ['"]\.\/(shader-delivery-[a-z]+)['"]/g,(_,dep)=>'from '+JSON.stringify(uri(dep)));
+            .replace(/from ['"]\.\/(shader-delivery-[a-z-]+)['"]/g,(_,dep)=>'from '+JSON.stringify(uri(dep)));
         uris.set(name,'data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
     }
     return uris.get(name);
 }
-const runtime=Promise.all([import(uri('shader-delivery-activation')),import(uri('shader-delivery-trust'))]);
+const runtime=Promise.all([import(uri('shader-delivery-activation')),import(uri('shader-delivery-trust')),import(uri('shader-delivery-pipeline-pool'))]);
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex'), json=v=>Buffer.from(JSON.stringify(v)), h=c=>c.repeat(64);
 function fixture(sequence=7, defect='', onDemand=false){
     const objects=new Map();
@@ -120,4 +120,69 @@ test('on-demand leases are scoped, ref-counted, revocable and stale after root c
     assert.ok(s.values.has(old.artifact)); // release never deletes persistent cache
     const cancel=new AbortController();cancel.abort();
     await assert.rejects(c.loadPackage('core',cancel.signal),/cancelled/);
+});
+
+test('binary pipeline pool shares exact compiled resources and retires only after final release',async()=>{
+    const s=await setup(),f=fixture(7,'',true),c=s.make();
+    await s.activate(f,c);
+    const {ShaderPipelinePool}= (await runtime)[2];
+    const created=[],retired=[],submitted=[];
+    const pool=new ShaderPipelinePool(c,{create:input=>{
+        assert.equal(input.target,'linux-vulkan');
+        assert.equal(input.stages[0].entryPoint,'main');
+        assert.deepEqual(Buffer.from(input.stages[0].bytes),f.objects.get(f.artifact));
+        const resource={id:created.length};created.push(resource);return resource;
+    },retire:r=>retired.push(r)});
+    const [a,b]=await Promise.all([pool.acquire('core',h('b'),h('6')),pool.acquire('core',h('b'),h('6'))]);
+    assert.equal(created.length,1);
+    assert.equal(pool.referenceCount(a),2);
+    await pool.submit(a,r=>{submitted.push(r);});
+    assert.deepEqual(submitted,created);
+    assert.equal(await pool.release(a),true);
+    assert.equal(await pool.release(a),false);
+    assert.equal(retired.length,0);
+    assert.equal(pool.referenceCount(b),1);
+    await assert.rejects(pool.submit({...b},()=>{}),/Unknown or released/);
+    await s.activate(fixture(8,'',true),c);
+    await assert.rejects(pool.submit(b,()=>{}),/stale active root/);
+    const next=await pool.acquire('core',h('b'),h('6'));
+    assert.equal(created.length,2);
+    await pool.release(b);
+    assert.deepEqual(retired,[created[0]]);
+    await pool.close();
+    assert.deepEqual(retired,created);
+    assert.equal(c.referenceCount(f.artifact),0);
+    await pool.close();
+    await assert.rejects(pool.acquire('core',h('b'),h('6')),/closed/);
+    await assert.rejects(pool.submit(next,()=>{}),/closed/);
+});
+test('pool rejects out-of-scope and failed factory creation without leaking package leases',async()=>{
+    const s=await setup(),f=fixture(7,'',true),c=s.make();
+    await s.activate(f,c);
+    const {ShaderPipelinePool}=(await runtime)[2];
+    let created=0;
+    const pool=new ShaderPipelinePool(c,{create:()=>{created++;throw Error('device creation failed');},retire:()=>assert.fail('no resource')});
+    await assert.rejects(pool.acquire('core',h('f'),h('6')),/outside package lease/);
+    await assert.rejects(pool.acquire('core',h('b'),h('f')),/Unknown compiled/);
+    assert.equal(created,0);
+    await assert.rejects(pool.acquire('core',h('b'),h('6')),/device creation failed/);
+    assert.equal(c.referenceCount(f.artifact),0);
+    const abort=new AbortController();abort.abort();
+    await assert.rejects(pool.acquire('core',h('b'),h('6'),abort.signal),/cancelled/);
+    await pool.close();
+});
+test('retirement failure closes acquisition gate but releases all remaining resources',async()=>{
+    const s=await setup(),f=fixture(7,'',true),c=s.make();
+    await s.activate(f,c);
+    const {ShaderPipelinePool}=(await runtime)[2];
+    let n=0;const retired=[];
+    const pool=new ShaderPipelinePool(c,{create:()=>({id:++n}),retire:r=>{retired.push(r.id);if(r.id===1)throw Error('retire failed');}});
+    const a=await pool.acquire('core',h('b'),h('6'));
+    await s.activate(fixture(8,'',true),c);
+    const b=await pool.acquire('core',h('b'),h('6'));
+    await assert.rejects(pool.release(a),/retire failed/);
+    await assert.rejects(pool.submit(b,()=>{}),/retirement failed/);
+    await pool.close();
+    assert.deepEqual(retired,[1,2]);
+    assert.equal(c.referenceCount(f.artifact),0);
 });

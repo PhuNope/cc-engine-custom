@@ -35,6 +35,25 @@ export interface ShaderPackageLease extends AcceptedDelivery {
     readonly groups: readonly string[];
 }
 
+export interface ShaderBinaryStage {
+    readonly role: 'vertex' | 'fragment' | 'compute';
+    readonly entryPoint: 'main';
+    readonly artifactSha256: string;
+    readonly bytes: Uint8Array;
+}
+
+/** Detached, authenticated pipeline input, not a device qualification. */
+export interface ShaderBinaryPipeline {
+    readonly sequence: number;
+    readonly manifestSha256: string;
+    readonly compiledSha256: string;
+    readonly pipelineKey: string;
+    readonly target: 'linux-vulkan';
+    readonly descriptor: Readonly<Record<string, unknown>>;
+    readonly gfx: Readonly<Record<string, unknown>>;
+    readonly stages: readonly ShaderBinaryStage[];
+}
+
 interface LeaseEntry {
     readonly identity: AcceptedDelivery;
     readonly objects: ReadonlyMap<string, number>;
@@ -139,6 +158,51 @@ export class ShaderActivationCoordinator {
         check(this.leases.get(lease)===entry,'Shader package lease released during read');
         return bytes;
     }
+    async assertPackageCurrent (lease: ShaderPackageLease, signal?: AbortSignal): Promise<void> {
+        checkpoint(signal);
+        const entry=this.leases.get(lease);
+        check(entry,'Unknown or released shader package lease');
+        await this.requireCurrent(entry.identity);
+        checkpoint(signal);
+        check(this.leases.get(lease)===entry,'Shader package lease released during check');
+    }
+
+    /** Resolve only a pipeline in the verified package closure. All metadata
+     * and binary snapshots are read by hash; no arbitrary caller binary or
+     * path is accepted. loadPackage already validated this exact closure.
+     */
+    async readBinaryPipeline (lease: ShaderPackageLease, groupKey: string, pipelineKey: string,
+        signal?: AbortSignal): Promise<ShaderBinaryPipeline> {
+        await this.assertPackageCurrent(lease,signal);
+        const sha=/^[a-f0-9]{64}$/;
+        check(sha.test(groupKey)&&sha.test(pipelineKey)&&lease.groups.indexOf(groupKey)>=0,'Pipeline group outside package lease');
+        const active=await this.store.readActive(this.namespace);
+        check(active&&active.sequence===lease.sequence&&active.manifestSha256===lease.manifestSha256,'Stale active shader root');
+        const bytes=copy(active.manifest,16*1024*1024);
+        check(await this.crypto.sha256(bytes)===lease.manifestSha256,'Active pipeline manifest hash mismatch');
+        const root=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        const group=root.groups.find((g:{groupKey:string})=>g.groupKey===groupKey);
+        check(group,'Missing pipeline group');
+        const compiledSha256=group.files['compiled/shader-artifacts.json'];
+        const compiled=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(
+            await this.readPackageObject(lease,compiledSha256,signal)));
+        const pipeline=compiled.pipelines.find((p:{key:string})=>p.key===pipelineKey);
+        check(pipeline,'Unknown compiled pipeline key');
+        const stages:ShaderBinaryStage[]=[];
+        for(const ref of pipeline.stageRefs){
+            const stage=compiled.stages.find((s:{inputKey:string})=>s.inputKey===ref.inputKey);
+            check(stage&&stage.role===ref.role&&stage.binaryEntryPoint==='main'&&
+                group.files['compiled/'+stage.artifactSha256+'.spv']===stage.artifactSha256,'Invalid pipeline stage binding');
+            const binary=await this.readPackageObject(lease,stage.artifactSha256,signal);
+            check(binary.length>=20&&binary.length%4===0&&
+                new DataView(binary.buffer,binary.byteOffset,binary.byteLength).getUint32(0,true)===0x07230203,'Invalid pipeline SPIR-V header');
+            stages.push({role:stage.role,entryPoint:'main',artifactSha256:stage.artifactSha256,bytes:binary});
+        }
+        await this.assertPackageCurrent(lease,signal);
+        return {sequence:lease.sequence,manifestSha256:lease.manifestSha256,compiledSha256,pipelineKey,
+            target:'linux-vulkan',descriptor:pipeline.descriptor,gfx:pipeline.gfx,stages};
+    }
+
     async activate (manifest: Uint8Array, signature: Uint8Array, signal?: AbortSignal): Promise<AuthenticatedDelivery> {
         checkpoint(signal);
         const input=this.input(manifest,signature);
