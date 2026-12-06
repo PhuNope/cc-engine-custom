@@ -11,6 +11,10 @@ function writeShaderSourceBatch(batch,pipelineState,directory) {
 function writeReflectedShaderSourceBatch(batch,rendererPolicy,adapter,directory) {
     return writeRequest(batch,batch.makeReflectedCompileRequest(rendererPolicy,adapter),directory);
 }
+function writeMaterialShaderSourceBatch(batch,context,adapter,directory) {
+    const {request,variants}=batch.makeMaterialCompileRequest(context,adapter);
+    return {...writeRequest(batch,request,directory),variants};
+}
 function writeRequest(batch,request,directory) {
     if(typeof directory!=='string'||!path.isAbsolute(directory))throw Error('Expected absolute source batch output directory');
     const ids=[...new Set([request.effectDescriptor.sha256,
@@ -36,4 +40,4 @@ function writeRequest(batch,request,directory) {
         fs.rmSync(directory,{recursive:true,force:true});throw error;
     }
 }
-module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch};
+module.exports={writeShaderSourceBatch,writeReflectedShaderSourceBatch,writeMaterialShaderSourceBatch};

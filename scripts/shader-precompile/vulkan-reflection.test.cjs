@@ -484,3 +484,35 @@ test('actual graphics reflection generates bindings and rejects incompatible ver
     policy.vertexBuffers[0].attributes[0].format='uint32x2';
     assert.throws(()=>batch.makeReflectedCompileRequest(policy,adapter),/vertex input mismatch/);
 });
+
+test('material state variants share actual compiler stages and export distinct PSOs',t=>{
+    const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+    const {createShaderSourceCollection}=require('./shader-source-collection.cjs');
+    const {exportCompiledPipelines}=require('./compiled-pipeline-export.cjs');
+    const f=fixture(),uuid='60f7195c-ec2a-45eb-ba94-8955f60e81d0';
+    f.bytes=Buffer.from(f.bytes.toString().replace('      frag: local-f:main\n','      frag: local-f:main\n      depthStencilState: { depthTest: false, depthWrite: false }\n'));
+    f.descriptor.sha256=hash(f.bytes);f.data.set(f.descriptor.sha256,f.bytes);
+    function material(blend) {
+        const bytes=Buffer.from(JSON.stringify({__type__:'cc.Material',_effectAsset:{__uuid__:uuid},_techIdx:0,
+            _defines:[{USE_SCALE:true}],_states:[{blendState:{targets:[{blend,blendSrc:2,blendDst:4}]}}]}));
+        const sha256=hash(bytes);f.data.set(sha256,bytes);return sha256;
+    }
+    const base={...f.request,packages:f.request.packages.map(p=>({...p,variants:[]}))};
+    const c=createShaderSourceCollection(base,{version:1,effects:[{uuid,descriptor:f.descriptor,requires:['ui'],defaults:{}}],
+        materials:[{package:'dlc',id:'opaque',sha256:material(false)},{package:'dlc',id:'transparent',sha256:material(true)}],retained:[]},
+        {version:1,chunks:f.sources.sources.filter(s=>s.kind==='chunk').map(({package:pkg,id,sha256})=>({package:pkg,id,sha256}))},id=>f.data.get(id));
+    assert.equal(c.discovery.groups.length,1);
+    const batch=c.prepareBatch(c.discovery.groups[0].key);
+    const {request,variants}=batch.makeMaterialCompileRequest({vertexBuffers:[{slot:0,stride:8,stepMode:'vertex',
+        attributes:[{location:0,offset:0,format:'float32x2'}]}],colorFormats:['rgba8unorm'],depthFormat:null,sampleCount:1},adapter);
+    assert.equal(variants.length,2);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-material-pso-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const result=exportCompiledPipelines({...request,effectBytes:batch.readSource(request.effectDescriptor.sha256),
+        readArtifact:batch.readSource,outputDirectory:path.join(dir,'output'),
+        compilerOptions:{glslangValidator:process.env.GLSLANG_VALIDATOR||'/usr/bin/glslangValidator',
+            spirvCross:process.env.SPIRV_CROSS||'/usr/bin/spirv-cross'}});
+    assert.equal(result.manifest.stages.length,2);assert.equal(result.manifest.pipelines.length,2);
+    assert.notEqual(result.manifest.pipelines[0].key,result.manifest.pipelines[1].key);
+    assert.deepEqual(result.manifest.pipelines[0].stageRefs,result.manifest.pipelines[1].stageRefs);
+});

@@ -136,3 +136,43 @@ test('reflection-driven request derives typed resource layout, rejects untyped o
     }}),/requires typed buffer/);
     assert.throws(()=>batch.makeReflectedCompileRequest({id:'auto'},{...adapter,sha256:'b'.repeat(64)}),/toolchain identity mismatch/);
 });
+
+test('actual Sprite Material state variants deduplicate independently of macro variants',t=>{
+    const f=fixture(),bytes=fs.readFileSync(path.join(root,'effects/for2d/builtin-sprite.effect'));
+    f.catalog.effects[0].descriptor.sha256=f.put(bytes);
+    f.catalog.effects[0].defaults={USE_LOCAL:false,SAMPLE_FROM_RT:false,USE_PIXEL_ALIGNMENT:false,USE_ALPHA_TEST:false};
+    const material=JSON.parse(fs.readFileSync(path.join(root,'default_materials/ui-sprite-material.mtl'),'utf8'));
+    const a=f.put(JSON.stringify(material));
+    material._states[0].blendState.targets[0].blend=false;
+    const b=f.put(JSON.stringify(material));
+    f.catalog.retained=[];f.catalog.materials=[{package:'dlc',id:'sprite',sha256:a},{package:'dlc',id:'copy',sha256:a},
+        {package:'dlc',id:'opaque',sha256:b}];
+    f.chunks.chunks=[];const seen=new Set();
+    function chunk(name) {
+        if(seen.has(name))return;seen.add(name);
+        const text=fs.readFileSync(path.join(root,'chunks',name+'.chunk'),'utf8');
+        f.chunks.chunks.push({package:'shared',id:name,sha256:f.put(text)});
+        for(const n of scanIncludes(text))chunk(n);
+    }
+    for(const program of extractEffectSource(bytes).programs)for(const name of program.includes)chunk(name);
+    const c=f.collect(),batch=c.prepareBatch(c.discovery.groups[0].key);
+    assert.equal(c.discovery.groups.length,1);
+    const context={vertexBuffers:[],colorFormats:['rgba8unorm'],depthFormat:null,sampleCount:1};
+    let calls=0;
+    const adapter={sha256:f.request.toolchainSha256,reflect(input){
+        calls++;return {inputKey:input.inputKey,role:input.role,entryPoint:input.entryPoint,inputs:[],
+            outputs:input.role==='fragment'?[{location:0,type:'f32x4'}]:[],resources:[],workgroupSize:null};
+    }};
+    const result=batch.makeMaterialCompileRequest(context,adapter);
+    assert.equal(calls,2);assert.equal(result.variants.length,2);
+    assert.deepEqual(result.variants.map(v=>v.consumers.length).sort(),[1,2]);
+    const p=result.request.pipelineManifest.pipelines.map(e=>e.pipeline);
+    assert.equal(p.length,2);assert.ok(p.every(x=>x.cullMode==='none'&&x.depthStencil===null));
+    assert.equal(p.filter(x=>x.colorTargets[0].blend!==null).length,1);
+    const {writeMaterialShaderSourceBatch}=require('./shader-source-batch-output.cjs');
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-material-batch-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const out=path.join(dir,'out'),exported=writeMaterialShaderSourceBatch(batch,context,adapter,out);
+    assert.deepEqual(exported.variants,result.variants);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out,'request.json'),'utf8')),result.request);
+});

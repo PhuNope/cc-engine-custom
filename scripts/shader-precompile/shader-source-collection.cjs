@@ -7,6 +7,7 @@ const {bindShaderSources,scanIncludes}=require('./shader-sources.cjs');
 const {planPipelines}=require('./pipeline-plan.cjs');
 const {reflectEffectPasses}=require('./effect-reflection.cjs');
 const {projectBindings,projectGraphics}=require('./gfx-layout-projection.cjs');
+const {resolveRenderPolicy}=require('./material-render-policy.cjs');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -83,6 +84,7 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
     }
     const groups=new Map(discovery.groups.map(g=>[g.key,g])),jobs=new Map(plan.jobs.map(j=>[j.key,j]));
     const effects=new Map(input.effects.map(e=>[e.uuid,e.descriptor])),boundEffects=new Map();
+    const materials=new Map(input.materials.map(m=>[JSON.stringify([m.package,m.id]),m.sha256]));
     function prepareBatch(groupKey) {
         const group=groups.get(sha(groupKey));
         if(!group)throw Error('Unknown discovered variant group');
@@ -178,9 +180,13 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
             record(rendererPolicy,['id',...(kind==='graphics'?
                 ['vertexBuffers','topology','cullMode','frontFace','colorTargets','depthStencil','sampleCount']:[])],
                 'reflection-driven renderer policy');
-            const policy=structuredClone(rendererPolicy);
+            return reflectPolicies([structuredClone(rendererPolicy)],adapter);
+        }
+        function reflectPolicies(policies,adapter) {
             // Reject invalid render state before calling the compiler.
-            makeCompileRequest({...policy,bindings:[]});
+            if(!policies.length||policies.length>1024)throw Error('Invalid renderer policy count');
+            for(const policy of policies)makeCompileRequest({...policy,bindings:[]});
+            const kind=pass.kind==='compute'?'compute':'graphics';
             const reflected=reflectEffectPasses(request,descriptor,effectBytes,artifactManifest,sourceManifest,
                 readSource,selection,adapter);
             if(reflected.sourceFingerprint!==identity.sourceFingerprint||reflected.passes.length!==1)
@@ -188,17 +194,50 @@ function createShaderSourceCollection(baseRequest,catalog,chunkCatalog,reader) {
             const evidence=reflected.passes[0];
             if(evidence.bindings.some(b=>b.kind.endsWith('-buffer')&&!b.bufferLayout))
                 throw Error('PSO requires typed buffer reflection');
-            const result=makeCompileRequest({...policy,bindings:evidence.bindings});
-            const pipeline=result.pipelineManifest.pipelines[0].pipeline;
-            if(evidence.stages.some(s=>pipeline.stages[s.role]?.entryPoint!==s.entryPoint))
-                throw Error('Reflected batch entry point mismatch');
             projectBindings(evidence.bindings);
-            if(kind==='graphics')projectGraphics(pipeline,evidence.stages);
+            const entries=[];
+            let result;
+            for(const policy of policies) {
+                const generated=makeCompileRequest({...policy,bindings:evidence.bindings});
+                const entry=generated.pipelineManifest.pipelines[0],pipeline=entry.pipeline;
+                if(evidence.stages.some(s=>pipeline.stages[s.role]?.entryPoint!==s.entryPoint))
+                    throw Error('Reflected batch entry point mismatch');
+                if(kind==='graphics')projectGraphics(pipeline,evidence.stages);
+                entries.push(entry);result??=generated;
+            }
+            result.pipelineManifest.pipelines=entries;
+            if(Buffer.byteLength(JSON.stringify(result))>MAX_BYTES)throw Error('Compile request metadata budget exceeded');
             // The exported request is still an input, not qualification
             // evidence. Strict compilation verifies it again on consumption.
             return result;
         }
-        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest});
+        function makeMaterialCompileRequest(context,adapter) {
+            if(pass.kind!=='raster')throw Error('Material render policy requires graphics pass');
+            const variants=new Map();
+            for(const consumer of group.consumers) {
+                let overrides={};
+                if(consumer.kind==='material') {
+                    const id=materials.get(JSON.stringify([consumer.package,consumer.id]));
+                    const material=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(store.read(id)));
+                    if(material._states!==undefined) {
+                        const states=material._states;
+                        if(!Array.isArray(states)||states.length>effect.report.techniques[group.technique].passes.length)
+                            throw Error('Invalid per-pass Material state overrides');
+                        if(group.pass<states.length)overrides=states[group.pass];
+                    }
+                }
+                // Retained variants use Effect state. Explicit runtime
+                // state overrides need their own future retention contract.
+                const policy=resolveRenderPolicy(pass.metadata,overrides,context);
+                const id='state-'+digest(policy);
+                if(!variants.has(id))variants.set(id,{policy:{id,...policy},consumers:[]});
+                variants.get(id).consumers.push(structuredClone(consumer));
+            }
+            const sorted=[...variants.values()].sort((a,b)=>order(a.policy.id,b.policy.id));
+            const result=reflectPolicies(sorted.map(v=>v.policy),adapter);
+            return {request:result,variants:sorted.map(v=>({pipelineId:v.policy.id,consumers:v.consumers}))};
+        }
+        return Object.freeze({report:structuredClone(report),readSource,makeCompileRequest,makeReflectedCompileRequest,makeMaterialCompileRequest});
     }
     return Object.freeze({discovery:structuredClone(discovery),prepareBatch});
 }

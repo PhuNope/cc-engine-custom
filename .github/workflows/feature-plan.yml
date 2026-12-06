@@ -32,6 +32,7 @@ jobs:
       - run: node --test scripts/shader-precompile/effect-yaml.test.cjs
       - run: node --test scripts/shader-precompile/shader-variant-discovery.test.cjs
       - run: node --test scripts/shader-precompile/shader-source-collection.test.cjs
+      - run: node --test scripts/shader-precompile/material-render-policy.test.cjs
       - run: node --test scripts/shader-precompile/effect-reflection.test.cjs
       - run: node --test scripts/shader-precompile/gfx-runtime-layout.test.cjs
       - run: node --test scripts/shader-precompile/shader-compiler-cli.test.cjs
