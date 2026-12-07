@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -280,6 +280,24 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                     for (uint32_t j = 0; j < 9; ++j) put_number(env, out, i * 9 + j, values[j]);
                 }
                 return result(env, read, out);
+            }
+            case query_shapes: {
+                arity(9);
+                const auto capacity = u(8);
+                require(capacity > 0 && capacity <= CCB2_MAX_QUERY_HITS, "Invalid Box2D query capacity");
+                std::vector<ccb2_query_hit> hits(capacity);
+                uint32_t count = 0;
+                const auto code = ccb2_query_shapes(world, u(2), {f(3), f(4)}, {f(5), f(6)}, u(7), hits.data(), capacity, &count);
+                if (code != CCB2_OK) return result(env, code);
+                auto out = array(env, count * 9);
+                for (uint32_t i = 0; i < count; ++i) {
+                    const auto& hit = hits[i];
+                    const double values[] = {static_cast<double>(hit.shape.world >> 32), static_cast<double>(static_cast<uint32_t>(hit.shape.world)),
+                        static_cast<double>(hit.shape.slot), static_cast<double>(hit.shape.generation),
+                        hit.point.x, hit.point.y, hit.normal.x, hit.normal.y, hit.fraction};
+                    for (uint32_t j = 0; j < 9; ++j) put_number(env, out, i * 9 + j, values[j]);
+                }
+                return result(env, code, out);
             }
             case read_bodies: {
                 arity(3);

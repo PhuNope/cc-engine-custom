@@ -168,6 +168,18 @@ ccb2_status ccb2_enable_step_events(ccb2_world* world, uint32_t capacity);
 ccb2_status ccb2_step_event_count(ccb2_world* world, uint32_t* out);
 ccb2_status ccb2_read_step_events(ccb2_world* world, ccb2_step_event* out, uint32_t capacity);
 ccb2_status ccb2_read_step_manifolds(ccb2_world* world, ccb2_contact_manifold* out, uint32_t capacity);
+// Shape queries use category-only mask semantics and coordinates in meters.
+typedef enum ccb2_query_kind { CCB2_RAY = 0, CCB2_POINT = 1, CCB2_AABB = 2 } ccb2_query_kind;
+typedef struct ccb2_query_hit {
+    ccb2_handle shape;
+    ccb2_vec2 point;
+    ccb2_vec2 normal;
+    float fraction;
+} ccb2_query_hit;
+#define CCB2_MAX_QUERY_HITS 4096u
+// Failure leaves rows unspecified and does not publish count.
+ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
+    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

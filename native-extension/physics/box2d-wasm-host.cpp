@@ -190,6 +190,25 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_step_manifolds(ccb2_world* world, float* out
     }
     return CCB2_OK;
 }
+// Integer handle words are separate from float geometry words.
+EMSCRIPTEN_KEEPALIVE int ccb2w_query_shapes(ccb2_world* world, uint32_t kind, float ax, float ay, float bx, float by,
+    uint32_t mask, uint32_t* identities, float* geometry, uint32_t capacity, uint32_t* count) {
+    if (!identities || !geometry || !count || !capacity || capacity > CCB2_MAX_QUERY_HITS) return CCB2_INVALID_ARGUMENT;
+    std::unique_ptr<ccb2_query_hit[]> hits(new (std::nothrow) ccb2_query_hit[capacity]);
+    if (!hits) return CCB2_CAPACITY;
+    uint32_t size = 0;
+    const auto code = ccb2_query_shapes(world, kind, {ax, ay}, {bx, by}, mask, hits.get(), capacity, &size);
+    if (code != CCB2_OK) return code;
+    for (uint32_t i = 0; i < size; ++i) {
+        const auto& hit = hits[i];
+        encode(hit.shape, identities + i * 4);
+        auto* row = geometry + i * 5;
+        row[0] = hit.point.x; row[1] = hit.point.y;
+        row[2] = hit.normal.x; row[3] = hit.normal.y; row[4] = hit.fraction;
+    }
+    *count = size;
+    return CCB2_OK;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

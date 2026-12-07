@@ -84,5 +84,7 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     class Circle extends Box2DV3CircleShape<W> {
         constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
-    return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle } };
+    const queries = typeof host.queryShapes === 'function';
+    return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle },
+        operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

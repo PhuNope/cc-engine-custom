@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27,
 });
 
 function words(h) {
@@ -72,6 +72,14 @@ function loadBox2DNodeHost(addonPath) {
         readStepManifolds: world => unpack(call(Op.readStepManifolds, world), data => {
             assert.ok(data.length % 9 === 0 && data.length <= 4096 * 9);
             return Array.from({length: data.length / 9}, (_, i) => data.slice(i * 9, i * 9 + 9));
+        }),
+        queryShapes: (world, kind, a, b, mask, capacity) => unpack(call(Op.queryShapes, world, kind, a.x, a.y, b.x, b.y, mask, capacity), data => {
+            assert.ok(data.length % 9 === 0 && data.length <= capacity * 9);
+            return Array.from({length: data.length / 9}, (_, i) => {
+                const j = i * 9;
+                return { shape: handle(data.slice(j, j + 4)), point: {x:data[j+4],y:data[j+5]},
+                    normal: {x:data[j+6],y:data[j+7]}, fraction:data[j+8] };
+            });
         }),
         readBodies: (world, bodies) => {
             assert.ok(Array.isArray(bodies) && bodies.length <= 65536, 'Invalid native read batch');

@@ -114,3 +114,5 @@ export { Box2DV3ContactSnapshot, Box2DV3ContactDispatcher, Box2DV3ContactDispatc
 export type { Box2DV3ContactEventName, Box2DV3ContactEmitter, Box2DV3ContactBinding, Box2DV3ContactEndReason } from '../box2d-v3/contact-events';
 
 export type { Box2DV3WorldManifold } from '../box2d-v3/host-world';
+
+export type { Box2DV3Query, Box2DV3QueryHit, Box2DV3NativeQueryHit } from '../box2d-v3/host-world';

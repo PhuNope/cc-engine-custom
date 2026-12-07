@@ -51,6 +51,7 @@ export interface Box2DV3Host<W extends object> {
     readStepEvents? (world: W): Box2DV3HostResult<readonly Box2DV3NativeStepEvent[]>;
     /** Optional parallel snapshot, one nine-float row per step event. */
     readStepManifolds? (world: W): Box2DV3HostResult<readonly (readonly number[])[]>;
+    queryShapes? (world: W, kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2, mask: number, capacity: number): Box2DV3HostResult<readonly Box2DV3NativeQueryHit[]>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -96,6 +97,23 @@ export type Box2DV3BodyQuery =
     | { readonly kind: 'localCenter' | 'worldCenter' };
 
 /** Canonical unsigned 32-bit projection of Cocos collision groups. */
+export type Box2DV3Query =
+    | { readonly kind: 'ray'; readonly from: Box2DV3Vec2; readonly to: Box2DV3Vec2 }
+    | { readonly kind: 'point'; readonly point: Box2DV3Vec2 }
+    | { readonly kind: 'aabb'; readonly min: Box2DV3Vec2; readonly max: Box2DV3Vec2 };
+export interface Box2DV3NativeQueryHit {
+    readonly shape: Box2DV3NativeHandle;
+    readonly point: Box2DV3Vec2;
+    readonly normal: Box2DV3Vec2;
+    readonly fraction: number;
+}
+export interface Box2DV3QueryHit {
+    readonly shape: PhysicsHandle;
+    readonly point: Box2DV3Vec2;
+    readonly normal: Box2DV3Vec2;
+    readonly fraction: number;
+}
+
 export interface Box2DV3NativeStepEvent {
     readonly kind: number;
     readonly a: Box2DV3NativeHandle;
@@ -622,6 +640,63 @@ export class Box2DV3HostWorld<W extends object> {
                 this.status(this.host.setBodyType!(world, resource.native, code), 'setBodyType');
             }));
             body.type = type;
+        });
+    }
+
+    get supportsQueries (): boolean { return typeof this.host.queryShapes === 'function'; }
+
+    /** Point/AABB results contain shape identity and canonical zero geometry.
+     * Ray results sorted by increasing fraction. */
+    queryShapes (query: Box2DV3Query, mask = 0xffffffff, capacity = 4096): readonly Box2DV3QueryHit[] {
+        return this.run(() => {
+            check(this.supportsQueries, 'Box2D host does not support queries');
+            check(Number.isInteger(mask) && mask >= -2147483648 && mask <= 0xffffffff, 'Invalid Box2D query mask');
+            check(Number.isInteger(capacity) && capacity > 0 && capacity <= 4096, 'Invalid Box2D query capacity');
+            let kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2;
+            switch (query.kind) {
+            case 'ray':
+                kind = 0; a = this.toMeters(query.from, 10000, 'query from'); b = this.toMeters(query.to, 10000, 'query to');
+                break;
+            case 'point':
+                kind = 1; a = this.toMeters(query.point, 10000, 'query point'); b = { x: 0, y: 0 };
+                break;
+            case 'aabb':
+                kind = 2; a = this.toMeters(query.min, 10000, 'query min'); b = this.toMeters(query.max, 10000, 'query max');
+                check(a.x <= b.x && a.y <= b.y, 'Invalid Box2D query bounds');
+                break;
+            default: throw new Error('Unknown Box2D query kind');
+            }
+            let result: readonly Box2DV3QueryHit[] = [];
+            this.owner.readResources([], world => {
+                result = this.call('queryShapes', () => {
+                    const rows = this.value(this.host.queryShapes!(world, kind, a, b, mask >>> 0, capacity), 'queryShapes');
+                    check(Array.isArray(rows) && rows.length <= capacity, 'Invalid Box2D query result count');
+                    const seen = new Set<PhysicsHandle>();
+                    const hits: Box2DV3QueryHit[] = [];
+                    for (const row of rows) {
+                        const h = row.shape;
+                        check(h && this.cookie && h.worldHi === this.cookie.hi && h.worldLo === this.cookie.lo
+                            && uint32(h.slot) && h.slot < this.capacity && uint32(h.generation) && h.generation !== 0, 'Invalid Box2D query handle');
+                        const shape = this.shapeHandles.get(this.key(h));
+                        check(shape && !seen.has(shape), 'Invalid stale or duplicate Box2D query handle');
+                        seen.add(shape);
+                        check(Number.isFinite(row.fraction) && Number.isFinite(row.normal.x) && Number.isFinite(row.normal.y)
+                            && Number.isFinite(row.point.x) && Number.isFinite(row.point.y), 'Invalid Box2D query geometry');
+                        if (kind === 0) {
+                            check(row.fraction > 0 && row.fraction <= 1
+                                && Math.abs(row.normal.x ** 2 + row.normal.y ** 2 - 1) <= 0.01, 'Invalid Box2D ray hit');
+                        } else {
+                            check(row.fraction === 0 && row.normal.x === 0 && row.normal.y === 0
+                                && row.point.x === 0 && row.point.y === 0, 'Invalid Box2D overlap hit');
+                        }
+                        hits.push(Object.freeze({ shape, point: this.fromMeters(row.point),
+                            normal: Object.freeze({ x: row.normal.x, y: row.normal.y }), fraction: row.fraction }));
+                    }
+                    if (kind === 0) hits.sort((x, y) => x.fraction - y.fraction);
+                    return Object.freeze(hits);
+                });
+            });
+            return result;
         });
     }
 

@@ -1,12 +1,13 @@
-import type { IVec2Like, Rect, Vec2 } from '../../core';
+import { Vec2 } from '../../core';
+import type { IVec2Like, Rect } from '../../core';
 import type { IPhysicsWorld } from '../spec/i-physics-world';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
-import type { ERaycast2DType, RaycastResult2D } from '../framework/physics-types';
-import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
+import type { RaycastResult2D } from '../framework/physics-types';
+import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 import { Box2DV3ContactDispatcher } from './contact-events';
@@ -47,6 +48,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     private preparingScene = false;
     private contactDispatcher: Box2DV3ContactDispatcher | undefined;
     private dispatchingContacts = false;
+    private readonly colliderBindings = new Map<PhysicsHandle, Box2DV3ContactBinding>();
 
     constructor (host: Box2DV3Host<W>, options: Box2DV3PhysicsWorldOptions) {
         check(typeof host.setGravity === 'function' && typeof host.setAllowSleep === 'function'
@@ -128,11 +130,50 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.run(() => this.sync.syncPhysicsToScene());
     }
 
-    raycast (_p1: IVec2Like, _p2: IVec2Like, _type: ERaycast2DType, _mask: number): RaycastResult2D[] {
-        throw new Box2DV3UnsupportedError('raycast');
+    get supportsQueries (): boolean { return this.hostWorld.supportsQueries; }
+
+    queryShapes (query: Box2DV3Query, mask = 0xffffffff, capacity = 4096): readonly Box2DV3QueryHit[] {
+        return this.run(() => this.hostWorld.queryShapes(query, mask, capacity));
     }
-    testPoint (_p: Vec2): readonly Collider2D[] { throw new Box2DV3UnsupportedError('testPoint'); }
-    testAABB (_rect: Rect): readonly Collider2D[] { throw new Box2DV3UnsupportedError('testAABB'); }
+
+    private colliderFor (shape: PhysicsHandle): Collider2D | undefined {
+        const binding = this.colliderBindings.get(shape);
+        return binding?.isActive() ? binding.collider : undefined;
+    }
+
+    raycast (p1: IVec2Like, p2: IVec2Like, type: ERaycast2DType, mask: number): RaycastResult2D[] {
+        if (!this.componentEventsEnabled || !this.supportsQueries) throw new Box2DV3UnsupportedError('raycast');
+        check(type === ERaycast2DType.Closest || type === ERaycast2DType.Any || type === ERaycast2DType.All
+            || type === ERaycast2DType.AllClosest, 'Invalid Box2D raycast type');
+        const results: RaycastResult2D[] = [];
+        const seen = new Set<Collider2D>();
+        for (const hit of this.queryShapes({ kind: 'ray', from: p1, to: p2 }, mask)) {
+            const collider = this.colliderFor(hit.shape);
+            if (!collider || (type === ERaycast2DType.AllClosest && seen.has(collider))) continue;
+            seen.add(collider);
+            results.push({ collider, fixtureIndex: 0, point: new Vec2(hit.point.x, hit.point.y),
+                normal: new Vec2(hit.normal.x, hit.normal.y), fraction: hit.fraction });
+            if (type === ERaycast2DType.Closest || type === ERaycast2DType.Any) break;
+        }
+        return results;
+    }
+
+    private overlap (query: Box2DV3Query): readonly Collider2D[] {
+        const colliders = new Set<Collider2D>();
+        for (const hit of this.queryShapes(query)) {
+            const collider = this.colliderFor(hit.shape);
+            if (collider) colliders.add(collider);
+        }
+        return Array.from(colliders);
+    }
+    testPoint (p: Vec2): readonly Collider2D[] {
+        if (!this.componentEventsEnabled || !this.supportsQueries) throw new Box2DV3UnsupportedError('testPoint');
+        return this.overlap({ kind: 'point', point: p });
+    }
+    testAABB (rect: Rect): readonly Collider2D[] {
+        if (!this.componentEventsEnabled || !this.supportsQueries) throw new Box2DV3UnsupportedError('testAABB');
+        return this.overlap({ kind: 'aabb', min: { x: rect.xMin, y: rect.yMin }, max: { x: rect.xMax, y: rect.yMax } });
+    }
     drawDebug (): void { throw new Box2DV3UnsupportedError('debugDraw'); }
 
     /** Static is scene-authoritative. Dynamic and velocity-driven kinematic
@@ -204,6 +245,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.run(() => {
             check(this.shapes.has(shape), 'Stale or foreign Box2D shape');
             this.contactDispatcher?.bind(shape, binding);
+            this.colliderBindings.set(shape, binding);
         });
     }
 
@@ -244,6 +286,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
             this.body(body).shapes.delete(shape);
             this.shapes.delete(shape);
             this.contactDispatcher?.unbind(shape);
+            this.colliderBindings.delete(shape);
         });
     }
 
@@ -336,6 +379,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.phase = 'closed';
         try { this.sync.clear(); } finally {
             this.contactDispatcher?.clear();
+            this.colliderBindings.clear();
             this.scenePreparations.clear();
             this.shapes.clear();
             this.bodies.clear();

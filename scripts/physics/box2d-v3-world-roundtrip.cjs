@@ -14,11 +14,14 @@ const ratio = source('physics-2d/framework/physics-types.ts').match(/export cons
 assert.ok(ratio, 'Engine PTM ratio missing');
 const enumSource = source('physics-2d/framework/physics-types.ts').match(/export enum ERigidBody2DType\s*\{[\s\S]*?\n\}/);
 assert.ok(enumSource, 'Engine body type enum missing');
-const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + enumSource[0]);
+const rayEnum = source('physics-2d/framework/physics-types.ts').match(/export enum ERaycast2DType\s*\{[\s\S]*?\n\}/);
+assert.ok(rayEnum);
+const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + enumSource[0] + '\n' + rayEnum[0]);
 const ratioSource = () => ratio[1];
 const contactCore = url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}}');
 const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts').replace("from '../../core';", 'from '+JSON.stringify(contactCore)+';'));
 const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
+    .replace("import { Vec2 } from '../../core';", 'import { Vec2 } from '+JSON.stringify(contactCore)+';')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
     .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')
@@ -605,6 +608,54 @@ function registerWorldTests(makeHost) {
             assert.deepEqual(events[5],['a','end-contact','lifecycle']);
             assert.deepEqual(events.slice(6).map(e=>e.slice(0,2)),[['a','begin-contact'],['b','begin-contact']]);
             world.step(1/60);assert.equal(events.length,8);
+        }finally{world.close();}
+    });
+
+    test('native queries: category-only mask, sensors, disabled bodies, component projection', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {ERaycast2DType: R}=await import(types);
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()), v=(x,y)=>({x:x*ratio,y:y*ratio});
+        const a={},b={},c={};
+        const bind=(shape,collider)=>world.bindColliderEvents(shape,{collider,isActive:()=>true,hasListener:()=>false});
+        try{
+            assert.equal(world.supportsQueries,true);
+            world.enableComponentEvents(()=>{},32);
+            const bodyA=world.createBody('static',scene(2*ratio,0));
+            const shapeA=world.createCircle(bodyA,ratio/2,1);bind(shapeA,a);
+            world.setShapeFilter(shapeA,{categoryBits:2,maskBits:0});
+            const bodyB=world.createBody('static',scene(4*ratio,0));
+            const shapeB=world.createConfiguredShape(bodyB,{kind:'box',halfWidth:ratio/2,halfHeight:ratio/2,
+                center:v(0,0),density:0,friction:0,restitution:0,sensor:true});bind(shapeB,b);
+            world.setShapeFilter(shapeB,{categoryBits:0x80000000,maskBits:0});
+            const bodyC=world.createBody('dynamic',scene(6*ratio,0));
+            const shapeC=world.createCircle(bodyC,ratio/2,1);bind(shapeC,c);
+            const ray={kind:'ray',from:v(0,0),to:v(8,0)};
+            const hits=world.queryShapes(ray);
+            assert.deepEqual(hits.map(h=>h.shape),[shapeA,shapeB,shapeC]);
+            near(hits[0].fraction,1.5/8,.001);near(hits[0].point.x,1.5*ratio,.01);
+            near(hits[0].normal.x,-1,.001);assert.ok(Object.isFrozen(hits)&&Object.isFrozen(hits[0].point));
+            assert.deepEqual(world.queryShapes(ray,-2147483648).map(h=>h.shape),[shapeB]);
+            assert.deepEqual(world.queryShapes(ray,0),[]);
+            assert.deepEqual(world.queryShapes({...ray,from:v(2,0)}).map(h=>h.shape),[shapeB,shapeC]);
+            assert.deepEqual(world.queryShapes({...ray,to:v(0,0)}),[]);
+            for(const type of [R.Closest,R.Any])assert.deepEqual(world.raycast(v(0,0),v(8,0),type,0xffffffff).map(h=>h.collider),[a]);
+            assert.deepEqual(world.raycast(v(0,0),v(8,0),R.AllClosest,0xffffffff).map(h=>h.collider),[a,b,c]);
+            assert.deepEqual(world.raycast(v(0,0),v(8,0),R.All,2).map(h=>h.collider),[a]);
+            assert.equal(world.raycast(v(0,0),v(8,0),R.Closest,2)[0].fixtureIndex,0);
+            assert.deepEqual(world.testPoint(v(2,0)),[a]);
+            assert.deepEqual(world.testPoint(v(2.49,.49)),[]);
+            assert.deepEqual(world.testPoint(v(4,0)),[b]);
+            assert.deepEqual(world.testAABB({xMin:ratio,yMin:-ratio,xMax:5*ratio,yMax:ratio}),[a,b]);
+            world.setBodyControl(bodyC,{property:'enabled',value:false});
+            assert.deepEqual(world.queryShapes(ray).map(h=>h.shape),[shapeA,shapeB]);
+            world.destroyShape(shapeA);
+            assert.deepEqual(world.testPoint(v(2,0)),[]);
+            assert.deepEqual(world.queryShapes(ray).map(h=>h.shape),[shapeB]);
+            assert.throws(()=>world.queryShapes({kind:'aabb',min:v(1,1),max:v(0,0)}),/bounds/);
+            assert.throws(()=>world.queryShapes(ray,0x100000000),/mask/);
+            world.setBodyControl(bodyC,{property:'enabled',value:true});
+            assert.throws(()=>world.queryShapes(ray,0xffffffff,1),/queryShapes/);
         }finally{world.close();}
     });
 

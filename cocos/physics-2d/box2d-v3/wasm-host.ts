@@ -1,4 +1,4 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent } from './host-world';
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -35,6 +35,8 @@ export interface Box2DV3WasmModule {
     _ccb2w_step_event_count (world: number, out: number): number;
     _ccb2w_read_step_events (world: number, out: number, capacity: number): number;
     _ccb2w_read_step_manifolds (world: number, out: number, capacity: number): number;
+    _ccb2w_query_shapes (world: number, kind: number, ax: number, ay: number, bx: number, by: number,
+        mask: number, identities: number, geometry: number, capacity: number, count: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -75,7 +77,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -323,6 +325,30 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                     Array.from({ length: 9 }, (_, j) => view.getFloat32(i * 36 + j * 4, true))) };
             });
         }));
+    }
+
+    queryShapes (world: Box2DV3WasmContext, kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2, mask: number,
+        capacity: number): Box2DV3HostResult<readonly Box2DV3NativeQueryHit[]> {
+        return this.run(() => {
+            check(Number.isInteger(capacity) && capacity > 0 && capacity <= 4096, 'Invalid Box2D WASM query capacity');
+            return this.scratch(4, size => this.scratch(capacity * 16, ids => this.scratch(capacity * 20, geometry => {
+                const code = status(this.module._ccb2w_query_shapes(this.pointer(world), uint32(kind),
+                    finite(a.x), finite(a.y), finite(b.x), finite(b.y), uint32(mask), ids, geometry, capacity, size));
+                if (code !== 0) return { status: code };
+                const count = this.view(size, 4).getUint32(0, true);
+                check(count <= capacity, 'Invalid Box2D WASM query result count');
+                const view = this.view(geometry, count * 20);
+                const hits: Box2DV3NativeQueryHit[] = [];
+                for (let i = 0; i < count; i++) {
+                    const j = i * 20;
+                    hits.push({ shape: this.readHandle(ids + i * 16),
+                        point: { x: view.getFloat32(j, true), y: view.getFloat32(j + 4, true) },
+                        normal: { x: view.getFloat32(j + 8, true), y: view.getFloat32(j + 12, true) },
+                        fraction: view.getFloat32(j + 16, true) });
+                }
+                return { status: code, value: hits };
+            })));
+        });
     }
 
     readBodies (world: Box2DV3WasmContext, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]> {

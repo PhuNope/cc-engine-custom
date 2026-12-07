@@ -575,6 +575,51 @@ ccb2_status ccb2_read_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_sh
     return CCB2_OK;
 }
 
+ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
+    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count) {
+    if (!world || !out || !count || !capacity || capacity > CCB2_MAX_QUERY_HITS || kind > CCB2_AABB
+        || !bounded(a, max_position) || !bounded(b, max_position)) return CCB2_INVALID_ARGUMENT;
+    if (kind == CCB2_AABB && (a.x > b.x || a.y > b.y)) return CCB2_INVALID_ARGUMENT;
+    if (kind == CCB2_POINT && (b.x != 0 || b.y != 0)) return CCB2_INVALID_ARGUMENT;
+    uint32_t size = 0;
+    if (!mask || (kind == CCB2_RAY && a.x == b.x && a.y == b.y)) {
+        *count = 0;
+        return CCB2_OK;
+    }
+    // Native shape scan intentionally ignores maskBits (legacy Cocos query
+    // semantics). World query filters could hide shapes with maskBits=0.
+    for (uint32_t i = 0; i < world->capacity; ++i) {
+        const auto& slot = world->slots[i];
+        if (slot.kind != Kind::shape || !b2Shape_IsValid(slot.shape)) continue;
+        const auto shape = slot.shape;
+        if (!b2Body_IsEnabled(b2Shape_GetBody(shape))
+            || !(b2Shape_GetFilter(shape).categoryBits & static_cast<uint64_t>(mask))) continue;
+        ccb2_query_hit hit{};
+        hit.shape = make_handle(world, i);
+        if (kind == CCB2_RAY) {
+            if (b2Shape_TestPoint(shape, {a.x, a.y})) continue;
+            const auto result = b2Shape_CastRay(shape, {a.x, a.y}, {b.x - a.x, b.y - a.y});
+            if (!result.hit || result.fraction <= 0) continue;
+            hit.point = {static_cast<float>(result.point.x), static_cast<float>(result.point.y)};
+            hit.normal = {result.normal.x, result.normal.y};
+            hit.fraction = result.fraction;
+            const float n2 = hit.normal.x * hit.normal.x + hit.normal.y * hit.normal.y;
+            if (!std::isfinite(hit.point.x) || !std::isfinite(hit.point.y) || !std::isfinite(n2)
+                || std::abs(n2 - 1.0f) > 0.01f || !std::isfinite(hit.fraction) || hit.fraction > 1) return CCB2_SOLVER_FAILURE;
+        } else if (kind == CCB2_POINT) {
+            if (!b2Shape_TestPoint(shape, {a.x, a.y})) continue;
+        } else {
+            const auto bounds = b2Shape_GetBounds(shape);
+            if (bounds.upperBound.x < a.x || bounds.upperBound.y < a.y
+                || bounds.lowerBound.x > b.x || bounds.lowerBound.y > b.y) continue;
+        }
+        if (size == capacity) return CCB2_CAPACITY;
+        out[size++] = hit;
+    }
+    *count = size;
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {
