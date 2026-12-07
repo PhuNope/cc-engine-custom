@@ -99,3 +99,7 @@ export { createBox2DV3RigidBodyPlugin } from '../box2d-v3/component-plugin';
 export type { Box2DV3ShapeDesc, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial } from '../box2d-v3/host-world';
 export { projectBox2DV3Collider, projectBox2DV3WorldGeometry } from '../box2d-v3/collider-geometry';
 export type { Box2DV3ColliderGeometry, Box2DV3ColliderGeometryInput, Box2DV3GeometryBounds } from '../box2d-v3/collider-geometry';
+
+export { Box2DV3Collider, Box2DV3BoxShape, Box2DV3CircleShape } from '../box2d-v3/collider';
+export type { Box2DV3ColliderBodyResolver } from '../box2d-v3/collider';
+export { createBox2DV3ComponentPlugin } from '../box2d-v3/component-plugin';

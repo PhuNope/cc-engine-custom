@@ -41,6 +41,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     private active = false;
     private destroyRequested = false;
     private scheduled = false;
+    private readonly colliderReleases = new Set<() => void>();
     private pendingLinear: IVec2Like = { x: 0, y: 0 };
     private pendingAngular = 0;
     private pendingAwake = true;
@@ -50,6 +51,14 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     }
 
     get impl (): PhysicsHandle | null { return this.handle; }
+    get isDestroyRequested (): boolean { return this.destroyRequested; }
+
+    /** Collider-owned shapes must be released before this body is destroyed. */
+    registerColliderRelease (world: Box2DV3PhysicsWorld<W>, release: () => void): () => void {
+        check(world === this.world && !this.destroyRequested && this.handle, 'Box2D collider body unavailable');
+        this.colliderReleases.add(release);
+        return () => { this.colliderReleases.delete(release); };
+    }
     get rigidBody (): RigidBody2D {
         check(this.component, 'Box2D rigid body not initialized');
         return this.component;
@@ -120,8 +129,8 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     private reconcile (): void {
         if (this.destroyRequested) {
             if (this.handle) {
-                // Collider adapters must release children first; do not silently
-                // invalidate independently owned shape handles.
+                for (const release of Array.from(this.colliderReleases)) release();
+                this.colliderReleases.clear();
                 this.world.destroyBody(this.handle);
                 this.handle = null;
             }

@@ -269,6 +269,53 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('concrete box/circle adapters: deferred association, apply, scale, standalone and body-first destroy', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const geometry=url(source('physics-2d/box2d-v3/collider-geometry.ts'));
+        // Only engine value classes are structural fixtures; real adapter and solver run.
+        const core=url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}} export class Rect {constructor(x=0,y=0,width=0,height=0){Object.assign(this,{x,y,width,height});}}');
+        const {Box2DV3BoxShape,Box2DV3CircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
+            .replace("from '../../core';",'from '+JSON.stringify(core)+';')
+            .replace("import { Box2DV3UnsupportedError } from './physics-world';",'import { Box2DV3UnsupportedError } from '+JSON.stringify(worldUrl)+';')
+            .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const tasks=[], schedule=task=>tasks.push(task), drain=()=>{while(tasks.length)tasks.shift()();};
+        const node={worldPosition:{x:0,y:128,z:0},worldRotation:{x:0,y:0,z:0,w:1},worldScale:{x:1,y:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}};
+        const component={node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,_getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})};
+        const body=new Box2DV3RigidBody(world,schedule);
+        let parent;
+        const make=()=>({node,group:1,sensor:false,density:2,friction:.2,restitution:0,offset:{x:0,y:0}});
+        const boxComp={...make(),size:{width:32,height:32}};
+        const circleComp={...make(),radius:16,offset:{x:32,y:0}};
+        const box=new Box2DV3BoxShape(world,schedule,()=>parent,()=>true);
+        const circle=new Box2DV3CircleShape(world,schedule,()=>parent,()=>true);
+        try {
+            box.initialize(boxComp);circle.initialize(circleComp);box.onEnable();circle.onEnable();drain();
+            assert.equal(box.impl,null);
+            parent=body;body.initialize(component);body.onEnable();drain();world.syncSceneToPhysics();
+            assert.ok(box.impl&&circle.impl);near(body.getMass(),2+Math.PI*.5,.02);
+            const old=box.impl;boxComp.size.width=64;box.apply();drain();
+            assert.notEqual(box.impl,old);near(box.worldAABB.width,64,.01);
+            assert.throws(()=>world.readShapeMaterial(old),/Stale/);
+            const previous=box.impl;boxComp.size.width=0;box.apply();assert.throws(drain,/positive/);assert.equal(box.impl,previous);
+            boxComp.size.width=64;box.apply();drain();
+            node.worldScale.x=2;world.syncSceneToPhysics();near(box.worldAABB.width,128,.01);near(circle.worldRadius,32,.01);
+            near(circle.worldPosition.x,64,.01);
+            circle.onDisable();drain();assert.equal(circle.impl,null);
+            circle.onEnable();drain();assert.ok(circle.impl);
+            body.onDestroy();drain();assert.equal(box.impl,null);assert.equal(circle.impl,null);assert.equal(body.impl,null);
+            parent=null;world.syncSceneToPhysics();assert.ok(box.impl&&circle.impl);
+            node.worldPosition.y=200;world.syncSceneToPhysics();near(circle.worldPosition.y,200,.01);
+            circleComp.sensor=true;assert.throws(()=>world.syncSceneToPhysics(),/sensor/);circleComp.sensor=false;
+            boxComp.group=2;assert.throws(()=>world.syncSceneToPhysics(),/filtering/);boxComp.group=1;
+            box.onDestroy();circle.onDestroy();drain();assert.equal(box.impl,null);assert.equal(circle.impl,null);
+            world.syncSceneToPhysics();
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

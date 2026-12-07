@@ -41,6 +41,8 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     private readonly bodies = new Map<PhysicsHandle, BodyEntry>();
     private readonly shapes = new Map<PhysicsHandle, PhysicsHandle>();
     private phase: Phase = 'idle';
+    private readonly scenePreparations = new Set<() => void>();
+    private preparingScene = false;
 
     constructor (host: Box2DV3Host<W>, options: Box2DV3PhysicsWorldOptions) {
         check(typeof host.setGravity === 'function' && typeof host.setAllowSleep === 'function'
@@ -85,11 +87,32 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
 
     step (dt: number, _velocityIterations?: number, _positionIterations?: number): void {
         // Box2D V3 uses configured solver substeps, not legacy iterations.
+        check(!this.preparingScene, 'Cannot step during Box2D scene preparation');
         this.run(() => this.hostWorld.stepFixed(dt));
     }
 
-    syncSceneToPhysics (): void { this.run(() => this.sync.syncSceneToPhysics()); }
-    syncPhysicsToScene (): void { this.run(() => this.sync.syncPhysicsToScene()); }
+    /** Component preparation is outside the world mutation gate: callbacks may
+     * create/destroy shapes. No nested step/sync/close is permitted. */
+    registerScenePreparation (prepare: () => void): () => void {
+        check(this.phase === 'idle', 'Box2D world unavailable');
+        this.scenePreparations.add(prepare);
+        return () => { this.scenePreparations.delete(prepare); };
+    }
+
+    syncSceneToPhysics (): void {
+        check(this.phase === 'idle' && !this.preparingScene, 'Reentrant Box2D scene preparation');
+        this.preparingScene = true;
+        try {
+            for (const prepare of Array.from(this.scenePreparations)) {
+                if (this.scenePreparations.has(prepare)) prepare();
+            }
+        } finally { this.preparingScene = false; }
+        this.run(() => this.sync.syncSceneToPhysics());
+    }
+    syncPhysicsToScene (): void {
+        check(!this.preparingScene, 'Cannot write scene during Box2D scene preparation');
+        this.run(() => this.sync.syncPhysicsToScene());
+    }
 
     raycast (_p1: IVec2Like, _p2: IVec2Like, _type: ERaycast2DType, _mask: number): RaycastResult2D[] {
         throw new Box2DV3UnsupportedError('raycast');
@@ -251,9 +274,10 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     /** Explicit teardown for a test/adapter owner, not automatic scene unload. */
     close (): void {
         if (this.phase === 'closed') return;
-        check(this.phase !== 'busy', 'Cannot close an active Box2D physics world');
+        check(this.phase !== 'busy' && !this.preparingScene, 'Cannot close an active Box2D physics world');
         this.phase = 'closed';
         try { this.sync.clear(); } finally {
+            this.scenePreparations.clear();
             this.shapes.clear();
             this.bodies.clear();
             this.hostWorld.close();
