@@ -96,6 +96,28 @@ typedef struct ccb2_body_properties {
 } ccb2_body_properties;
 ccb2_status ccb2_set_body_property(ccb2_world* world, ccb2_handle body, uint32_t property, float value);
 ccb2_status ccb2_read_body_properties(ccb2_world* world, ccb2_handle body, ccb2_body_properties* out);
+// Dynamics wire operations: SI force/impulse/torque, point in meters.
+typedef enum ccb2_body_action {
+    CCB2_FORCE_AT_POINT = 0,
+    CCB2_FORCE_AT_CENTER = 1,
+    CCB2_TORQUE = 2,
+    CCB2_IMPULSE_AT_POINT = 3,
+    CCB2_IMPULSE_AT_CENTER = 4,
+    CCB2_ANGULAR_IMPULSE = 5
+} ccb2_body_action;
+typedef enum ccb2_body_query {
+    CCB2_LOCAL_VECTOR = 0,
+    CCB2_WORLD_VECTOR = 1,
+    CCB2_LOCAL_POINT = 2,
+    CCB2_WORLD_POINT = 3,
+    CCB2_LOCAL_CENTER = 4,
+    CCB2_WORLD_CENTER = 5,
+    CCB2_WORLD_POINT_VELOCITY = 6
+} ccb2_body_query;
+ccb2_status ccb2_apply_body_action(ccb2_world* world, ccb2_handle body, uint32_t action,
+    ccb2_vec2 value, ccb2_vec2 point, uint32_t wake);
+ccb2_status ccb2_query_body_vector(ccb2_world* world, ccb2_handle body, uint32_t query,
+    ccb2_vec2 input, ccb2_vec2* out);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

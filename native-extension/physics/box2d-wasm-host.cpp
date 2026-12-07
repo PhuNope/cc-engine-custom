@@ -88,6 +88,18 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_body_properties(ccb2_world* world, const uin
     out[9] = p.angular_damping; out[10] = p.gravity_scale;
     return CCB2_OK;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_apply_body_action(ccb2_world* world, const uint32_t* body, uint32_t action,
+    float x, float y, float px, float py, uint32_t wake) {
+    return body ? ccb2_apply_body_action(world, decode(body), action, {x, y}, {px, py}, wake) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_query_body_vector(ccb2_world* world, const uint32_t* body, uint32_t query,
+    float x, float y, float* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_vec2 value{};
+    const auto code = ccb2_query_body_vector(world, decode(body), query, {x, y}, &value);
+    if (code == CCB2_OK) { out[0] = value.x; out[1] = value.y; }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

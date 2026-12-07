@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17,
 });
 
 function words(h) {
@@ -45,6 +45,10 @@ function loadBox2DNodeHost(addonPath) {
         setTransform: (world, body, p, angle) => call(Op.setTransform, world, ...words(body), p.x, p.y, angle),
         setBodyProperty: (world, body, property, value) => call(Op.setBodyProperty, world, ...words(body), property, value),
         readBodyProperties: (world, body) => unpack(call(Op.readBodyProperties, world, ...words(body))),
+        applyBodyAction: (world, body, action, value, point, wake) => call(Op.applyBodyAction, world,
+            ...words(body), action, value.x, value.y, point.x, point.y, wake ? 1 : 0),
+        queryBodyVector: (world, body, query, input) => unpack(call(Op.queryBodyVector, world,
+            ...words(body), query, input.x, input.y), v => ({ x: v[0], y: v[1] })),
         readBodies: (world, bodies) => {
             assert.ok(Array.isArray(bodies) && bodies.length <= 65536, 'Invalid native read batch');
             const packed = new Uint32Array(bodies.length * 4);

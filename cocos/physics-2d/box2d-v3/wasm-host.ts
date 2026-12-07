@@ -21,6 +21,8 @@ export interface Box2DV3WasmModule {
     _ccb2w_set_transform (world: number, body: number, x: number, y: number, angle: number): number;
     _ccb2w_set_body_property (world: number, body: number, property: number, value: number): number;
     _ccb2w_read_body_properties (world: number, body: number, out: number): number;
+    _ccb2w_apply_body_action (world: number, body: number, action: number, x: number, y: number, px: number, py: number, wake: number): number;
+    _ccb2w_query_body_vector (world: number, body: number, query: number, x: number, y: number, out: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -61,7 +63,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -209,6 +211,22 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             if (code !== 0) return { status: code };
             const v = this.view(out, 44);
             return { status: code, value: Array.from({ length: 11 }, (_, i) => v.getFloat32(i * 4, true)) };
+        })));
+    }
+
+    applyBodyAction (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, action: number,
+        value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number {
+        check(typeof wake === 'boolean', 'Invalid Box2D wake flag');
+        return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_apply_body_action(
+            this.pointer(world), address, uint32(action), finite(value.x), finite(value.y), finite(point.x), finite(point.y), wake ? 1 : 0))));
+    }
+
+    queryBodyVector (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2> {
+        return this.run(() => this.withHandle(body, address => this.scratch(8, out => {
+            const code = status(this.module._ccb2w_query_body_vector(this.pointer(world), address, uint32(query), finite(input.x), finite(input.y), out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 8);
+            return { status: code, value: { x: v.getFloat32(0, true), y: v.getFloat32(4, true) } };
         })));
     }
 

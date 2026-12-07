@@ -39,6 +39,8 @@ export interface Box2DV3Host<W extends object> {
     setBodyProperty? (world: W, body: Box2DV3NativeHandle, property: number, value: number): number;
     /** Flat wire order: mass, inertia, angular velocity, five flags, damping x2, gravity scale. */
     readBodyProperties? (world: W, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]>;
+    applyBodyAction? (world: W, body: Box2DV3NativeHandle, action: number, value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number;
+    queryBodyVector? (world: W, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -72,6 +74,16 @@ export interface Box2DV3BodyProperties {
 export type Box2DV3BodyControl =
     | { readonly property: 'enabled' | 'awake' | 'allowSleep' | 'fixedRotation' | 'bullet'; readonly value: boolean }
     | { readonly property: 'linearDamping' | 'angularDamping' | 'gravityScale' | 'angularVelocity'; readonly value: number };
+
+/** Forces, impulses and torque remain SI. Point coordinates use game units. */
+export type Box2DV3BodyAction =
+    | { readonly kind: 'forceAtPoint' | 'impulseAtPoint'; readonly value: Box2DV3Vec2; readonly point: Box2DV3Vec2; readonly wake: boolean }
+    | { readonly kind: 'forceAtCenter' | 'impulseAtCenter'; readonly value: Box2DV3Vec2; readonly wake: boolean }
+    | { readonly kind: 'torque' | 'angularImpulse'; readonly value: number; readonly wake: boolean };
+
+export type Box2DV3BodyQuery =
+    | { readonly kind: 'localVector' | 'worldVector' | 'localPoint' | 'worldPoint' | 'worldPointVelocity'; readonly input: Box2DV3Vec2 }
+    | { readonly kind: 'localCenter' | 'worldCenter' };
 
 interface BodyResource {
     readonly kind: 'body';
@@ -389,6 +401,72 @@ export class Box2DV3HostWorld<W extends object> {
         return this.run(() => {
             check(this.supportsBodyControls, 'Box2D host does not support body controls');
             return this.readPropertiesInternal(handle);
+        });
+    }
+
+    get supportsBodyDynamics (): boolean {
+        return this.supportsBodyControls && typeof this.host.applyBodyAction === 'function'
+            && typeof this.host.queryBodyVector === 'function';
+    }
+
+    applyBodyAction (handle: PhysicsHandle, action: Box2DV3BodyAction): void {
+        this.run(() => {
+            check(this.supportsBodyDynamics, 'Box2D host does not support body dynamics');
+            check(typeof action.wake === 'boolean', 'Invalid Box2D wake flag');
+            let code: number;
+            let point: Box2DV3Vec2 = { x: 0, y: 0 };
+            let value: Box2DV3Vec2;
+            const force = (v: Box2DV3Vec2): Box2DV3Vec2 => ({
+                x: scalar(v.x, -1000000, 1000000, 'action x'), y: scalar(v.y, -1000000, 1000000, 'action y'),
+            });
+            switch (action.kind) {
+            case 'forceAtPoint': case 'impulseAtPoint':
+                code = action.kind === 'forceAtPoint' ? 0 : 3;
+                value = force(action.value);
+                point = this.toMeters(action.point, 10000, 'action point');
+                break;
+            case 'forceAtCenter': case 'impulseAtCenter':
+                code = action.kind === 'forceAtCenter' ? 1 : 4;
+                value = force(action.value);
+                break;
+            case 'torque': case 'angularImpulse':
+                code = action.kind === 'torque' ? 2 : 5;
+                value = { x: scalar(action.value, -1000000, 1000000, 'angular action'), y: 0 };
+                break;
+            default: throw new Error('Unknown Box2D body action');
+            }
+            const body = this.body(handle);
+            check(body.type === 'dynamic' && this.readPropertiesInternal(handle).enabled, 'Box2D body action dependency');
+            this.owner.mutateResource(handle, (world, resource) => this.call('applyBodyAction', () => {
+                this.status(this.host.applyBodyAction!(world, resource.native, code, value, point, action.wake), 'applyBodyAction');
+            }));
+        });
+    }
+
+    /** Every vector/point/center is projected to game units; point velocity is
+     * game units/sec, matching legacy Cocos GetLinearVelocityFromWorldPoint. */
+    queryBodyVector (handle: PhysicsHandle, query: Box2DV3BodyQuery): Box2DV3Vec2 {
+        return this.run(() => {
+            check(this.supportsBodyDynamics, 'Box2D host does not support body dynamics');
+            let code: number;
+            let input: Box2DV3Vec2 = { x: 0, y: 0 };
+            switch (query.kind) {
+            case 'localVector': case 'worldVector': case 'localPoint': case 'worldPoint': case 'worldPointVelocity':
+                code = query.kind === 'localVector' ? 0 : query.kind === 'worldVector' ? 1
+                    : query.kind === 'localPoint' ? 2 : query.kind === 'worldPoint' ? 3 : 6;
+                input = this.toMeters(query.input, 10000, 'body query');
+                break;
+            case 'localCenter': code = 4; break;
+            case 'worldCenter': code = 5; break;
+            default: throw new Error('Unknown Box2D body query');
+            }
+            this.body(handle);
+            let result: Box2DV3Vec2 | undefined;
+            this.owner.readResource(handle, (world, resource) => {
+                result = this.call('queryBodyVector', () => this.fromMeters(this.value(
+                    this.host.queryBodyVector!(world, resource.native, code, input), 'queryBodyVector')));
+            });
+            return result!;
         });
     }
 

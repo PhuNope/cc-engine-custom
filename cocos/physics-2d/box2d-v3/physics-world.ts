@@ -6,7 +6,7 @@ import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2 } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 
@@ -196,6 +196,22 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         return this.run(() => {
             this.body(body);
             return this.hostWorld.readBodyProperties(body);
+        });
+    }
+
+    get supportsBodyDynamics (): boolean { return this.hostWorld.supportsBodyDynamics; }
+
+    applyBodyAction (body: PhysicsHandle, action: Box2DV3BodyAction): void {
+        this.run(() => {
+            this.body(body);
+            this.hostWorld.applyBodyAction(body, action);
+        });
+    }
+
+    queryBodyVector (body: PhysicsHandle, query: Box2DV3BodyQuery): Box2DV3Vec2 {
+        return this.run(() => {
+            this.body(body);
+            return this.hostWorld.queryBodyVector(body, query);
         });
     }
 

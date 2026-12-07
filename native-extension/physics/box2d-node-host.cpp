@@ -89,13 +89,13 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
     try {
-        napi_value args[10]{};
-        size_t argc = 10;
+        napi_value args[13]{};
+        size_t argc = 13;
         checked(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
         require(argc >= 1, "Missing Box2D host operation");
         const uint32_t op = read_uint(env, args[0]);
@@ -190,6 +190,19 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                     p.linear_damping, p.angular_damping, p.gravity_scale};
                 auto out = array(env, 11);
                 for (uint32_t i = 0; i < 11; ++i) put_number(env, out, i, values[i]);
+                return result(env, code, out);
+            }
+            case apply_body_action:
+                arity(12);
+                return number(env, ccb2_apply_body_action(world, h(2), u(6), {f(7), f(8)}, {f(9), f(10)}, u(11)));
+            case query_body_vector: {
+                arity(9);
+                ccb2_vec2 value{};
+                const auto code = ccb2_query_body_vector(world, h(2), u(6), {f(7), f(8)}, &value);
+                if (code != CCB2_OK) return result(env, code);
+                auto out = array(env, 2);
+                put_number(env, out, 0, value.x);
+                put_number(env, out, 1, value.y);
                 return result(env, code, out);
             }
             case read_bodies: {

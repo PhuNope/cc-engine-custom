@@ -13,6 +13,7 @@ const sync = url(source('physics-2d/box2d-v3/scene-sync.ts'));
 const ratio = source('physics-2d/framework/physics-types.ts').match(/export const PHYSICS_2D_PTM_RATIO\s*=\s*(\d+);/);
 assert.ok(ratio, 'Engine PTM ratio missing');
 const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';');
+const ratioSource = () => ratio[1];
 const runtime = import(url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
@@ -111,6 +112,63 @@ function registerWorldTests(makeHost) {
             assert.throws(()=>world.destroyBody(body),/owns shapes/);
             world.destroyShape(shape);world.destroyBody(body);
             assert.throws(()=>world.readBodyProperties(body),/Stale/);
+        }finally{world.close();}
+    });
+
+    test('real dynamics: SI force/impulse, angular response and local/world queries', async () => {
+        const { Box2DV3PhysicsWorld } = await runtime;
+        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
+        const ratio = Number(ratioSource());
+        const vector = (x,y) => ({x,y});
+        try {
+            assert.equal(world.supportsBodyDynamics,true);
+            world.setGravity(vector(0,0));
+            const body=world.createBody('dynamic',scene(2*ratio,3*ratio,Math.PI/2));
+            world.createCircle(body,ratio/2,2);
+            const mass=world.readBodyProperties(body).mass;
+            const inertia=world.readBodyProperties(body).inertia;
+            const query=(kind,input)=>world.queryBodyVector(body,input===undefined?{kind}:{kind,input});
+            const nearVec=(v,x,y,t=.02)=>{near(v.x,x,t);near(v.y,y,t);};
+            nearVec(query('localCenter'),0,0);
+            nearVec(query('worldCenter'),2*ratio,3*ratio);
+            nearVec(query('worldVector',vector(ratio,0)),0,ratio);
+            nearVec(query('localVector',vector(0,ratio)),ratio,0);
+            nearVec(query('worldPoint',vector(ratio,0)),2*ratio,4*ratio);
+            nearVec(query('localPoint',vector(2*ratio,4*ratio)),ratio,0);
+            const act=(kind,value,point)=>world.applyBodyAction(body,point===undefined?{kind,value,wake:true}:{kind,value,point,wake:true});
+            act('impulseAtCenter',vector(mass,0));
+            nearVec(world.readBody(body).velocity,ratio,0);
+            act('angularImpulse',inertia*2);
+            near(world.readBodyProperties(body).angularVelocity,2,.01);
+            nearVec(query('worldPointVelocity',vector(3*ratio,3*ratio)),ratio,2*ratio,.05);
+            world.setVelocity(body,vector(0,0));
+            world.setBodyControl(body,{property:'angularVelocity',value:0});
+            act('impulseAtPoint',vector(0,mass),vector(3*ratio,3*ratio));
+            nearVec(world.readBody(body).velocity,0,ratio);
+            near(world.readBodyProperties(body).angularVelocity,mass/inertia,.05);
+            world.setVelocity(body,vector(0,0));
+            world.setBodyControl(body,{property:'angularVelocity',value:0});
+            act('forceAtCenter',vector(mass*6,0));
+            act('torque',inertia*6);
+            world.step(1/60);
+            near(world.readBody(body).velocity.x,ratio*.1,.1);
+            near(world.readBodyProperties(body).angularVelocity,.1,.01);
+            world.setVelocity(body,vector(0,0));
+            world.setBodyControl(body,{property:'angularVelocity',value:0});
+            const center=query('worldCenter');
+            act('forceAtPoint',vector(0,mass*6),vector(center.x+ratio,center.y));
+            world.step(1/60);
+            near(world.readBody(body).velocity.y,ratio*.1,.1);
+            near(world.readBodyProperties(body).angularVelocity,mass/inertia*.1,.05);
+            assert.throws(()=>act('torque',NaN),/Invalid/);
+            assert.throws(()=>query('worldPoint',vector(Infinity,0)),/Invalid/);
+            world.setBodyControl(body,{property:'enabled',value:false});
+            assert.throws(()=>act('forceAtCenter',vector(1,0)),/dependency/);
+            world.setBodyControl(body,{property:'enabled',value:true});
+            const floor=world.createBody('static',scene(0,0));
+            assert.throws(()=>world.applyBodyAction(floor,{kind:'torque',value:1,wake:true}),/dependency/);
+            assert.throws(()=>world.queryBodyVector({...body},{kind:'worldCenter'}),/foreign/);
+            nearVec(query('localCenter'),0,0);
         }finally{world.close();}
     });
 

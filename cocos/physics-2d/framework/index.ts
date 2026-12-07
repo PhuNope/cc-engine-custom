@@ -82,7 +82,7 @@ export type { PhysicsWorldPort as Physics2DWorldPort, PhysicsHandle as Physics2D
 
 export { Box2DV3HostWorld, Box2DV3HostError } from '../box2d-v3/host-world';
 export type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState,
-    Box2DV3WorldConfig, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3Vec2 } from '../box2d-v3/host-world';
+    Box2DV3WorldConfig, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2 } from '../box2d-v3/host-world';
 
 export { Box2DV3SceneSync } from '../box2d-v3/scene-sync';
 export type { Box2DV3SceneBinding, Box2DV3ScenePose } from '../box2d-v3/scene-sync';

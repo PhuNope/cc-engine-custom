@@ -317,6 +317,54 @@ ccb2_status ccb2_read_body_properties(ccb2_world* world, ccb2_handle body, ccb2_
     return CCB2_OK;
 }
 
+ccb2_status ccb2_apply_body_action(ccb2_world* world, ccb2_handle body, uint32_t action,
+    ccb2_vec2 value, ccb2_vec2 point, uint32_t wake) {
+    constexpr float max_action = 1000000.0f;
+    if (!world || action > CCB2_ANGULAR_IMPULSE || wake > 1
+        || !bounded(value, max_action) || !bounded(point, max_position)) return CCB2_INVALID_ARGUMENT;
+    const bool at_point = action == CCB2_FORCE_AT_POINT || action == CCB2_IMPULSE_AT_POINT;
+    const bool angular = action == CCB2_TORQUE || action == CCB2_ANGULAR_IMPULSE;
+    if ((!at_point && (point.x != 0 || point.y != 0)) || (angular && value.y != 0)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = slot->body;
+    if (!b2Body_IsEnabled(native) || b2Body_GetType(native) != b2_dynamicBody) return CCB2_DEPENDENCY;
+    switch (action) {
+        case CCB2_FORCE_AT_POINT: b2Body_ApplyForce(native, {value.x, value.y}, {point.x, point.y}, wake != 0); break;
+        case CCB2_FORCE_AT_CENTER: b2Body_ApplyForceToCenter(native, {value.x, value.y}, wake != 0); break;
+        case CCB2_TORQUE: b2Body_ApplyTorque(native, value.x, wake != 0); break;
+        case CCB2_IMPULSE_AT_POINT: b2Body_ApplyLinearImpulse(native, {value.x, value.y}, {point.x, point.y}, wake != 0); break;
+        case CCB2_IMPULSE_AT_CENTER: b2Body_ApplyLinearImpulseToCenter(native, {value.x, value.y}, wake != 0); break;
+        case CCB2_ANGULAR_IMPULSE: b2Body_ApplyAngularImpulse(native, value.x, wake != 0); break;
+        default: return CCB2_INVALID_ARGUMENT;
+    }
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_query_body_vector(ccb2_world* world, ccb2_handle body, uint32_t query,
+    ccb2_vec2 input, ccb2_vec2* out) {
+    if (!world || !out || query > CCB2_WORLD_POINT_VELOCITY || !bounded(input, max_position)) return CCB2_INVALID_ARGUMENT;
+    if ((query == CCB2_LOCAL_CENTER || query == CCB2_WORLD_CENTER) && (input.x != 0 || input.y != 0)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = slot->body;
+    ccb2_vec2 result{};
+    const auto project = [](auto v) -> ccb2_vec2 { return {static_cast<float>(v.x), static_cast<float>(v.y)}; };
+    switch (query) {
+        case CCB2_LOCAL_VECTOR: result = project(b2Body_GetLocalVector(native, {input.x, input.y})); break;
+        case CCB2_WORLD_VECTOR: result = project(b2Body_GetWorldVector(native, {input.x, input.y})); break;
+        case CCB2_LOCAL_POINT: result = project(b2Body_GetLocalPoint(native, {input.x, input.y})); break;
+        case CCB2_WORLD_POINT: result = project(b2Body_GetWorldPoint(native, {input.x, input.y})); break;
+        case CCB2_LOCAL_CENTER: result = project(b2Body_GetLocalCenter(native)); break;
+        case CCB2_WORLD_CENTER: result = project(b2Body_GetWorldCenter(native)); break;
+        case CCB2_WORLD_POINT_VELOCITY: result = project(b2Body_GetWorldPointVelocity(native, {input.x, input.y})); break;
+        default: return CCB2_INVALID_ARGUMENT;
+    }
+    if (!std::isfinite(result.x) || !std::isfinite(result.y)) return CCB2_SOLVER_FAILURE;
+    *out = result;
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {
