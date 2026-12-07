@@ -1,0 +1,223 @@
+import type { IVec2Like, Rect, Vec2 } from '../../core';
+import type { IPhysicsWorld } from '../spec/i-physics-world';
+import type { Collider2D } from '../framework/components/colliders/collider-2d';
+import type { ERaycast2DType, RaycastResult2D } from '../framework/physics-types';
+import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
+import type { Physics2DBackendPlugin } from '../framework/physics-selector';
+import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
+import { Box2DV3HostWorld } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState } from './host-world';
+import { Box2DV3SceneSync } from './scene-sync';
+import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
+
+export interface Box2DV3PhysicsWorldOptions {
+    readonly capacity: number;
+    readonly solverSubsteps: number;
+}
+export type Box2DV3BodyScenePort = Pick<Box2DV3SceneBinding, 'readPose' | 'writePose'>;
+interface BodyEntry {
+    readonly type: Box2DV3BodyType;
+    readonly shapes: Set<PhysicsHandle>;
+}
+type Phase = 'idle' | 'busy' | 'faulted' | 'closed';
+
+function check (condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(message);
+}
+
+export class Box2DV3UnsupportedError extends Error {
+    constructor (readonly operation: string) {
+        super('[box2d-v3] Unsupported operation: ' + operation);
+        this.name = 'Box2DV3UnsupportedError';
+    }
+}
+
+/** Concrete IPhysicsWorld, with a deliberately limited adapter-side body/shape
+ * API. Not a complete RigidBody2D or Collider2D backend yet.
+ * Engine schedules steps; Box2D solver substeps are a different setting. */
+export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
+    private readonly hostWorld: Box2DV3HostWorld<W>;
+    private readonly sync: Box2DV3SceneSync<W>;
+    private readonly bodies = new Map<PhysicsHandle, BodyEntry>();
+    private readonly shapes = new Map<PhysicsHandle, PhysicsHandle>();
+    private phase: Phase = 'idle';
+
+    constructor (host: Box2DV3Host<W>, options: Box2DV3PhysicsWorldOptions) {
+        check(typeof host.setGravity === 'function' && typeof host.setAllowSleep === 'function'
+            && typeof host.setTransform === 'function', 'Box2D scene controls required');
+        this.hostWorld = new Box2DV3HostWorld(host, {
+            gravity: { x: 0, y: -10 * PHYSICS_2D_PTM_RATIO },
+            unitsPerMeter: PHYSICS_2D_PTM_RATIO,
+            capacity: options.capacity,
+            solverSubsteps: options.solverSubsteps,
+        });
+        this.sync = new Box2DV3SceneSync(this.hostWorld);
+    }
+
+    /** No native context pointer or raw upstream ID is exposed. */
+    get impl (): Box2DV3PhysicsWorld<W> { return this; }
+    get debugDrawFlags (): number { return 0; }
+    set debugDrawFlags (flags: number) {
+        if (flags !== 0) throw new Box2DV3UnsupportedError('debugDraw');
+    }
+
+    private run<T> (fn: () => T): T {
+        check(this.phase === 'idle', 'Box2D physics world unavailable: ' + this.phase);
+        this.phase = 'busy';
+        try { return fn(); } finally { if (this.phase === 'busy') this.phase = 'idle'; }
+    }
+
+    private body (handle: PhysicsHandle): BodyEntry {
+        const value = this.bodies.get(handle);
+        check(value, 'Stale or foreign Box2D body');
+        return value;
+    }
+
+    /** IPhysicsWorld receives gravity in meters/s² from PhysicsSystem2D.
+     * HostWorld receives game units/s², then converts at its native boundary. */
+    setGravity (v: IVec2Like): void {
+        this.run(() => this.hostWorld.setGravity({ x: v.x * PHYSICS_2D_PTM_RATIO, y: v.y * PHYSICS_2D_PTM_RATIO }));
+    }
+
+    setAllowSleep (v: boolean): void {
+        this.run(() => this.hostWorld.setAllowSleep(v));
+    }
+
+    step (dt: number, _velocityIterations?: number, _positionIterations?: number): void {
+        // Box2D V3 uses configured solver substeps, not legacy iterations.
+        this.run(() => this.hostWorld.stepFixed(dt));
+    }
+
+    syncSceneToPhysics (): void { this.run(() => this.sync.syncSceneToPhysics()); }
+    syncPhysicsToScene (): void { this.run(() => this.sync.syncPhysicsToScene()); }
+
+    raycast (_p1: IVec2Like, _p2: IVec2Like, _type: ERaycast2DType, _mask: number): RaycastResult2D[] {
+        throw new Box2DV3UnsupportedError('raycast');
+    }
+    testPoint (_p: Vec2): readonly Collider2D[] { throw new Box2DV3UnsupportedError('testPoint'); }
+    testAABB (_rect: Rect): readonly Collider2D[] { throw new Box2DV3UnsupportedError('testAABB'); }
+    drawDebug (): void { throw new Box2DV3UnsupportedError('debugDraw'); }
+
+    /** Static is scene-authoritative. Dynamic and velocity-driven kinematic
+     * bodies are solver-authoritative. Animated bodies are not supported. */
+    createBody (type: Box2DV3BodyType, scene: Box2DV3BodyScenePort): PhysicsHandle {
+        return this.run(() => {
+            check(type === 'static' || type === 'dynamic' || type === 'kinematic', 'Unsupported Box2D body type');
+            const pose = scene.readPose();
+            check(pose && pose.position && Number.isFinite(pose.position.x) && Number.isFinite(pose.position.y)
+                && Number.isFinite(pose.angle), 'Invalid Box2D scene pose');
+            const initial = { position: { x: pose.position.x, y: pose.position.y },
+                angle: Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle)) };
+            const body = this.hostWorld.createBody(type, initial.position, initial.angle);
+            this.bodies.set(body, { type, shapes: new Set() });
+            try {
+                this.sync.attach(body, {
+                    authority: type === 'static' ? 'scene' : 'solver',
+                    readPose: () => scene.readPose(),
+                    writePose: value => scene.writePose(value),
+                }, initial);
+                return body;
+            } catch (error) {
+                // Keep the world closeable even when the host itself faults.
+                try { this.hostWorld.destroyBody(body); this.bodies.delete(body); }
+                catch (cleanupError) {
+                    this.phase = 'faulted';
+                    throw new Error('Box2D body attach failed: ' + String(error) + '; rollback failed: ' + String(cleanupError));
+                }
+                throw error;
+            }
+        });
+    }
+
+    private createShape (body: PhysicsHandle, create: () => PhysicsHandle): PhysicsHandle {
+        return this.run(() => {
+            const entry = this.body(body);
+            const shape = create();
+            entry.shapes.add(shape);
+            this.shapes.set(shape, body);
+            return shape;
+        });
+    }
+
+    createCircle (body: PhysicsHandle, radius: number, density: number): PhysicsHandle {
+        return this.createShape(body, () => this.hostWorld.createCircle(body, radius, density));
+    }
+
+    createBox (body: PhysicsHandle, halfWidth: number, halfHeight: number, density: number): PhysicsHandle {
+        return this.createShape(body, () => this.hostWorld.createBox(body, halfWidth, halfHeight, density));
+    }
+
+    destroyShape (shape: PhysicsHandle): void {
+        this.run(() => {
+            const body = this.shapes.get(shape);
+            check(body, 'Stale or foreign Box2D shape');
+            this.hostWorld.destroyShape(shape);
+            this.body(body).shapes.delete(shape);
+            this.shapes.delete(shape);
+        });
+    }
+
+    /** Require explicit child-first destruction. This avoids invalidating a
+     * still-live Collider2D adapter behind the component's back. */
+    destroyBody (body: PhysicsHandle): void {
+        this.run(() => {
+            check(this.body(body).shapes.size === 0, 'Box2D body still owns shapes');
+            this.hostWorld.destroyBody(body);
+            this.sync.detach(body);
+            this.bodies.delete(body);
+        });
+    }
+
+    readBody (body: PhysicsHandle): Box2DV3BodyState {
+        return this.run(() => {
+            this.body(body);
+            return this.hostWorld.readBodies([body])[0];
+        });
+    }
+
+    setVelocity (body: PhysicsHandle, value: IVec2Like): void {
+        this.run(() => {
+            check(this.body(body).type !== 'static', 'Cannot set velocity on static Box2D body');
+            this.hostWorld.setVelocity(body, value);
+        });
+    }
+
+    /** Explicit dynamic/kinematic teleport. Static movement comes from scene. */
+    teleport (body: PhysicsHandle, pose: Box2DV3ScenePose): void {
+        this.run(() => {
+            check(this.body(body).type !== 'static', 'Edit static Box2D scene pose instead');
+            check(Number.isFinite(pose.angle), 'Invalid Box2D scene angle');
+            this.hostWorld.setTransform(body, pose.position, Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle)));
+        });
+    }
+
+    /** Explicit teardown for a test/adapter owner, not automatic scene unload. */
+    close (): void {
+        if (this.phase === 'closed') return;
+        check(this.phase !== 'busy', 'Cannot close an active Box2D physics world');
+        this.phase = 'closed';
+        try { this.sync.clear(); } finally {
+            this.shapes.clear();
+            this.bodies.clear();
+            this.hostWorld.close();
+        }
+    }
+}
+
+/** Experimental world-only plugin descriptor. Explicitly register/select
+ * before PhysicsSystem2D initialization only for adapter development.
+ * Missing gameplay slots are intentional and rejected by the registry. */
+export function createBox2DV3WorldPlugin<W extends object> (host: Box2DV3Host<W>,
+    options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
+    const config = Object.freeze({ capacity: options.capacity, solverSubsteps: options.solverSubsteps });
+    class World extends Box2DV3PhysicsWorld<W> {
+        constructor () { super(host, config); }
+    }
+    return {
+        apiVersion: 1,
+        id: 'cocos.box2d-v3-world',
+        version: '0.1.0',
+        adapters: { PhysicsWorld: World },
+        operations: { raycast: false, testPoint: false, testAABB: false, softBody: false, cloth: false, rigidDeformableCoupling: false },
+    };
+}

@@ -89,3 +89,6 @@ export type { Box2DV3SceneBinding, Box2DV3ScenePose } from '../box2d-v3/scene-sy
 
 export { Box2DV3WasmHost } from '../box2d-v3/wasm-host';
 export type { Box2DV3WasmModule, Box2DV3WasmContext } from '../box2d-v3/wasm-host';
+
+export { Box2DV3PhysicsWorld, Box2DV3UnsupportedError, createBox2DV3WorldPlugin } from '../box2d-v3/physics-world';
+export type { Box2DV3PhysicsWorldOptions, Box2DV3BodyScenePort } from '../box2d-v3/physics-world';

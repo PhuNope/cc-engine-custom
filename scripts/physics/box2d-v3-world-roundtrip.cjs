@@ -1,0 +1,89 @@
+'use strict';
+// Shared conformance fixture executed against real Node-API and WASM hosts.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { stripTypeScriptTypes } = require('node:module');
+const source = name => fs.readFileSync(path.join(__dirname, '../../cocos', name), 'utf8');
+const url = code => 'data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(code, { mode: 'transform' })).toString('base64');
+const lifecycle = url(source('physics-shared/world-lifecycle.ts'));
+const hostWorld = url(source('physics-2d/box2d-v3/host-world.ts').replace("'../../physics-shared/world-lifecycle'", JSON.stringify(lifecycle)));
+const sync = url(source('physics-2d/box2d-v3/scene-sync.ts'));
+const ratio = source('physics-2d/framework/physics-types.ts').match(/export const PHYSICS_2D_PTM_RATIO\s*=\s*(\d+);/);
+assert.ok(ratio, 'Engine PTM ratio missing');
+const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';');
+const runtime = import(url(source('physics-2d/box2d-v3/physics-world.ts')
+    .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
+    .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
+    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')));
+const near = (v,e,t) => assert.ok(Number.isFinite(v) && Math.abs(v-e)<=t, 'Expected '+v+' near '+e);
+function scene(x,y,angle=0) {
+    return { pose:{position:{x,y},angle}, writes:0,
+        readPose(){return this.pose;}, writePose(p){this.pose=p;this.writes++;} };
+}
+
+function registerWorldTests(makeHost) {
+    test('concrete IPhysicsWorld: engine gravity units, scene transforms and child-first lifecycle', async () => {
+        const { Box2DV3PhysicsWorld, Box2DV3UnsupportedError } = await runtime;
+        const host = await makeHost();
+        const world = new Box2DV3PhysicsWorld(host,{capacity:16,solverSubsteps:4});
+        const ground=scene(0,-32), falling=scene(0,128), mover=scene(0,256);
+        try {
+            world.setGravity({x:0,y:-10});
+            world.setAllowSleep(false);
+            const floor=world.createBody('static',ground);
+            const floorShape=world.createBox(floor,320,32,1);
+            const body=world.createBody('dynamic',falling);
+            const shape=world.createCircle(body,16,1);
+            const kinematic=world.createBody('kinematic',mover);
+            world.createCircle(kinematic,16,1);
+            world.setVelocity(kinematic,{x:32,y:0});
+            for(let i=0;i<180;i++){
+                world.syncSceneToPhysics();world.step(1/60,10,10);world.syncPhysicsToScene();
+                if(i===29)assert.ok(falling.pose.position.y<120);
+            }
+            near(falling.pose.position.y,16,4.8);
+            near(world.readBody(body).velocity.y,0,4.8);
+            near(mover.pose.position.x,96,1);
+            assert.equal(ground.writes,0);
+            ground.pose={position:{x:64,y:-32},angle:.3};
+            world.syncSceneToPhysics();
+            near(world.readBody(floor).position.x,64,.01);
+            near(world.readBody(floor).angle,.3,.01);
+            world.teleport(body,{position:{x:128,y:128},angle:Math.PI/2});
+            world.syncPhysicsToScene();
+            near(falling.pose.position.x,128,.01);near(falling.pose.angle,Math.PI/2,.01);
+            assert.throws(()=>world.destroyBody(body),/owns shapes/);
+            assert.throws(()=>world.destroyBody({...body}),/foreign/);
+            assert.throws(()=>world.raycast({x:0,y:0},{x:1,y:1},0,1),Box2DV3UnsupportedError);
+            assert.throws(()=>{world.debugDrawFlags=1;},Box2DV3UnsupportedError);
+            world.destroyShape(shape);world.destroyBody(body);
+            const writes=falling.writes;
+            world.syncPhysicsToScene();assert.equal(falling.writes,writes);
+            assert.throws(()=>world.readBody(body),/Stale/);
+            world.destroyShape(floorShape);world.destroyBody(floor);
+        } finally {world.close();}
+        world.close();assert.throws(()=>world.step(1/60),/closed/);
+    });
+
+    test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
+        const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const options={capacity:8,solverSubsteps:4};
+        const plugin=createBox2DV3WorldPlugin(host,options);
+        assert.equal(plugin.id,'cocos.box2d-v3-world');
+        assert.deepEqual(Object.keys(plugin.adapters),['PhysicsWorld']);
+        assert.equal(plugin.operations.raycast,false);
+        let allocated=false;
+        const incomplete={createWorld(){allocated=true;}};
+        assert.throws(()=>new Box2DV3PhysicsWorld(incomplete,options),/scene controls/);
+        assert.equal(allocated,false);
+        const world=new plugin.adapters.PhysicsWorld();
+        try{
+            assert.throws(()=>world.testPoint({x:0,y:0}),/Unsupported/);
+            assert.throws(()=>world.createBody('animated',scene(0,0)),/Unsupported/);
+        }finally{world.close();}
+    });
+}
+module.exports={registerWorldTests};

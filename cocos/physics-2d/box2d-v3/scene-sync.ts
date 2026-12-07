@@ -51,12 +51,12 @@ export class Box2DV3SceneSync<W extends object> {
         try { fn(); } finally { this.busy = false; }
     }
 
-    attach (body: PhysicsHandle, port: Box2DV3SceneBinding): void {
+    attach (body: PhysicsHandle, port: Box2DV3SceneBinding, initialPose?: Box2DV3ScenePose): void {
         this.run(() => {
             check(!this.bindings.has(body), 'Box2D scene body already attached');
             check(port.authority === 'scene' || port.authority === 'solver', 'Invalid Box2D scene authority');
             this.world.readBodies([body]); // Validate body identity before keeping it.
-            const last = snapshot(port.readPose());
+            const last = snapshot(initialPose ?? port.readPose());
             this.bindings.set(body, { port, last });
         });
     }

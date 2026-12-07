@@ -126,3 +126,5 @@ test('real scene controls: gravity, sleep, teleport and rotation', async () => {
         world.setAllowSleep(true);
     } finally { world.close(); }
 });
+
+require('./box2d-v3-world-roundtrip.cjs').registerWorldTests(async () => host);

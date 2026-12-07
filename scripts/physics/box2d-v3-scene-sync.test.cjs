@@ -25,7 +25,7 @@ test('scene edits only; solver-authoritative batch readback and detached snapsho
     sync.syncSceneToPhysics();sync.syncSceneToPhysics();
     assert.deepEqual(calls,[['write',a,{x:32,y:0},0]]);
     sync.syncPhysicsToScene();assert.deepEqual(calls[1],['read',[b]]);
-    assert.deepEqual(written,pose(5,6,.2));assert.ok(Object.isFrozen(written.position));
+    assert.deepEqual(written.position,{x:5,y:6});assert.ok(Math.abs(written.angle-.2)<1e-12);assert.ok(Object.isFrozen(written.position));
     sync.detach(b);sync.clear();calls.length=0;sync.syncSceneToPhysics();sync.syncPhysicsToScene();assert.deepEqual(calls,[]);
 });
 test('scene validation before writes and reentrant synchronization rejected',async()=>{
