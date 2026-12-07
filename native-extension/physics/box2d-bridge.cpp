@@ -1,0 +1,245 @@
+#include "box2d-bridge.h"
+#include <box2d/box2d.h>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <new>
+
+namespace {
+constexpr uint32_t max_capacity = 65536;
+constexpr uint32_t no_slot = std::numeric_limits<uint32_t>::max();
+constexpr float max_position = 10000.0f;
+constexpr float max_speed = 1000.0f;
+constexpr float max_extent = 100.0f;
+enum class Kind { empty, body, shape };
+
+struct Slot {
+    Kind kind = Kind::empty;
+    uint32_t generation = 1;
+    uint32_t next = no_slot;
+    uint32_t parent = no_slot;
+    uint32_t children = 0;
+    b2BodyId body{};
+    b2ShapeId shape{};
+};
+
+std::atomic<uint64_t> next_world{1};
+
+uint64_t allocate_world_id() {
+    auto id = next_world.load(std::memory_order_relaxed);
+    while (id != std::numeric_limits<uint64_t>::max()) {
+        if (next_world.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) return id;
+    }
+    return 0;
+}
+
+bool bounded(float value, float limit) {
+    return std::isfinite(value) && std::abs(value) <= limit;
+}
+bool bounded(ccb2_vec2 value, float limit) {
+    return bounded(value.x, limit) && bounded(value.y, limit);
+}
+bool extent(float value) {
+    return std::isfinite(value) && value >= 0.01f && value <= max_extent;
+}
+bool density_valid(float value) {
+    return std::isfinite(value) && value > 0.0f && value <= 10000.0f;
+}
+bool body_type_valid(ccb2_body_type type) {
+    return type == CCB2_STATIC || type == CCB2_KINEMATIC || type == CCB2_DYNAMIC;
+}
+b2BodyType to_native_type(ccb2_body_type type) {
+    switch (type) {
+        case CCB2_KINEMATIC: return b2_kinematicBody;
+        case CCB2_DYNAMIC: return b2_dynamicBody;
+        default: return b2_staticBody;
+    }
+}
+}
+
+struct ccb2_world {
+    b2WorldId native{};
+    uint64_t id = 0;
+    uint32_t capacity = 0;
+    uint32_t free_head = no_slot;
+    std::unique_ptr<Slot[]> slots;
+};
+
+namespace {
+Slot* lookup(ccb2_world* world, ccb2_handle handle, Kind kind) {
+    if (handle.world != world->id || handle.slot >= world->capacity) return nullptr;
+    auto& slot = world->slots[handle.slot];
+    if (slot.kind != kind || slot.generation != handle.generation) return nullptr;
+    return &slot;
+}
+
+uint32_t take_slot(ccb2_world* world, Kind kind) {
+    const auto index = world->free_head;
+    auto& slot = world->slots[index];
+    world->free_head = slot.next;
+    slot.next = no_slot;
+    slot.kind = kind;
+    return index;
+}
+
+void release_slot(ccb2_world* world, uint32_t index) {
+    auto& slot = world->slots[index];
+    const auto generation = slot.generation;
+    slot = Slot{};
+    // Never wrap: a saturated slot remains permanently unavailable.
+    if (generation == std::numeric_limits<uint32_t>::max()) {
+        slot.generation = generation;
+        return;
+    }
+    slot.generation = generation + 1;
+    slot.next = world->free_head;
+    world->free_head = index;
+}
+
+ccb2_handle make_handle(const ccb2_world* world, uint32_t index) {
+    return {world->id, index, world->slots[index].generation};
+}
+
+template<class Create>
+ccb2_status create_shape(ccb2_world* world, ccb2_handle body, float density, ccb2_handle* out, Create create) {
+    if (!world || !out || !density_valid(density)) return CCB2_INVALID_ARGUMENT;
+    auto* parent = lookup(world, body, Kind::body);
+    if (!parent) return CCB2_INVALID_HANDLE;
+    if (world->free_head == no_slot) return CCB2_CAPACITY;
+    auto def = b2DefaultShapeDef();
+    def.density = density;
+    const auto native = create(parent->body, &def);
+    if (!b2Shape_IsValid(native)) return CCB2_SOLVER_FAILURE;
+    const auto index = take_slot(world, Kind::shape);
+    auto& slot = world->slots[index];
+    slot.shape = native;
+    slot.parent = body.slot;
+    ++parent->children;
+    *out = make_handle(world, index);
+    return CCB2_OK;
+}
+}
+
+extern "C" {
+uint32_t ccb2_abi_version(void) { return CCB2_ABI_VERSION; }
+
+ccb2_status ccb2_create_world(ccb2_vec2 gravity, uint32_t capacity, ccb2_world** out) {
+    if (!out || !bounded(gravity, max_speed) || capacity == 0 || capacity > max_capacity) {
+        return CCB2_INVALID_ARGUMENT;
+    }
+    std::unique_ptr<ccb2_world> world(new (std::nothrow) ccb2_world);
+    if (!world) return CCB2_CAPACITY;
+    world->slots.reset(new (std::nothrow) Slot[capacity]);
+    if (!world->slots) return CCB2_CAPACITY;
+    world->id = allocate_world_id();
+    if (!world->id) return CCB2_CAPACITY;
+    world->capacity = capacity;
+    world->free_head = 0;
+    for (uint32_t i = 0; i + 1 < capacity; ++i) world->slots[i].next = i + 1;
+    auto def = b2DefaultWorldDef();
+    def.gravity = {gravity.x, gravity.y};
+    def.workerCount = 1;
+    world->native = b2CreateWorld(&def);
+    if (!b2World_IsValid(world->native)) return CCB2_SOLVER_FAILURE;
+    *out = world.release();
+    return CCB2_OK;
+}
+
+void ccb2_destroy_world(ccb2_world** world) {
+    if (!world || !*world) return;
+    std::unique_ptr<ccb2_world> owned(*world);
+    *world = nullptr;
+    // Box2D owns all underlying bodies/shapes and releases them here.
+    b2DestroyWorld(owned->native);
+}
+
+ccb2_status ccb2_step(ccb2_world* world, float dt, uint32_t substeps) {
+    if (!world || !std::isfinite(dt) || dt < 0.001f || dt > 0.25f || substeps == 0 || substeps > 16) {
+        return CCB2_INVALID_ARGUMENT;
+    }
+    b2World_Step(world->native, dt, static_cast<int>(substeps));
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_create_body(ccb2_world* world, const ccb2_body_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || !body_type_valid(desc->type)
+        || !bounded(desc->position, max_position) || !bounded(desc->angle, 6.283186f)) {
+        return CCB2_INVALID_ARGUMENT;
+    }
+    if (world->free_head == no_slot) return CCB2_CAPACITY;
+    auto def = b2DefaultBodyDef();
+    def.type = to_native_type(desc->type);
+    def.position = {desc->position.x, desc->position.y};
+    def.rotation = b2MakeRot(desc->angle);
+    const auto native = b2CreateBody(world->native, &def);
+    if (!b2Body_IsValid(native)) return CCB2_SOLVER_FAILURE;
+    const auto index = take_slot(world, Kind::body);
+    world->slots[index].body = native;
+    *out = make_handle(world, index);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_destroy_body(ccb2_world* world, ccb2_handle body) {
+    if (!world) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    if (slot->children != 0) return CCB2_DEPENDENCY;
+    const auto native = slot->body;
+    release_slot(world, body.slot);
+    b2DestroyBody(native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_create_circle(ccb2_world* world, ccb2_handle body, float radius, float density, ccb2_handle* out) {
+    if (!extent(radius)) return CCB2_INVALID_ARGUMENT;
+    return create_shape(world, body, density, out, [radius](b2BodyId parent, const b2ShapeDef* def) {
+        b2Circle circle{};
+        circle.radius = radius;
+        return b2CreateCircleShape(parent, def, &circle);
+    });
+}
+
+ccb2_status ccb2_create_box(ccb2_world* world, ccb2_handle body, float half_width, float half_height, float density, ccb2_handle* out) {
+    if (!extent(half_width) || !extent(half_height)) return CCB2_INVALID_ARGUMENT;
+    return create_shape(world, body, density, out, [half_width, half_height](b2BodyId parent, const b2ShapeDef* def) {
+        const auto polygon = b2MakeBox(half_width, half_height);
+        return b2CreatePolygonShape(parent, def, &polygon);
+    });
+}
+
+ccb2_status ccb2_destroy_shape(ccb2_world* world, ccb2_handle shape) {
+    if (!world) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, shape, Kind::shape);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = slot->shape;
+    --world->slots[slot->parent].children;
+    release_slot(world, shape.slot);
+    b2DestroyShape(native, true);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_set_velocity(ccb2_world* world, ccb2_handle body, ccb2_vec2 velocity) {
+    if (!world || !bounded(velocity, max_speed)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    b2Body_SetLinearVelocity(slot->body, {velocity.x, velocity.y});
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
+    if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!lookup(world, bodies[i], Kind::body)) return CCB2_INVALID_HANDLE;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto native = lookup(world, bodies[i], Kind::body)->body;
+        const auto position = b2Body_GetPosition(native);
+        const auto velocity = b2Body_GetLinearVelocity(native);
+        const auto rotation = b2Body_GetRotation(native);
+        out[i] = {{static_cast<float>(position.x), static_cast<float>(position.y)},
+            {velocity.x, velocity.y}, rotation.c, rotation.s};
+    }
+    return CCB2_OK;
+}
+}

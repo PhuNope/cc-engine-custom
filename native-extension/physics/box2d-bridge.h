@@ -1,0 +1,73 @@
+#ifndef COCOS_BOX2D_BRIDGE_H
+#define COCOS_BOX2D_BRIDGE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// ABI v1: single-threaded, synchronous, meters/radians, scalar float32.
+// Context pointers are trusted host-owned references, not serialized handles.
+// Never reuse a context pointer after destroy; no concurrent API calls.
+#define CCB2_ABI_VERSION 1u
+
+typedef struct ccb2_world ccb2_world;
+typedef enum ccb2_status {
+    CCB2_OK = 0,
+    CCB2_INVALID_ARGUMENT = 1,
+    CCB2_INVALID_HANDLE = 2,
+    CCB2_CAPACITY = 3,
+    CCB2_DEPENDENCY = 4,
+    CCB2_SOLVER_FAILURE = 5
+} ccb2_status;
+
+typedef enum ccb2_body_type {
+    CCB2_STATIC = 0,
+    CCB2_KINEMATIC = 1,
+    CCB2_DYNAMIC = 2
+} ccb2_body_type;
+
+typedef struct ccb2_handle {
+    uint64_t world;
+    uint32_t slot;
+    uint32_t generation;
+} ccb2_handle;
+
+typedef struct ccb2_vec2 {
+    float x;
+    float y;
+} ccb2_vec2;
+
+typedef struct ccb2_body_desc {
+    ccb2_body_type type;
+    ccb2_vec2 position;
+    float angle;
+} ccb2_body_desc;
+
+typedef struct ccb2_body_state {
+    ccb2_vec2 position;
+    ccb2_vec2 velocity;
+    float cosine;
+    float sine;
+} ccb2_body_state;
+
+uint32_t ccb2_abi_version(void);
+// Out parameters are written only on success. Capacity counts bodies + shapes.
+ccb2_status ccb2_create_world(ccb2_vec2 gravity, uint32_t capacity, ccb2_world** out);
+// Idempotent for a null context; sets the caller's pointer to null.
+void ccb2_destroy_world(ccb2_world** world);
+ccb2_status ccb2_step(ccb2_world* world, float dt, uint32_t substeps);
+ccb2_status ccb2_create_body(ccb2_world* world, const ccb2_body_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_destroy_body(ccb2_world* world, ccb2_handle body);
+ccb2_status ccb2_create_circle(ccb2_world* world, ccb2_handle body, float radius, float density, ccb2_handle* out);
+ccb2_status ccb2_create_box(ccb2_world* world, ccb2_handle body, float half_width, float half_height, float density, ccb2_handle* out);
+ccb2_status ccb2_destroy_shape(ccb2_world* world, ccb2_handle shape);
+ccb2_status ccb2_set_velocity(ccb2_world* world, ccb2_handle body, ccb2_vec2 velocity);
+// Validates the entire handle batch before writing any output.
+ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
