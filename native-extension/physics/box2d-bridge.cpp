@@ -365,6 +365,14 @@ ccb2_status ccb2_query_body_vector(ccb2_world* world, ccb2_handle body, uint32_t
     return CCB2_OK;
 }
 
+ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t type) {
+    if (!world || type > CCB2_DYNAMIC) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    b2Body_SetType(slot->body, to_native_type(static_cast<ccb2_body_type>(type)));
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {

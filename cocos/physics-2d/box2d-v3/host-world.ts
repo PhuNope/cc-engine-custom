@@ -41,6 +41,7 @@ export interface Box2DV3Host<W extends object> {
     readBodyProperties? (world: W, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]>;
     applyBodyAction? (world: W, body: Box2DV3NativeHandle, action: number, value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number;
     queryBodyVector? (world: W, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2>;
+    setBodyType? (world: W, body: Box2DV3NativeHandle, type: 0 | 1 | 2): number;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -87,7 +88,7 @@ export type Box2DV3BodyQuery =
 
 interface BodyResource {
     readonly kind: 'body';
-    readonly type: Box2DV3BodyType;
+    type: Box2DV3BodyType;
     readonly native: Box2DV3NativeHandle;
     children: number;
 }
@@ -467,6 +468,22 @@ export class Box2DV3HostWorld<W extends object> {
                     this.host.queryBodyVector!(world, resource.native, code, input), 'queryBodyVector')));
             });
             return result!;
+        });
+    }
+
+    get supportsBodyTypeChanges (): boolean { return typeof this.host.setBodyType === 'function'; }
+
+    setBodyType (handle: PhysicsHandle, type: Box2DV3BodyType): void {
+        this.run(() => {
+            check(this.supportsBodyTypeChanges, 'Box2D host does not support body type changes');
+            check(type === 'static' || type === 'kinematic' || type === 'dynamic', 'Invalid Box2D body type');
+            const body = this.body(handle);
+            if (body.type === type) return;
+            const code = type === 'static' ? 0 : type === 'kinematic' ? 1 : 2;
+            this.owner.mutateResource(handle, (world, resource) => this.call('setBodyType', () => {
+                this.status(this.host.setBodyType!(world, resource.native, code), 'setBodyType');
+            }));
+            body.type = type;
         });
     }
 

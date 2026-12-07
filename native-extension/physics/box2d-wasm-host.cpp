@@ -100,6 +100,9 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_query_body_vector(ccb2_world* world, const uint32
     if (code == CCB2_OK) { out[0] = value.x; out[1] = value.y; }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_body_type(ccb2_world* world, const uint32_t* body, uint32_t type) {
+    return body ? ccb2_set_body_type(world, decode(body), type) : CCB2_INVALID_ARGUMENT;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

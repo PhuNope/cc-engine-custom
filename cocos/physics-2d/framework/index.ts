@@ -92,3 +92,6 @@ export type { Box2DV3WasmModule, Box2DV3WasmContext } from '../box2d-v3/wasm-hos
 
 export { Box2DV3PhysicsWorld, Box2DV3UnsupportedError, createBox2DV3WorldPlugin } from '../box2d-v3/physics-world';
 export type { Box2DV3PhysicsWorldOptions, Box2DV3BodyScenePort } from '../box2d-v3/physics-world';
+
+export { Box2DV3RigidBody } from '../box2d-v3/rigid-body';
+export { createBox2DV3RigidBodyPlugin } from '../box2d-v3/component-plugin';

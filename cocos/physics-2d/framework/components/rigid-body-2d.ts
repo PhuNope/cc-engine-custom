@@ -85,13 +85,19 @@ export class RigidBody2D extends Component {
         return this._type;
     }
     set type (v: ERigidBody2DType) {
+        const previous = this._type;
         this._type = v;
-        if (this._body) {
-            if (v === ERigidBody2DType.Animated) {
-                this._body.setType(ERigidBody2DType.Kinematic);
-            } else {
-                this._body.setType(v);
+        try {
+            if (this._body) {
+                if (v === ERigidBody2DType.Animated) {
+                    this._body.setType(ERigidBody2DType.Kinematic);
+                } else {
+                    this._body.setType(v);
+                }
             }
+        } catch (error) {
+            this._type = previous;
+            throw error;
         }
     }
 
@@ -536,6 +542,12 @@ export class RigidBody2D extends Component {
             return this._body.getInertia();
         }
         return 0;
+    }
+
+    /** @engineInternal Snapshot serialized velocity without invoking the adapter
+     * getters during deferred initialization. Legacy velocity units are SI. */
+    _getPhysicsInitialVelocity (): { linear: IVec2Like; angular: number } {
+        return { linear: { x: this._linearVelocity.x, y: this._linearVelocity.y }, angular: this._angularVelocity };
     }
 
     /// COMPONENT LIFECYCLE ///

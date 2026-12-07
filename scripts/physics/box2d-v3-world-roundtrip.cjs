@@ -12,12 +12,18 @@ const hostWorld = url(source('physics-2d/box2d-v3/host-world.ts').replace("'../.
 const sync = url(source('physics-2d/box2d-v3/scene-sync.ts'));
 const ratio = source('physics-2d/framework/physics-types.ts').match(/export const PHYSICS_2D_PTM_RATIO\s*=\s*(\d+);/);
 assert.ok(ratio, 'Engine PTM ratio missing');
-const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';');
+const enumSource = source('physics-2d/framework/physics-types.ts').match(/export enum ERigidBody2DType\s*\{[\s\S]*?\n\}/);
+assert.ok(enumSource, 'Engine body type enum missing');
+const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + enumSource[0]);
 const ratioSource = () => ratio[1];
-const runtime = import(url(source('physics-2d/box2d-v3/physics-world.ts')
+const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
-    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')));
+    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';'));
+const runtime = import(worldUrl);
+const rigid = import(url(source('physics-2d/box2d-v3/rigid-body.ts')
+    .replace("from '../framework/physics-types';", 'from ' + JSON.stringify(types) + ';')
+    .replace("import { Box2DV3UnsupportedError } from './physics-world';", 'import { Box2DV3UnsupportedError } from ' + JSON.stringify(worldUrl) + ';')));
 const near = (v,e,t) => assert.ok(Number.isFinite(v) && Math.abs(v-e)<=t, 'Expected '+v+' near '+e);
 function scene(x,y,angle=0) {
     return { pose:{position:{x,y},angle}, writes:0,
@@ -169,6 +175,49 @@ function registerWorldTests(makeHost) {
             assert.throws(()=>world.applyBodyAction(floor,{kind:'torque',value:1,wake:true}),/dependency/);
             assert.throws(()=>world.queryBodyVector({...body},{kind:'worldCenter'}),/foreign/);
             nearVec(query('localCenter'),0,0);
+        }finally{world.close();}
+    });
+
+    test('concrete IRigidBody2D adapter: deferred lifecycle, SI velocity, type switching and Node pose', async () => {
+        const { Box2DV3PhysicsWorld } = await runtime;
+        const { Box2DV3RigidBody } = await rigid;
+        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:12,solverSubsteps:4});
+        const tasks=[];
+        const drain=()=>{while(tasks.length)tasks.shift()();};
+        const node={worldPosition:{x:0,y:128,z:7},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},
+            setWorldRotationFromEuler(x,y,z){this.worldRotation={x:0,y:0,z:Math.sin(z*Math.PI/360),w:Math.cos(z*Math.PI/360)};}};
+        const component={node,type:2,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,_getPhysicsInitialVelocity:()=>({linear:{x:2,y:0},angular:0})};
+        const body=new Box2DV3RigidBody(world,task=>tasks.push(task));
+        try{
+            body.initialize(component);
+            assert.equal(body.impl,null);assert.equal(body.getLinearVelocity({x:0,y:0}).x,2);
+            body.onEnable();drain();
+            const handle=body.impl;assert.ok(handle);assert.equal(body.isActive(),true);
+            near(body.getLinearVelocity({x:0,y:0}).x,2,.001);
+            const shape=world.createCircle(handle,16,1);
+            body.setLinearVelocity({x:1,y:0});
+            body.applyLinearImpulseToCenter({x:body.getMass(),y:0},true);
+            near(body.getLinearVelocity({x:0,y:0}).x,2,.001);
+            world.step(1/60);world.syncPhysicsToScene();
+            assert.ok(node.worldPosition.x>0);assert.equal(node.worldPosition.z,7);
+            body.onDisable();drain();assert.equal(body.isActive(),false);
+            body.setLinearVelocity({x:3,y:0});
+            body.onEnable();drain();assert.equal(body.impl,handle);
+            near(body.getLinearVelocity({x:0,y:0}).x,3,.001);
+            component.type=0;body.setType(0);
+            assert.equal(body.getMass(),0);
+            node.worldPosition={x:64,y:128,z:7};world.syncSceneToPhysics();
+            near(world.readBody(handle).position.x,64,.001);
+            component.type=1;body.setType(1);body.setLinearVelocity({x:1,y:0});
+            world.step(1/60);world.syncPhysicsToScene();assert.ok(node.worldPosition.x>64);
+            component.type=2;body.setType(2);assert.ok(body.getMass()>0);
+            component.type=3;assert.throws(()=>body.setType(1),/Animated/);component.type=2;
+            world.destroyShape(shape);body.onDestroy();drain();assert.equal(body.impl,null);
+            body.onDestroy();drain();
+            const abandoned=new Box2DV3RigidBody(world,task=>tasks.push(task));
+            abandoned.initialize(component);abandoned.onEnable();abandoned.onDestroy();drain();assert.equal(abandoned.impl,null);
         }finally{world.close();}
     });
 

@@ -118,6 +118,7 @@ ccb2_status ccb2_apply_body_action(ccb2_world* world, ccb2_handle body, uint32_t
     ccb2_vec2 value, ccb2_vec2 point, uint32_t wake);
 ccb2_status ccb2_query_body_vector(ccb2_world* world, ccb2_handle body, uint32_t query,
     ccb2_vec2 input, ccb2_vec2* out);
+ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t type);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

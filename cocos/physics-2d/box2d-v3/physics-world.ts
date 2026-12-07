@@ -16,7 +16,7 @@ export interface Box2DV3PhysicsWorldOptions {
 }
 export type Box2DV3BodyScenePort = Pick<Box2DV3SceneBinding, 'readPose' | 'writePose'>;
 interface BodyEntry {
-    readonly type: Box2DV3BodyType;
+    type: Box2DV3BodyType;
     readonly shapes: Set<PhysicsHandle>;
 }
 type Phase = 'idle' | 'busy' | 'faulted' | 'closed';
@@ -109,10 +109,11 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
             const initial = { position: { x: pose.position.x, y: pose.position.y },
                 angle: Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle)) };
             const body = this.hostWorld.createBody(type, initial.position, initial.angle);
-            this.bodies.set(body, { type, shapes: new Set() });
+            const entry: BodyEntry = { type, shapes: new Set() };
+            this.bodies.set(body, entry);
             try {
                 this.sync.attach(body, {
-                    authority: type === 'static' ? 'scene' : 'solver',
+                    get authority () { return entry.type === 'static' ? 'scene' : 'solver'; },
                     readPose: () => scene.readPose(),
                     writePose: value => scene.writePose(value),
                 }, initial);
@@ -212,6 +213,16 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         return this.run(() => {
             this.body(body);
             return this.hostWorld.queryBodyVector(body, query);
+        });
+    }
+
+    get supportsBodyTypeChanges (): boolean { return this.hostWorld.supportsBodyTypeChanges; }
+
+    setBodyType (body: PhysicsHandle, type: Box2DV3BodyType): void {
+        this.run(() => {
+            const entry = this.body(body);
+            this.hostWorld.setBodyType(body, type);
+            entry.type = type;
         });
     }
 
