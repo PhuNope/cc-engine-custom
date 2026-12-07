@@ -40,6 +40,6 @@ jobs:
       - name: Verify prepared source against pinned inventory
         run: node scripts/physics/verify-native-sources.cjs .physics-prepared
       - name: Configure isolated scalar native smoke
-        run: cmake -S native-extension/physics -B .physics-build -DCMAKE_BUILD_TYPE=Release "-DCOCOS_PHYSICS_SOURCE_DIR=${{ github.workspace }}/.physics-prepared"
+        run: cmake -S native-extension/physics -B .physics-build -DCMAKE_BUILD_TYPE=Release "-DCOCOS_PHYSICS_BUILD_NODE_HOST=${{ runner.os == 'Linux' }}" "-DCOCOS_PHYSICS_SOURCE_DIR=${{ github.workspace }}/.physics-prepared"
       - run: cmake --build .physics-build --config Release --parallel 2
       - run: ctest --test-dir .physics-build -C Release --output-on-failure

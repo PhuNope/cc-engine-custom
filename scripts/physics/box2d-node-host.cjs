@@ -1,0 +1,58 @@
+'use strict';
+// Node-only test transport. Keep this outside the game's feature graph.
+const path = require('node:path');
+const { isMainThread } = require('node:worker_threads');
+const assert = require('node:assert/strict');
+
+const Op = Object.freeze({
+    abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
+    createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
+    setVelocity: 9, readBodies: 10,
+});
+
+function words(h) {
+    const result = [h.worldHi, h.worldLo, h.slot, h.generation];
+    assert.ok(result.every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff), 'Invalid native handle words');
+    return result;
+}
+function handle(value) {
+    const [worldHi, worldLo, slot, generation] = value;
+    return { worldHi, worldLo, slot, generation };
+}
+function unpack(result, project = x => x) {
+    const [status, value] = result;
+    return status === 0 ? { status, value: project(value) } : { status };
+}
+
+function loadBox2DNodeHost(addonPath) {
+    assert.ok(isMainThread, 'Box2D test host requires the Node main thread');
+    assert.ok(typeof addonPath === 'string' && path.isAbsolute(addonPath), 'Explicit absolute addon path required');
+    const { invoke } = require(addonPath);
+    const call = (op, ...args) => invoke(op, ...args);
+    return Object.freeze({
+        abiVersion: () => call(Op.abi),
+        createWorld: (gravity, capacity) => unpack(call(Op.createWorld, gravity.x, gravity.y, capacity)),
+        destroyWorld: world => call(Op.destroyWorld, world),
+        step: (world, dt, substeps) => call(Op.step, world, dt, substeps),
+        createBody: (world, type, position, angle) => unpack(call(Op.createBody, world, type, position.x, position.y, angle), handle),
+        createCircle: (world, body, radius, density) => unpack(call(Op.createCircle, world, ...words(body), radius, density), handle),
+        createBox: (world, body, x, y, density) => unpack(call(Op.createBox, world, ...words(body), x, y, density), handle),
+        destroyBody: (world, body) => call(Op.destroyBody, world, ...words(body)),
+        destroyShape: (world, shape) => call(Op.destroyShape, world, ...words(shape)),
+        setVelocity: (world, body, velocity) => call(Op.setVelocity, world, ...words(body), velocity.x, velocity.y),
+        readBodies: (world, bodies) => {
+            assert.ok(Array.isArray(bodies) && bodies.length <= 65536, 'Invalid native read batch');
+            const packed = new Uint32Array(bodies.length * 4);
+            for (let i = 0; i < bodies.length; i++) packed.set(words(bodies[i]), i * 4);
+            return unpack(call(Op.readBodies, world, packed), data => {
+                assert.equal(data.length, bodies.length * 6);
+                return bodies.map((_, i) => {
+                    const j = i * 6;
+                    return { position: { x: data[j], y: data[j + 1] },
+                        velocity: { x: data[j + 2], y: data[j + 3] }, cosine: data[j + 4], sine: data[j + 5] };
+                });
+            });
+        },
+    });
+}
+module.exports = { loadBox2DNodeHost };

@@ -1,0 +1,215 @@
+// Test-only Node-API host for the real C ABI. Not part of game builds.
+#include "box2d-bridge.h"
+#include <node_api.h>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+constexpr uint32_t max_batch = 65536;
+constexpr napi_type_tag context_tag{0xa143992b3d7521c1ULL, 0x8e04c1303ef7d621ULL};
+
+struct Context {
+    ccb2_world* world = nullptr;
+    ~Context() { ccb2_destroy_world(&world); }
+};
+
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+void checked(napi_status status) {
+    require(status == napi_ok, "Node-API call failed");
+}
+napi_value number(napi_env env, double value) {
+    napi_value result;
+    checked(napi_create_double(env, value, &result));
+    return result;
+}
+double read_number(napi_env env, napi_value value) {
+    double result;
+    checked(napi_get_value_double(env, value, &result));
+    require(std::isfinite(result), "Expected finite number");
+    return result;
+}
+uint32_t read_uint(napi_env env, napi_value value) {
+    const double n = read_number(env, value);
+    require(n >= 0 && n <= 4294967295.0 && std::floor(n) == n, "Expected uint32");
+    return static_cast<uint32_t>(n);
+}
+float read_float(napi_env env, napi_value value) {
+    const double n = read_number(env, value);
+    require(std::abs(n) <= std::numeric_limits<float>::max(), "Expected float32");
+    return static_cast<float>(n);
+}
+napi_value array(napi_env env, size_t count) {
+    napi_value result;
+    checked(napi_create_array_with_length(env, count, &result));
+    return result;
+}
+void put(napi_env env, napi_value target, uint32_t index, napi_value value) {
+    checked(napi_set_element(env, target, index, value));
+}
+void put_number(napi_env env, napi_value target, uint32_t index, double value) {
+    put(env, target, index, number(env, value));
+}
+napi_value result(napi_env env, ccb2_status status, napi_value value = nullptr) {
+    auto out = array(env, value ? 2 : 1);
+    put_number(env, out, 0, status);
+    if (value) put(env, out, 1, value);
+    return out;
+}
+ccb2_handle decode_handle(const uint32_t* words) {
+    return {(static_cast<uint64_t>(words[0]) << 32) | words[1], words[2], words[3]};
+}
+napi_value handle_result(napi_env env, ccb2_status status, ccb2_handle handle) {
+    if (status != CCB2_OK) return result(env, status);
+    auto words = array(env, 4);
+    put_number(env, words, 0, static_cast<uint32_t>(handle.world >> 32));
+    put_number(env, words, 1, static_cast<uint32_t>(handle.world));
+    put_number(env, words, 2, handle.slot);
+    put_number(env, words, 3, handle.generation);
+    return result(env, status, words);
+}
+void finalize_context(napi_env, void* data, void*) {
+    delete static_cast<Context*>(data);
+}
+Context* context(napi_env env, napi_value value) {
+    bool tagged = false;
+    checked(napi_check_object_type_tag(env, value, &context_tag, &tagged));
+    require(tagged, "Invalid Box2D host context");
+    void* data = nullptr;
+    checked(napi_unwrap(env, value, &data));
+    require(data != nullptr, "Invalid Box2D host context");
+    return static_cast<Context*>(data);
+}
+
+// Wire operations are private to the test host. Numeric parameters only;
+// handles are four exact uint32 words and read batches use Uint32Array.
+enum Op : uint32_t {
+    abi, create_world, destroy_world, step, create_body, create_circle,
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies
+};
+
+napi_value dispatch(napi_env env, napi_callback_info info) {
+    try {
+        napi_value args[10]{};
+        size_t argc = 10;
+        checked(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+        require(argc >= 1, "Missing Box2D host operation");
+        const uint32_t op = read_uint(env, args[0]);
+        const auto arity = [&](size_t expected) { require(argc == expected, "Invalid Box2D host arity"); };
+        const auto u = [&](size_t i) { return read_uint(env, args[i]); };
+        const auto f = [&](size_t i) { return read_float(env, args[i]); };
+        const auto h = [&](size_t i) {
+            uint32_t words[] = {u(i), u(i + 1), u(i + 2), u(i + 3)};
+            return decode_handle(words);
+        };
+
+        if (op == abi) {
+            arity(1);
+            return number(env, ccb2_abi_version());
+        }
+        if (op == create_world) {
+            arity(4);
+            auto owned = std::make_unique<Context>();
+            const auto status = ccb2_create_world({f(1), f(2)}, u(3), &owned->world);
+            if (status != CCB2_OK) return result(env, status);
+            napi_value object;
+            checked(napi_create_object(env, &object));
+            checked(napi_type_tag_object(env, object, &context_tag));
+            checked(napi_wrap(env, object, owned.get(), finalize_context, nullptr, nullptr));
+            owned.release();
+            return result(env, status, object);
+        }
+
+        require(argc >= 2, "Missing Box2D host context");
+        auto* ctx = context(env, args[1]);
+        if (op == destroy_world) {
+            arity(2);
+            ccb2_destroy_world(&ctx->world);
+            napi_value undefined;
+            checked(napi_get_undefined(env, &undefined));
+            return undefined;
+        }
+        require(ctx->world != nullptr, "Box2D host context closed");
+        auto* world = ctx->world;
+        ccb2_handle created{};
+        switch (op) {
+            case step:
+                arity(4);
+                return number(env, ccb2_step(world, f(2), u(3)));
+            case create_body: {
+                arity(6);
+                const auto type = u(2);
+                require(type <= 2, "Invalid Box2D body type");
+                const ccb2_body_desc desc{static_cast<ccb2_body_type>(type), {f(3), f(4)}, f(5)};
+                const auto status = ccb2_create_body(world, &desc, &created);
+                return handle_result(env, status, created);
+            }
+            case create_circle: {
+                arity(8);
+                const auto status = ccb2_create_circle(world, h(2), f(6), f(7), &created);
+                return handle_result(env, status, created);
+            }
+            case create_box: {
+                arity(9);
+                const auto status = ccb2_create_box(world, h(2), f(6), f(7), f(8), &created);
+                return handle_result(env, status, created);
+            }
+            case destroy_body:
+                arity(6);
+                return number(env, ccb2_destroy_body(world, h(2)));
+            case destroy_shape:
+                arity(6);
+                return number(env, ccb2_destroy_shape(world, h(2)));
+            case set_velocity:
+                arity(8);
+                return number(env, ccb2_set_velocity(world, h(2), {f(6), f(7)}));
+            case read_bodies: {
+                arity(3);
+                napi_typedarray_type type;
+                size_t length = 0, offset = 0;
+                void* data = nullptr;
+                napi_value buffer;
+                checked(napi_get_typedarray_info(env, args[2], &type, &length, &data, &buffer, &offset));
+                require(type == napi_uint32_array && length % 4 == 0 && length / 4 <= max_batch
+                    && (length == 0 || data != nullptr), "Invalid Box2D read batch");
+                const auto count = static_cast<uint32_t>(length / 4);
+                std::vector<ccb2_handle> handles(count);
+                std::vector<ccb2_body_state> states(count);
+                const auto* words = static_cast<const uint32_t*>(data);
+                for (uint32_t i = 0; i < count; ++i) handles[i] = decode_handle(words + i * 4);
+                const auto status = ccb2_read_bodies(world, handles.data(), count, states.data());
+                if (status != CCB2_OK) return result(env, status);
+                auto out = array(env, static_cast<size_t>(count) * 6);
+                for (uint32_t i = 0; i < count; ++i) {
+                    const auto& s = states[i];
+                    const double values[] = {s.position.x, s.position.y, s.velocity.x, s.velocity.y, s.cosine, s.sine};
+                    for (uint32_t j = 0; j < 6; ++j) put_number(env, out, i * 6 + j, values[j]);
+                }
+                return result(env, status, out);
+            }
+            default: throw std::runtime_error("Unknown Box2D host operation");
+        }
+    } catch (const std::exception& error) {
+        napi_throw_error(env, nullptr, error.what());
+        return nullptr;
+    } catch (...) {
+        napi_throw_error(env, nullptr, "Unknown native Box2D host failure");
+        return nullptr;
+    }
+}
+
+napi_value initialize(napi_env env, napi_value exports) {
+    napi_value function;
+    if (napi_create_function(env, "invoke", NAPI_AUTO_LENGTH, dispatch, nullptr, &function) != napi_ok
+        || napi_set_named_property(env, exports, "invoke", function) != napi_ok) {
+        napi_throw_error(env, nullptr, "Unable to initialize Box2D test host");
+        return nullptr;
+    }
+    return exports;
+}
+}
+NAPI_MODULE(NODE_GYP_MODULE_NAME, initialize)
