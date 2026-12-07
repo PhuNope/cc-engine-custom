@@ -1,0 +1,309 @@
+import { PhysicsWorldOwner } from '../../physics-shared/world-lifecycle';
+import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
+
+/** Projection of native ABI v1. Split the uint64 world cookie into exact
+ * uint32 words; never convert it to a JS number or expose raw Box2D IDs. */
+export interface Box2DV3NativeHandle {
+    readonly worldHi: number;
+    readonly worldLo: number;
+    readonly slot: number;
+    readonly generation: number;
+}
+
+export interface Box2DV3Vec2 { readonly x: number; readonly y: number }
+export interface Box2DV3NativeState {
+    readonly position: Box2DV3Vec2;
+    readonly velocity: Box2DV3Vec2;
+    readonly cosine: number;
+    readonly sine: number;
+}
+export interface Box2DV3HostResult<T> { readonly status: number; readonly value?: T }
+
+/** Trusted synchronous host binding. A JSB or WASM implementation marshals
+ * the C ABI structs, owns the context pointer, and releases temporary memory. */
+export interface Box2DV3Host<W extends object> {
+    abiVersion (): number;
+    createWorld (gravity: Box2DV3Vec2, capacity: number): Box2DV3HostResult<W>;
+    destroyWorld (world: W): void;
+    step (world: W, dt: number, substeps: number): number;
+    createBody (world: W, type: 0 | 1 | 2, position: Box2DV3Vec2, angle: number): Box2DV3HostResult<Box2DV3NativeHandle>;
+    createCircle (world: W, body: Box2DV3NativeHandle, radius: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle>;
+    createBox (world: W, body: Box2DV3NativeHandle, halfWidth: number, halfHeight: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle>;
+    destroyBody (world: W, body: Box2DV3NativeHandle): number;
+    destroyShape (world: W, shape: Box2DV3NativeHandle): number;
+    setVelocity (world: W, body: Box2DV3NativeHandle, velocity: Box2DV3Vec2): number;
+    readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
+}
+
+export interface Box2DV3WorldConfig {
+    readonly gravity: Box2DV3Vec2;
+    /** Game units per meter; explicitly choose the project's conversion. */
+    readonly unitsPerMeter: number;
+    readonly capacity: number;
+    readonly solverSubsteps: number;
+}
+export type Box2DV3BodyType = 'static' | 'kinematic' | 'dynamic';
+export interface Box2DV3BodyState {
+    readonly position: Box2DV3Vec2;
+    readonly velocity: Box2DV3Vec2;
+    readonly angle: number;
+}
+interface BodyResource {
+    readonly kind: 'body';
+    readonly native: Box2DV3NativeHandle;
+    children: number;
+}
+interface ShapeResource {
+    readonly kind: 'shape';
+    readonly native: Box2DV3NativeHandle;
+    readonly parent: BodyResource;
+}
+type Resource = BodyResource | ShapeResource;
+type Phase = 'idle' | 'busy' | 'faulted' | 'closed';
+
+function check (condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(message);
+}
+function uint32 (value: number): boolean {
+    return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+}
+function scalar (value: number, min: number, max: number, label: string): number {
+    check(Number.isFinite(value), 'Invalid Box2D ' + label);
+    const rounded = Math.fround(value);
+    check(rounded >= Math.fround(min) && rounded <= Math.fround(max), 'Invalid Box2D ' + label);
+    return rounded;
+}
+function boundedInt (value: number, min: number, max: number, label: string): number {
+    check(Number.isInteger(value) && value >= min && value <= max, 'Invalid Box2D ' + label);
+    return value;
+}
+
+export class Box2DV3HostError extends Error {
+    constructor (readonly operation: string, readonly status: number) {
+        super('Box2D host ' + operation + ' failed: ' + status);
+        this.name = 'Box2DV3HostError';
+    }
+}
+
+/** Composes the shared owner with the native ABI. This is not yet an
+ * IPhysicsWorld implementation or an automatically registered backend. */
+export class Box2DV3HostWorld<W extends object> {
+    private readonly owner: PhysicsWorldOwner<W, Resource>;
+    private readonly scale: number;
+    private readonly capacity: number;
+    private readonly substeps: number;
+    private phase: Phase = 'idle';
+    private cookie: { hi: number; lo: number } | undefined;
+    private readonly nativeKeys = new Set<string>();
+
+    constructor (private readonly host: Box2DV3Host<W>, config: Box2DV3WorldConfig) {
+        check(host.abiVersion() === 1, 'Unsupported Box2D host ABI');
+        check(Number.isFinite(config.unitsPerMeter) && config.unitsPerMeter >= 0.001
+            && config.unitsPerMeter <= 1000000, 'Invalid Box2D unitsPerMeter');
+        this.scale = config.unitsPerMeter;
+        this.capacity = boundedInt(config.capacity, 1, 65536, 'capacity');
+        this.substeps = boundedInt(config.solverSubsteps, 1, 16, 'solver substeps');
+        const gravity = this.toMeters(config.gravity, 1000, 'gravity');
+        this.owner = new PhysicsWorldOwner<W, Resource>({
+            createWorld: () => this.call('createWorld', () => {
+                const world = this.value(host.createWorld(gravity, this.capacity), 'createWorld');
+                check(world !== null && typeof world === 'object'
+                    && typeof (world as { then?: unknown }).then !== 'function', 'Invalid Box2D world context');
+                return world;
+            }),
+            stepWorld: (world, dt) => this.call('step', () => this.status(host.step(world, dt, this.substeps), 'step')),
+            destroyWorld: world => {
+                check(host.destroyWorld(world) === undefined, 'Box2D destroyWorld must be synchronous');
+            },
+        }, this.capacity);
+    }
+
+    private run<T> (operation: () => T): T {
+        check(this.phase === 'idle', 'Box2D world unavailable: ' + this.phase);
+        this.phase = 'busy';
+        try {
+            return operation();
+        } finally {
+            if (this.phase === 'busy') this.phase = 'idle';
+        }
+    }
+
+    private call<T> (operation: string, invoke: () => T): T {
+        try {
+            return invoke();
+        } catch (error) {
+            this.phase = 'faulted';
+            if (error instanceof Error) throw error;
+            throw new Error('Box2D host ' + operation + ' failed');
+        }
+    }
+
+    private status (status: number, operation: string): void {
+        check(Number.isInteger(status) && status >= 0 && status <= 5, 'Invalid Box2D host status');
+        if (status !== 0) throw new Box2DV3HostError(operation, status);
+    }
+
+    private value<T> (result: Box2DV3HostResult<T>, operation: string): T {
+        check(result !== null && typeof result === 'object', 'Invalid Box2D host result');
+        this.status(result.status, operation);
+        check(result.value !== undefined && result.value !== null, 'Missing Box2D host result');
+        return result.value;
+    }
+
+    private toMeters (value: Box2DV3Vec2, bound: number, label: string): Box2DV3Vec2 {
+        return { x: scalar(value.x / this.scale, -bound, bound, label), y: scalar(value.y / this.scale, -bound, bound, label) };
+    }
+
+    private fromMeters (value: Box2DV3Vec2): Box2DV3Vec2 {
+        check(Number.isFinite(value.x) && Number.isFinite(value.y), 'Invalid Box2D body state');
+        const x = value.x * this.scale, y = value.y * this.scale;
+        check(Number.isFinite(x) && Number.isFinite(y), 'Invalid Box2D converted body state');
+        return Object.freeze({ x, y });
+    }
+
+    private key (handle: Box2DV3NativeHandle): string {
+        return handle.slot + ':' + handle.generation;
+    }
+
+    private acceptHandle (handle: Box2DV3NativeHandle): Box2DV3NativeHandle {
+        check(uint32(handle.worldHi) && uint32(handle.worldLo) && (handle.worldHi !== 0 || handle.worldLo !== 0)
+            && uint32(handle.slot) && handle.slot < this.capacity
+            && uint32(handle.generation) && handle.generation !== 0, 'Invalid Box2D native handle');
+        if (this.cookie) {
+            check(this.cookie.hi === handle.worldHi && this.cookie.lo === handle.worldLo, 'Foreign Box2D native world cookie');
+        } else {
+            this.cookie = { hi: handle.worldHi, lo: handle.worldLo };
+        }
+        const key = this.key(handle);
+        check(!this.nativeKeys.has(key), 'Duplicate Box2D native handle');
+        this.nativeKeys.add(key);
+        return Object.freeze({ worldHi: handle.worldHi, worldLo: handle.worldLo, slot: handle.slot, generation: handle.generation });
+    }
+
+    private body (handle: PhysicsHandle): BodyResource {
+        let body: BodyResource | undefined;
+        this.owner.readResource(handle, (_, resource) => {
+            check(resource.kind === 'body', 'Expected Box2D body handle');
+            body = resource;
+        });
+        return body!;
+    }
+
+    createBody (type: Box2DV3BodyType, position: Box2DV3Vec2, angle: number): PhysicsHandle {
+        return this.run(() => {
+            check(type === 'static' || type === 'kinematic' || type === 'dynamic', 'Invalid Box2D body type');
+            const nativeType = type === 'static' ? 0 : type === 'kinematic' ? 1 : 2;
+            const p = this.toMeters(position, 10000, 'position');
+            const a = scalar(angle, -6.283186, 6.283186, 'angle');
+            return this.owner.createResource(world => this.call('createBody', () => ({
+                kind: 'body', children: 0, native: this.acceptHandle(this.value(this.host.createBody(world, nativeType, p, a), 'createBody')),
+            })), (world, resource) => {
+                this.call('destroyBody', () => {
+                    this.status(this.host.destroyBody(world, resource.native), 'destroyBody');
+                    this.nativeKeys.delete(this.key(resource.native));
+                });
+            });
+        });
+    }
+
+    private shape (body: BodyResource, create: (world: W, native: Box2DV3NativeHandle) => Box2DV3HostResult<Box2DV3NativeHandle>): PhysicsHandle {
+        const handle = this.owner.createResource(world => this.call('createShape', () => ({
+            kind: 'shape', parent: body, native: this.acceptHandle(this.value(create(world, body.native), 'createShape')),
+        })), (world, resource) => {
+            check(resource.kind === 'shape', 'Expected Box2D shape resource');
+            this.call('destroyShape', () => {
+                this.status(this.host.destroyShape(world, resource.native), 'destroyShape');
+                this.nativeKeys.delete(this.key(resource.native));
+                --resource.parent.children;
+            });
+        });
+        ++body.children;
+        return handle;
+    }
+
+    createCircle (body: PhysicsHandle, radius: number, density: number): PhysicsHandle {
+        return this.run(() => {
+            const r = scalar(radius / this.scale, 0.01, 100, 'radius');
+            const d = scalar(density, 0, 10000, 'density');
+            check(d > 0, 'Invalid Box2D density');
+            return this.shape(this.body(body), (world, native) => this.host.createCircle(world, native, r, d));
+        });
+    }
+
+    createBox (body: PhysicsHandle, halfWidth: number, halfHeight: number, density: number): PhysicsHandle {
+        return this.run(() => {
+            const x = scalar(halfWidth / this.scale, 0.01, 100, 'half width');
+            const y = scalar(halfHeight / this.scale, 0.01, 100, 'half height');
+            const d = scalar(density, 0, 10000, 'density');
+            check(d > 0, 'Invalid Box2D density');
+            return this.shape(this.body(body), (world, native) => this.host.createBox(world, native, x, y, d));
+        });
+    }
+
+    destroyBody (handle: PhysicsHandle): void {
+        this.run(() => {
+            check(this.body(handle).children === 0, 'Box2D body still owns shapes');
+            this.owner.destroyResource(handle);
+        });
+    }
+
+    destroyShape (handle: PhysicsHandle): void {
+        this.run(() => {
+            this.owner.readResource(handle, (_, resource) => { check(resource.kind === 'shape', 'Expected Box2D shape handle'); });
+            this.owner.destroyResource(handle);
+        });
+    }
+
+    setVelocity (handle: PhysicsHandle, velocity: Box2DV3Vec2): void {
+        this.run(() => {
+            const v = this.toMeters(velocity, 1000, 'velocity');
+            this.body(handle);
+            this.owner.mutateResource(handle, (world, resource) => this.call('setVelocity', () => {
+                this.status(this.host.setVelocity(world, resource.native, v), 'setVelocity');
+            }));
+        });
+    }
+
+    stepFixed (dt: number): void {
+        this.run(() => {
+            this.owner.stepFixed(scalar(dt, 0.001, 0.25, 'tick'));
+        });
+    }
+
+    readBodies (handles: readonly PhysicsHandle[]): readonly Box2DV3BodyState[] {
+        return this.run(() => {
+            let result: readonly Box2DV3BodyState[] = [];
+            this.owner.readResources(handles, (world, resources) => {
+                const native = resources.map(resource => {
+                    check(resource.kind === 'body', 'Expected Box2D body handle');
+                    return resource.native;
+                });
+                if (native.length === 0) return;
+                result = this.call('readBodies', () => {
+                    const states = this.value(this.host.readBodies(world, native), 'readBodies');
+                    check(Array.isArray(states) && states.length === native.length, 'Invalid Box2D body state count');
+                    return Object.freeze(Array.from(states, state => {
+                        check(Number.isFinite(state.cosine) && Number.isFinite(state.sine)
+                            && Math.abs(state.cosine * state.cosine + state.sine * state.sine - 1) <= 0.001,
+                        'Invalid Box2D rotation');
+                        return Object.freeze({ position: this.fromMeters(state.position),
+                            velocity: this.fromMeters(state.velocity), angle: Math.atan2(state.sine, state.cosine) });
+                    }));
+                });
+            });
+            return result;
+        });
+    }
+
+    close (): void {
+        if (this.phase === 'closed') return;
+        check(this.phase !== 'busy', 'Cannot close an active Box2D world');
+        this.phase = 'busy';
+        try {
+            this.owner.close();
+        } finally {
+            this.nativeKeys.clear();
+            this.phase = 'closed';
+        }
+    }
+}

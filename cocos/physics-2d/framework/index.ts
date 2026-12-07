@@ -79,3 +79,7 @@ export type { Physics2DOperation } from './physics-selector';
 
 export { PhysicsWorldOwner as Physics2DWorldOwner } from '../../physics-shared/world-lifecycle';
 export type { PhysicsWorldPort as Physics2DWorldPort, PhysicsHandle as Physics2DWorldHandle } from '../../physics-shared/world-lifecycle';
+
+export { Box2DV3HostWorld, Box2DV3HostError } from '../box2d-v3/host-world';
+export type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState,
+    Box2DV3WorldConfig, Box2DV3BodyType, Box2DV3BodyState, Box2DV3Vec2 } from '../box2d-v3/host-world';

@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: node --test scripts/feature-clipping/feature-plan.test.cjs
-      - run: node --test scripts/physics/physics-backend-plugin.test.cjs scripts/physics/world-lifecycle.test.cjs
+      - run: node --test scripts/physics/physics-backend-plugin.test.cjs scripts/physics/world-lifecycle.test.cjs scripts/physics/box2d-v3-host.test.cjs
       - run: node --test scripts/shader-precompile/shader-plan.test.cjs
       - run: node --test scripts/shader-precompile/shader-artifacts.test.cjs
       - run: node --test scripts/shader-precompile/spirv-artifact-cache.test.cjs

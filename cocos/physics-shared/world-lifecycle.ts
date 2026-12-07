@@ -254,6 +254,14 @@ export class PhysicsWorldOwner<W extends object, R extends object> {
         this.callback(() => read(this.world, resource.value));
     }
 
+    /** Validate the complete batch before borrowing any resource. */
+    readResources (handles: readonly PhysicsHandle[], read: (world: W, values: readonly R[]) => void): void {
+        this.requireIdle();
+        check(handles.length <= this.capacity, 'Physics read batch capacity exceeded');
+        const values = handles.map(handle => this.handles.get(handle).value);
+        this.callback(() => read(this.world, values));
+    }
+
     private enqueue (operation: () => void): void {
         this.requireMutable();
         try {
