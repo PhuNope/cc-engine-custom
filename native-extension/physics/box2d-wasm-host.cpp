@@ -209,6 +209,31 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_query_shapes(ccb2_world* world, uint32_t kind, fl
     *count = size;
     return CCB2_OK;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_distance_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float ax, float ay, float bx, float by, float length, uint32_t collide, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_distance_joint_desc desc{{ax, ay}, {bx, by}, length, collide};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_distance_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
+    return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_distance_joint_length(ccb2_world* world, const uint32_t* joint, float length) {
+    return joint ? ccb2_set_distance_joint_length(world, decode(joint), length) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_distance_joint(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_distance_joint_state state{};
+    const auto code = ccb2_read_distance_joint(world, decode(joint), &state);
+    if (code == CCB2_OK) {
+        out[0] = state.rest_length;
+        out[1] = state.current_length;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

@@ -686,6 +686,78 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('distance joint transport and dual-parent world ownership', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={localAnchorA:{x:0,y:-ratio/2},localAnchorB:{x:0,y:ratio/2},length:2*ratio,collideConnected:false};
+        try{
+            assert.equal(world.supportsDistanceJoints,true);
+            const a=world.createBody('static',scene(0,0));
+            const b=world.createBody('dynamic',scene(0,-3*ratio));
+            const c=world.createBody('static',scene(10*ratio,0));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setBodyControl(b,{property:'fixedRotation',value:true});
+            assert.throws(()=>world.createDistanceJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createDistanceJoint(a,c,desc),/dependency/);
+            assert.throws(()=>world.createDistanceJoint(a,b,{...desc,length:0}),/length/);
+            assert.throws(()=>world.createDistanceJoint(a,b,{...desc,collideConnected:1}),/collideConnected/);
+            world.setBodyControl(b,{property:'enabled',value:false});
+            assert.throws(()=>world.createDistanceJoint(a,b,desc),/dependency/);
+            world.setBodyControl(b,{property:'enabled',value:true});
+            const joint=world.createDistanceJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.destroyBody(b),/owns shapes/);
+            assert.throws(()=>world.destroyShape(joint),/shape/);
+            assert.throws(()=>world.readDistanceJoint(shape),/joint/);
+            world.setGravity({x:0,y:-10});
+            for(let i=0;i<180;i++)world.step(1/60);
+            const state=world.readDistanceJoint(joint);
+            assert.ok(Object.isFrozen(state));
+            near(state.restLength,2*ratio,.001*ratio);
+            near(state.currentLength,2*ratio,.08*ratio);
+            near(world.readBody(b).position.y,-3*ratio,.1*ratio);
+            assert.throws(()=>world.setDistanceJointLength(joint,-1),/length/);
+            world.setDistanceJointLength(joint,ratio);
+            for(let i=0;i<180;i++)world.step(1/60);
+            near(world.readDistanceJoint(joint).currentLength,ratio,.08*ratio);
+            near(world.readBody(b).position.y,-2*ratio,.1*ratio);
+            world.destroyShape(shape);
+            assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);
+            assert.throws(()=>world.readDistanceJoint(joint),/Stale/);
+            const next=world.createDistanceJoint(a,b,desc);
+            assert.notEqual(joint,next);
+            assert.throws(()=>world.destroyJoint({...next}),/foreign/);
+            world.destroyJoint(next);
+            world.destroyBody(a);world.destroyBody(b);world.destroyBody(c);
+            // Reverse-registration close must release a live joint before both parents.
+            const d=world.createBody('static',scene(0,0));
+            const e=world.createBody('dynamic',scene(0,-3*ratio));
+            world.createDistanceJoint(d,e,desc);
+        }finally{world.close();}
+    });
+
+    test('distance joint capabilities optional for custom hosts', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const host=await makeHost();
+        // Preserve prototype methods and receiver for WASM hosts.
+        const limited={};
+        for(const name of ['abiVersion','createWorld','destroyWorld','step','createBody','createCircle','createBox',
+            'destroyBody','destroyShape','setVelocity','readBodies','setGravity','setAllowSleep','setTransform']){
+            limited[name]=host[name].bind(host);
+        }
+        const world=new Box2DV3PhysicsWorld(limited,{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(world.supportsDistanceJoints,false);
+            const a=world.createBody('static',scene(0,0));
+            const b=world.createBody('dynamic',scene(0,32));
+            assert.throws(()=>world.createDistanceJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},
+                length:32,collideConnected:false}),/does not support distance joints/);
+            world.destroyBody(a);world.destroyBody(b);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

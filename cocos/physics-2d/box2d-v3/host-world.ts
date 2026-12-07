@@ -52,6 +52,12 @@ export interface Box2DV3Host<W extends object> {
     /** Optional parallel snapshot, one nine-float row per step event. */
     readStepManifolds? (world: W): Box2DV3HostResult<readonly (readonly number[])[]>;
     queryShapes? (world: W, kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2, mask: number, capacity: number): Box2DV3HostResult<readonly Box2DV3NativeQueryHit[]>;
+    /** Distance joint host boundary uses meters, not game units. */
+    createDistanceJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
+    setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
+    readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -97,6 +103,19 @@ export type Box2DV3BodyQuery =
     | { readonly kind: 'localCenter' | 'worldCenter' };
 
 /** Canonical unsigned 32-bit projection of Cocos collision groups. */
+/** Body-local anchors and rest length in game units at the public world API;
+ * meters at the native host boundary. */
+export interface Box2DV3DistanceJointDesc {
+    readonly localAnchorA: Box2DV3Vec2;
+    readonly localAnchorB: Box2DV3Vec2;
+    readonly length: number;
+    readonly collideConnected: boolean;
+}
+export interface Box2DV3DistanceJointState {
+    readonly restLength: number;
+    readonly currentLength: number;
+}
+
 export type Box2DV3Query =
     | { readonly kind: 'ray'; readonly from: Box2DV3Vec2; readonly to: Box2DV3Vec2 }
     | { readonly kind: 'point'; readonly point: Box2DV3Vec2 }
@@ -166,6 +185,7 @@ export interface Box2DV3NativeShapeDesc extends Box2DV3ShapeMaterial {
 interface BodyResource {
     readonly kind: 'body';
     type: Box2DV3BodyType;
+    enabled: boolean;
     readonly native: Box2DV3NativeHandle;
     children: number;
 }
@@ -174,7 +194,13 @@ interface ShapeResource {
     readonly native: Box2DV3NativeHandle;
     readonly parent: BodyResource;
 }
-type Resource = BodyResource | ShapeResource;
+interface JointResource {
+    readonly kind: 'joint';
+    readonly native: Box2DV3NativeHandle;
+    readonly a: BodyResource;
+    readonly b: BodyResource;
+}
+type Resource = BodyResource | ShapeResource | JointResource;
 type Phase = 'idle' | 'busy' | 'faulted' | 'closed';
 
 function check (condition: unknown, message: string): asserts condition {
@@ -314,13 +340,91 @@ export class Box2DV3HostWorld<W extends object> {
             const p = this.toMeters(position, 10000, 'position');
             const a = scalar(angle, -6.283186, 6.283186, 'angle');
             return this.owner.createResource(world => this.call('createBody', () => ({
-                kind: 'body', type, children: 0, native: this.acceptHandle(this.value(this.host.createBody(world, nativeType, p, a), 'createBody')),
+                kind: 'body', type, enabled: true, children: 0, native: this.acceptHandle(this.value(this.host.createBody(world, nativeType, p, a), 'createBody')),
             })), (world, resource) => {
                 this.call('destroyBody', () => {
                     this.status(this.host.destroyBody(world, resource.native), 'destroyBody');
                     this.nativeKeys.delete(this.key(resource.native));
                 });
             });
+        });
+    }
+
+    get supportsDistanceJoints (): boolean {
+        return typeof this.host.createDistanceJoint === 'function' && typeof this.host.destroyJoint === 'function'
+            && typeof this.host.setDistanceJointLength === 'function' && typeof this.host.readDistanceJoint === 'function';
+    }
+
+    createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
+            const a = this.body(bodyA), b = this.body(bodyB);
+            check(a !== b, 'Box2D joint requires distinct bodies');
+            check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
+            check(typeof desc.collideConnected === 'boolean', 'Invalid Box2D collideConnected flag');
+            const native: Box2DV3DistanceJointDesc = {
+                localAnchorA: this.toMeters(desc.localAnchorA, 100, 'joint anchor A'),
+                localAnchorB: this.toMeters(desc.localAnchorB, 100, 'joint anchor B'),
+                length: scalar(desc.length / this.scale, 0.01, 1000, 'joint length'),
+                collideConnected: desc.collideConnected,
+            };
+            const handle = this.owner.createResource(world => this.call('createDistanceJoint', () => ({
+                kind: 'joint', a, b, native: this.acceptHandle(this.value(
+                    this.host.createDistanceJoint!(world, a.native, b.native, native), 'createDistanceJoint')),
+            })), (world, resource) => {
+                check(resource.kind === 'joint', 'Expected Box2D joint resource');
+                this.call('destroyJoint', () => {
+                    this.status(this.host.destroyJoint!(world, resource.native), 'destroyJoint');
+                    this.nativeKeys.delete(this.key(resource.native));
+                    --resource.a.children;
+                    --resource.b.children;
+                });
+            });
+            ++a.children;
+            ++b.children;
+            return handle;
+        });
+    }
+
+    private requireJoint (joint: PhysicsHandle): void {
+        check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
+        this.owner.readResource(joint, (_, resource) => { check(resource.kind === 'joint', 'Expected Box2D joint handle'); });
+    }
+
+    destroyJoint (joint: PhysicsHandle): void {
+        this.run(() => {
+            this.requireJoint(joint);
+            this.owner.destroyResource(joint);
+        });
+    }
+
+    setDistanceJointLength (joint: PhysicsHandle, length: number): void {
+        this.run(() => {
+            this.requireJoint(joint);
+            const value = scalar(length / this.scale, 0.01, 1000, 'joint length');
+            this.owner.mutateResource(joint, (world, resource) => this.call('setDistanceJointLength', () => {
+                this.status(this.host.setDistanceJointLength!(world, resource.native, value), 'setDistanceJointLength');
+            }));
+        });
+    }
+
+    readDistanceJoint (joint: PhysicsHandle): Box2DV3DistanceJointState {
+        return this.run(() => {
+            this.requireJoint(joint);
+            let result: Box2DV3DistanceJointState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readDistanceJoint', () => {
+                    const state = this.value(this.host.readDistanceJoint!(world, resource.native), 'readDistanceJoint');
+                    check(state && Number.isFinite(state.restLength) && state.restLength >= Math.fround(0.01)
+                        && state.restLength <= 1000 && Number.isFinite(state.currentLength) && state.currentLength >= 0,
+                    'Invalid Box2D joint state');
+                    const restLength = state.restLength * this.scale;
+                    const currentLength = state.currentLength * this.scale;
+                    check(Number.isFinite(restLength) && Number.isFinite(currentLength), 'Invalid Box2D joint length');
+                    return Object.freeze({ restLength, currentLength });
+                });
+            });
+            return result!;
         });
     }
 
@@ -437,7 +541,7 @@ export class Box2DV3HostWorld<W extends object> {
 
     destroyBody (handle: PhysicsHandle): void {
         this.run(() => {
-            check(this.body(handle).children === 0, 'Box2D body still owns shapes');
+            check(this.body(handle).children === 0, 'Box2D body still owns shapes or joints');
             this.owner.destroyResource(handle);
         });
     }
@@ -533,6 +637,7 @@ export class Box2DV3HostWorld<W extends object> {
             this.owner.mutateResource(handle, (world, resource) => this.call('setBodyProperty', () => {
                 this.status(this.host.setBodyProperty!(world, resource.native, code, value), 'setBodyProperty');
             }));
+            if (code === 0) body.enabled = value === 1;
         });
     }
 

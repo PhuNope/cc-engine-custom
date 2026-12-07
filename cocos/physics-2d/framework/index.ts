@@ -116,3 +116,5 @@ export type { Box2DV3ContactEventName, Box2DV3ContactEmitter, Box2DV3ContactBind
 export type { Box2DV3WorldManifold } from '../box2d-v3/host-world';
 
 export type { Box2DV3Query, Box2DV3QueryHit, Box2DV3NativeQueryHit } from '../box2d-v3/host-world';
+
+export type { Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from '../box2d-v3/host-world';

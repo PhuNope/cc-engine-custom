@@ -1,4 +1,4 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit } from './host-world';
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -37,6 +37,11 @@ export interface Box2DV3WasmModule {
     _ccb2w_read_step_manifolds (world: number, out: number, capacity: number): number;
     _ccb2w_query_shapes (world: number, kind: number, ax: number, ay: number, bx: number, by: number,
         mask: number, identities: number, geometry: number, capacity: number, count: number): number;
+    _ccb2w_create_distance_joint (world: number, a: number, b: number, ax: number, ay: number,
+        bx: number, by: number, length: number, collide: number, out: number): number;
+    _ccb2w_destroy_joint (world: number, joint: number): number;
+    _ccb2w_set_distance_joint_length (world: number, joint: number, length: number): number;
+    _ccb2w_read_distance_joint (world: number, joint: number, out: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -77,7 +82,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -349,6 +354,32 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 return { status: code, value: hits };
             })));
         });
+    }
+
+    createDistanceJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
+            this.module._ccb2w_create_distance_joint(this.pointer(world), pa, pb,
+                finite(desc.localAnchorA.x), finite(desc.localAnchorA.y), finite(desc.localAnchorB.x), finite(desc.localAnchorB.y),
+                finite(desc.length), desc.collideConnected ? 1 : 0, out)))));
+    }
+
+    destroyJoint (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): number {
+        return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_destroy_joint(this.pointer(world), address))));
+    }
+
+    setDistanceJointLength (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, length: number): number {
+        return this.run(() => this.withHandle(joint, address => status(
+            this.module._ccb2w_set_distance_joint_length(this.pointer(world), address, finite(length)))));
+    }
+
+    readDistanceJoint (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState> {
+        return this.run(() => this.withHandle(joint, address => this.scratch(8, out => {
+            const code = status(this.module._ccb2w_read_distance_joint(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 8);
+            return { status: code, value: { restLength: v.getFloat32(0, true), currentLength: v.getFloat32(4, true) } };
+        })));
     }
 
     readBodies (world: Box2DV3WasmContext, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]> {

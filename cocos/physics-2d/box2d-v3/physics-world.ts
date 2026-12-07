@@ -7,7 +7,7 @@ import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 import { Box2DV3ContactDispatcher } from './contact-events';
@@ -21,6 +21,7 @@ export type Box2DV3BodyScenePort = Pick<Box2DV3SceneBinding, 'readPose' | 'write
 interface BodyEntry {
     type: Box2DV3BodyType;
     readonly shapes: Set<PhysicsHandle>;
+    readonly joints: Set<PhysicsHandle>;
 }
 type Phase = 'idle' | 'busy' | 'faulted' | 'closed';
 
@@ -43,6 +44,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     private readonly sync: Box2DV3SceneSync<W>;
     private readonly bodies = new Map<PhysicsHandle, BodyEntry>();
     private readonly shapes = new Map<PhysicsHandle, PhysicsHandle>();
+    private readonly joints = new Map<PhysicsHandle, readonly [PhysicsHandle, PhysicsHandle]>();
     private phase: Phase = 'idle';
     private readonly scenePreparations = new Set<() => void>();
     private preparingScene = false;
@@ -187,7 +189,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
             const initial = { position: { x: pose.position.x, y: pose.position.y },
                 angle: Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle)) };
             const body = this.hostWorld.createBody(type, initial.position, initial.angle);
-            const entry: BodyEntry = { type, shapes: new Set() };
+            const entry: BodyEntry = { type, shapes: new Set(), joints: new Set() };
             this.bodies.set(body, entry);
             try {
                 this.sync.attach(body, {
@@ -290,11 +292,50 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         });
     }
 
+    get supportsDistanceJoints (): boolean { return this.hostWorld.supportsDistanceJoints; }
+
+    createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.run(() => {
+            const a = this.body(bodyA), b = this.body(bodyB);
+            const joint = this.hostWorld.createDistanceJoint(bodyA, bodyB, desc);
+            a.joints.add(joint);
+            b.joints.add(joint);
+            this.joints.set(joint, [bodyA, bodyB]);
+            return joint;
+        });
+    }
+
+    destroyJoint (joint: PhysicsHandle): void {
+        this.run(() => {
+            const parents = this.joints.get(joint);
+            check(parents, 'Stale or foreign Box2D joint');
+            this.hostWorld.destroyJoint(joint);
+            this.body(parents[0]).joints.delete(joint);
+            this.body(parents[1]).joints.delete(joint);
+            this.joints.delete(joint);
+        });
+    }
+
+    setDistanceJointLength (joint: PhysicsHandle, length: number): void {
+        this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            this.hostWorld.setDistanceJointLength(joint, length);
+        });
+    }
+
+    readDistanceJoint (joint: PhysicsHandle): Box2DV3DistanceJointState {
+        return this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            return this.hostWorld.readDistanceJoint(joint);
+        });
+    }
+
     /** Require explicit child-first destruction. This avoids invalidating a
      * still-live Collider2D adapter behind the component's back. */
     destroyBody (body: PhysicsHandle): void {
         this.run(() => {
             check(this.body(body).shapes.size === 0, 'Box2D body still owns shapes');
+            check(this.body(body).joints.size === 0, 'Box2D body still owns joints');
             this.hostWorld.destroyBody(body);
             this.sync.detach(body);
             this.bodies.delete(body);
@@ -382,6 +423,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
             this.colliderBindings.clear();
             this.scenePreparations.clear();
             this.shapes.clear();
+            this.joints.clear();
             this.bodies.clear();
             this.hostWorld.close();
         }
