@@ -182,7 +182,8 @@ ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb
     uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count);
 // Diagnostic query uses the same exact narrowphase as the indexed query.
 // reference_scan=1 bypasses the index; 0 uses it. Statistics are published
-// only on success. refresh_slots counts slots inspected to refresh the index.
+// only on success. refresh_slots counts live shape slots inspected during refresh;
+// candidates counts narrowphase candidates (all capacity slots for reference scan).
 typedef struct ccb2_query_stats {
     uint32_t refresh_slots;
     uint32_t candidates;

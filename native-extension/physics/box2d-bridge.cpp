@@ -24,6 +24,7 @@ struct Slot {
     b2BodyId body{};
     b2ShapeId shape{};
     int query_proxy = -1;
+    uint32_t live_shape_index = no_slot;
 };
 
 std::atomic<uint64_t> next_world{1};
@@ -66,6 +67,10 @@ struct ccb2_world {
     uint32_t capacity = 0;
     uint32_t free_head = no_slot;
     std::unique_ptr<Slot[]> slots;
+    // Dense live shape slots; preallocated with the world. Body/empty slots
+    // never enter this array, disabled shapes remain for future reactivation.
+    std::unique_ptr<uint32_t[]> live_shapes;
+    uint32_t live_shape_count = 0;
     std::unique_ptr<ccb2_step_event[]> events;
     std::unique_ptr<ccb2_contact_manifold[]> manifolds;
     uint32_t event_capacity = 0;
@@ -110,6 +115,19 @@ ccb2_handle make_handle(const ccb2_world* world, uint32_t index) {
     return {world->id, index, world->slots[index].generation};
 }
 
+void add_live_shape(ccb2_world* world, uint32_t index) {
+    world->slots[index].live_shape_index = world->live_shape_count;
+    world->live_shapes[world->live_shape_count++] = index;
+}
+
+void remove_live_shape(ccb2_world* world, uint32_t index) {
+    const auto position = world->slots[index].live_shape_index;
+    const auto last = world->live_shapes[--world->live_shape_count];
+    world->live_shapes[position] = last;
+    world->slots[last].live_shape_index = position;
+    world->slots[index].live_shape_index = no_slot;
+}
+
 template<class Create>
 ccb2_status create_shape(ccb2_world* world, ccb2_handle body, const b2ShapeDef& def, ccb2_handle* out, Create create) {
     if (!world || !out) return CCB2_INVALID_ARGUMENT;
@@ -128,6 +146,7 @@ ccb2_status create_shape(ccb2_world* world, ccb2_handle body, const b2ShapeDef& 
     b2Shape_SetUserData(native, &slot);
     slot.parent = body.slot;
     ++parent->children;
+    add_live_shape(world, index);
     world->query_dirty = true;
     *out = make_handle(world, index);
     return CCB2_OK;
@@ -219,7 +238,8 @@ ccb2_status ccb2_create_world(ccb2_vec2 gravity, uint32_t capacity, ccb2_world**
     std::unique_ptr<ccb2_world> world(new (std::nothrow) ccb2_world);
     if (!world) return CCB2_CAPACITY;
     world->slots.reset(new (std::nothrow) Slot[capacity]);
-    if (!world->slots) return CCB2_CAPACITY;
+    world->live_shapes.reset(new (std::nothrow) uint32_t[capacity]);
+    if (!world->slots || !world->live_shapes) return CCB2_CAPACITY;
     world->id = allocate_world_id();
     if (!world->id) return CCB2_CAPACITY;
     world->capacity = capacity;
@@ -310,6 +330,7 @@ ccb2_status ccb2_destroy_shape(ccb2_world* world, ccb2_handle shape) {
     const auto native = slot->shape;
     --world->slots[slot->parent].children;
     if (slot->query_proxy >= 0) b2DestroyTreeProxy(world->query_tree, slot->query_proxy);
+    remove_live_shape(world, shape.slot);
     world->query_dirty = true;
     release_slot(world, shape.slot);
     b2DestroyShape(native, true);
@@ -614,9 +635,11 @@ ccb2_status refresh_query_tree(ccb2_world* world, ccb2_query_stats& stats) {
     if (!world->query_dirty) return CCB2_OK;
     if (!world->query_tree) world->query_tree = b2CreateDynamicTree(16);
     if (!world->query_tree) return CCB2_CAPACITY;
-    for (uint32_t i = 0; i < world->capacity; ++i) {
+    for (uint32_t position = 0; position < world->live_shape_count; ++position) {
         ++stats.refresh_slots;
+        const uint32_t i = world->live_shapes[position];
         auto& slot = world->slots[i];
+        if (slot.kind != Kind::shape || slot.live_shape_index != position) return CCB2_SOLVER_FAILURE;
         if (!query_enabled(slot)) {
             if (slot.query_proxy >= 0) {
                 b2DestroyTreeProxy(world->query_tree, slot.query_proxy);
