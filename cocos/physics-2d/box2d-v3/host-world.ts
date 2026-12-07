@@ -49,6 +49,8 @@ export interface Box2DV3Host<W extends object> {
     createSensorShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     enableStepEvents? (world: W, capacity: number): number;
     readStepEvents? (world: W): Box2DV3HostResult<readonly Box2DV3NativeStepEvent[]>;
+    /** Optional parallel snapshot, one nine-float row per step event. */
+    readStepManifolds? (world: W): Box2DV3HostResult<readonly (readonly number[])[]>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -99,10 +101,16 @@ export interface Box2DV3NativeStepEvent {
     readonly a: Box2DV3NativeHandle;
     readonly b: Box2DV3NativeHandle;
 }
+export interface Box2DV3WorldManifold {
+    readonly normal: Box2DV3Vec2;
+    readonly points: readonly Box2DV3Vec2[];
+    readonly separations: readonly number[];
+}
 export interface Box2DV3StepEvent {
     readonly kind: 'contactBegin' | 'contactEnd' | 'sensorBegin' | 'sensorEnd';
     readonly a: PhysicsHandle;
     readonly b: PhysicsHandle;
+    readonly manifold?: Box2DV3WorldManifold;
 }
 
 export interface Box2DV3ShapeFilter {
@@ -634,6 +642,8 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
+    get supportsStepManifolds (): boolean { return this.supportsStepEvents && typeof this.host.readStepManifolds === 'function'; }
+
     /** Repeatable snapshot of the most recent tick. Stale participants are
      * omitted; no native IDs or borrowed memory cross this public boundary. */
     readStepEvents (): readonly Box2DV3StepEvent[] {
@@ -644,7 +654,28 @@ export class Box2DV3HostWorld<W extends object> {
                 result = this.call('readStepEvents', () => {
                     const rows = this.value(this.host.readStepEvents!(world), 'readStepEvents');
                     check(Array.isArray(rows) && rows.length <= this.eventCapacity, 'Invalid Box2D event count');
+                    const manifolds = this.supportsStepManifolds
+                        ? this.value(this.host.readStepManifolds!(world), 'readStepManifolds') : undefined;
+                    check(manifolds === undefined || (Array.isArray(manifolds) && manifolds.length === rows.length),
+                        'Invalid Box2D manifold row count');
                     const events: Box2DV3StepEvent[] = [];
+                    const projectManifold = (row: readonly number[], kind: number): Box2DV3WorldManifold | undefined => {
+                        check(Array.isArray(row) && row.length === 9 && row.every(Number.isFinite)
+                            && Number.isInteger(row[0]) && row[0] >= 0 && row[0] <= 2, 'Invalid Box2D manifold row');
+                        const count = row[0];
+                        if (!count) return undefined;
+                        check(kind === 0 && Math.abs(row[1] * row[1] + row[2] * row[2] - 1) <= 0.01,
+                            'Invalid Box2D manifold kind or normal');
+                        const points: Box2DV3Vec2[] = [], separations: number[] = [];
+                        for (let i = 0; i < count; i++) {
+                            points.push(this.fromMeters({ x: row[3 + i * 3], y: row[4 + i * 3] }));
+                            const separation = row[5 + i * 3] * this.scale;
+                            check(Number.isFinite(separation), 'Invalid Box2D separation');
+                            separations.push(separation);
+                        }
+                        return Object.freeze({ normal: Object.freeze({ x: row[1], y: row[2] }),
+                            points: Object.freeze(points), separations: Object.freeze(separations) });
+                    };
                     const resolve = (h: Box2DV3NativeHandle): PhysicsHandle | undefined => {
                         check(h && this.cookie && h.worldHi === this.cookie.hi && h.worldLo === this.cookie.lo
                             && uint32(h.slot) && h.slot < this.capacity && uint32(h.generation) && h.generation !== 0,
@@ -652,10 +683,12 @@ export class Box2DV3HostWorld<W extends object> {
                         return this.shapeHandles.get(this.key(h));
                     };
                     const kinds = ['contactBegin', 'contactEnd', 'sensorBegin', 'sensorEnd'] as const;
-                    for (const row of rows) {
+                    for (let i = 0; i < rows.length; i++) {
+                        const row = rows[i];
                         check(row && Number.isInteger(row.kind) && row.kind >= 0 && row.kind < kinds.length, 'Invalid Box2D event kind');
                         const a = resolve(row.a), b = resolve(row.b);
-                        if (a && b) events.push(Object.freeze({ kind: kinds[row.kind], a, b }));
+                        const manifold = manifolds ? projectManifold(manifolds[i], row.kind) : undefined;
+                        if (a && b) events.push(Object.freeze({ kind: kinds[row.kind], a, b, ...(manifold ? { manifold } : {}) }));
                     }
                     return Object.freeze(events);
                 });

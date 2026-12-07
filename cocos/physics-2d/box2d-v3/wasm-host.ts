@@ -34,6 +34,7 @@ export interface Box2DV3WasmModule {
     _ccb2w_enable_step_events (world: number, capacity: number): number;
     _ccb2w_step_event_count (world: number, out: number): number;
     _ccb2w_read_step_events (world: number, out: number, capacity: number): number;
+    _ccb2w_read_step_manifolds (world: number, out: number, capacity: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -74,7 +75,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -302,6 +303,24 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                     events.push({ kind: this.view(row, 4).getUint32(0, true), a: this.readHandle(row + 4), b: this.readHandle(row + 20) });
                 }
                 return { status: read, value: events };
+            });
+        }));
+    }
+
+    readStepManifolds (world: Box2DV3WasmContext): Box2DV3HostResult<readonly (readonly number[])[]> {
+        return this.run(() => this.scratch(4, size => {
+            const pointer = this.pointer(world);
+            const code = status(this.module._ccb2w_step_event_count(pointer, size));
+            if (code !== 0) return { status: code };
+            const count = this.view(size, 4).getUint32(0, true);
+            check(count <= 4096, 'Invalid Box2D WASM manifold count');
+            if (!count) return { status: 0, value: [] };
+            return this.scratch(count * 36, out => {
+                const read = status(this.module._ccb2w_read_step_manifolds(pointer, out, count));
+                if (read !== 0) return { status: read };
+                const view = this.view(out, count * 36);
+                return { status: read, value: Array.from({ length: count }, (_, i) =>
+                    Array.from({ length: 9 }, (_, j) => view.getFloat32(i * 36 + j * 4, true))) };
             });
         }));
     }

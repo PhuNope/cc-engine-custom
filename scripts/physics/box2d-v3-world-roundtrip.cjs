@@ -16,7 +16,8 @@ const enumSource = source('physics-2d/framework/physics-types.ts').match(/export
 assert.ok(enumSource, 'Engine body type enum missing');
 const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + enumSource[0]);
 const ratioSource = () => ratio[1];
-const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts'));
+const contactCore = url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}}');
+const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts').replace("from '../../core';", 'from '+JSON.stringify(contactCore)+';'));
 const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
@@ -419,6 +420,26 @@ function registerWorldTests(makeHost) {
             }
             assert.ok(begin,'real contact begin required');
             assert.ok(Object.isFrozen(begin));
+            const manifold=begin.manifold;
+            assert.ok(manifold,'native contact begin manifold required');
+            assert.equal(manifold.points.length,1);
+            assert.equal(manifold.separations.length,1);
+            near(manifold.normal.x,0,.01);
+            near(manifold.normal.y,begin.a===floor?1:-1,.01);
+            near(manifold.points[0].x,8*ratio,.1*ratio);
+            near(manifold.points[0].y,0,.3*ratio);
+            assert.ok(Number.isFinite(manifold.separations[0]));
+            assert.ok(Object.isFrozen(manifold)&&Object.isFrozen(manifold.points)&&Object.isFrozen(manifold.points[0]));
+            assert.ok(seen.every(e=>e.manifold===undefined),'sensors have no contact manifold');
+            const {Box2DV3ContactSnapshot}=await import(contactUrl);
+            const contact=new Box2DV3ContactSnapshot({}, {}, begin.kind, manifold);
+            assert.equal(contact.hasWorldManifold,true);
+            const copy=contact.getWorldManifold();
+            assert.deepEqual({x:copy.normal.x,y:copy.normal.y},manifold.normal);
+            copy.points[0].x=999;copy.separations[0]=999;copy.normal.y=999;
+            near(contact.getWorldManifold().points[0].x,8*ratio,.1*ratio);
+            near(contact.getWorldManifold().normal.y,begin.a===floor?1:-1,.01);
+            assert.throws(()=>contact.getManifold(),/Unsupported/);
             world.destroyShape(circle);
             assert.ok(!world.readStepEvents().some(e=>e.a===circle||e.b===circle));
             const replacement=world.createCircle(visitor,ratio/4,1);
@@ -426,6 +447,38 @@ function registerWorldTests(makeHost) {
             assert.ok(!world.readStepEvents().some(e=>e.a===replacement||e.b===replacement));
             world.step(1/60);
             assert.ok(!world.readStepEvents().some(e=>e.a===circle||e.b===circle));
+        }finally{world.close();}
+    });
+
+    test('box-on-box native manifold has two points, detached from later ticks', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        try {
+            world.enableStepEvents(32);
+            world.setGravity({x:0,y:-10});
+            const ground=world.createBody('static',scene(0,-ratio));
+            const floor=world.createBox(ground,5*ratio,ratio,1);
+            const body=world.createBody('dynamic',scene(0,2*ratio));
+            const box=world.createBox(body,ratio/2,ratio/2,1);
+            world.setBodyControl(body,{property:'fixedRotation',value:true});
+            let begin;
+            for(let i=0;i<180&&!begin;i++){
+                world.step(1/60);
+                begin=world.readStepEvents().find(e=>e.kind==='contactBegin'&&((e.a===floor&&e.b===box)||(e.a===box&&e.b===floor)));
+            }
+            assert.ok(begin?.manifold);
+            const m=begin.manifold;
+            assert.equal(m.points.length,2);
+            near(m.normal.y,begin.a===floor?1:-1,.01);
+            const xs=m.points.map(p=>p.x).sort((a,b)=>a-b);
+            near(xs[0],-ratio/2,.15*ratio);near(xs[1],ratio/2,.15*ratio);
+            for(const p of m.points)near(p.y,0,.3*ratio);
+            const before=JSON.stringify(m);
+            world.teleport(body,{position:{x:0,y:4*ratio},angle:0});
+            world.step(1/60);
+            assert.ok(world.readStepEvents().every(e=>e.kind!=='contactEnd'||e.manifold===undefined));
+            assert.equal(JSON.stringify(m),before);
         }finally{world.close();}
     });
 

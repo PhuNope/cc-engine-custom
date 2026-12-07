@@ -165,6 +165,31 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_step_events(ccb2_world* world, uint32_t* out
     }
     return CCB2_OK;
 }
+// Separate fixed-width float32 rows preserve the original nine-word event ABI.
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_step_manifolds(ccb2_world* world, float* out, uint32_t capacity) {
+    uint32_t count = 0;
+    const auto code = ccb2_step_event_count(world, &count);
+    if (code != CCB2_OK) return code;
+    if (capacity < count || capacity > CCB2_MAX_STEP_EVENTS) return CCB2_CAPACITY;
+    if (!count) return CCB2_OK;
+    if (!out) return CCB2_INVALID_ARGUMENT;
+    std::unique_ptr<ccb2_contact_manifold[]> rows(new (std::nothrow) ccb2_contact_manifold[count]);
+    if (!rows) return CCB2_CAPACITY;
+    const auto read = ccb2_read_step_manifolds(world, rows.get(), count);
+    if (read != CCB2_OK) return read;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& m = rows[i];
+        float* row = out + i * 9;
+        row[0] = static_cast<float>(m.point_count);
+        row[1] = m.normal.x; row[2] = m.normal.y;
+        for (uint32_t j = 0; j < 2; ++j) {
+            row[3 + j * 3] = m.points[j].x;
+            row[4 + j * 3] = m.points[j].y;
+            row[5 + j * 3] = m.separations[j];
+        }
+    }
+    return CCB2_OK;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

@@ -154,12 +154,20 @@ typedef struct ccb2_step_event {
     ccb2_handle a;
     ccb2_handle b;
 } ccb2_step_event;
+// Optional post-step contact geometry, indexed by the unchanged event snapshot.
+typedef struct ccb2_contact_manifold {
+    uint32_t point_count; // zero = unavailable (sensor/end/stale contact)
+    ccb2_vec2 normal; // unit world vector, event A -> B
+    ccb2_vec2 points[2]; // midpoint of reconstructed anchors, meters
+    float separations[2]; // solver separation, meters
+} ccb2_contact_manifold;
 #define CCB2_MAX_STEP_EVENTS 4096u
 // Opt in once, before creating shapes. Snapshot is replaced on each step.
 // Destroyed native IDs are excluded; overflow invalidates the entire snapshot.
 ccb2_status ccb2_enable_step_events(ccb2_world* world, uint32_t capacity);
 ccb2_status ccb2_step_event_count(ccb2_world* world, uint32_t* out);
 ccb2_status ccb2_read_step_events(ccb2_world* world, ccb2_step_event* out, uint32_t capacity);
+ccb2_status ccb2_read_step_manifolds(ccb2_world* world, ccb2_contact_manifold* out, uint32_t capacity);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

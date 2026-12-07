@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -261,6 +261,23 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                     const uint32_t words[] = {e.kind, static_cast<uint32_t>(e.a.world >> 32), static_cast<uint32_t>(e.a.world),
                         e.a.slot, e.a.generation, static_cast<uint32_t>(e.b.world >> 32), static_cast<uint32_t>(e.b.world), e.b.slot, e.b.generation};
                     for (uint32_t j = 0; j < 9; ++j) put_number(env, out, i * 9 + j, words[j]);
+                }
+                return result(env, read, out);
+            }
+            case read_step_manifolds: {
+                arity(2);
+                uint32_t count = 0;
+                const auto code = ccb2_step_event_count(world, &count);
+                if (code != CCB2_OK) return result(env, code);
+                std::vector<ccb2_contact_manifold> rows(count);
+                const auto read = ccb2_read_step_manifolds(world, rows.data(), count);
+                if (read != CCB2_OK) return result(env, read);
+                auto out = array(env, count * 9);
+                for (uint32_t i = 0; i < count; ++i) {
+                    const auto& m = rows[i];
+                    const double values[] = {static_cast<double>(m.point_count), m.normal.x, m.normal.y,
+                        m.points[0].x, m.points[0].y, m.separations[0], m.points[1].x, m.points[1].y, m.separations[1]};
+                    for (uint32_t j = 0; j < 9; ++j) put_number(env, out, i * 9 + j, values[j]);
                 }
                 return result(env, read, out);
             }

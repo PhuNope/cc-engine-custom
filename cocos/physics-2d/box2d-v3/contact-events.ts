@@ -1,7 +1,8 @@
+import { Vec2 } from '../../core';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
 import type { IPhysics2DContact, IPhysics2DManifold, IPhysics2DWorldManifold, IPhysics2DImpulse } from '../spec/i-physics-contact';
-import type { Box2DV3StepEvent } from './host-world';
+import type { Box2DV3StepEvent, Box2DV3WorldManifold } from './host-world';
 
 export type Box2DV3ContactEventName = 'begin-contact' | 'end-contact';
 export type Box2DV3ContactEmitter = (type: Box2DV3ContactEventName, a: Collider2D, b: Collider2D, contact: IPhysics2DContact) => void;
@@ -14,7 +15,7 @@ function unsupported (operation: string): never {
  * This is the state at event time, not a live contact query. */
 export class Box2DV3ContactSnapshot implements IPhysics2DContact {
     constructor (readonly colliderA: Collider2D, readonly colliderB: Collider2D,
-        readonly kind: Box2DV3StepEvent['kind']) {
+        readonly kind: Box2DV3StepEvent['kind'], private readonly manifold?: Box2DV3WorldManifold) {
         Object.freeze(this);
     }
 
@@ -23,7 +24,14 @@ export class Box2DV3ContactSnapshot implements IPhysics2DContact {
     get disabledOnce (): boolean { return false; }
     set disabledOnce (value: boolean) { if (value) unsupported('disabledOnce'); }
     isTouching (): boolean { return this.kind === 'contactBegin' || this.kind === 'sensorBegin'; }
-    getWorldManifold (): IPhysics2DWorldManifold { return unsupported('getWorldManifold'); }
+    get hasWorldManifold (): boolean { return this.manifold !== undefined; }
+    getWorldManifold (): IPhysics2DWorldManifold {
+        const m = this.manifold;
+        if (!m) return unsupported('getWorldManifold for this event');
+        // Legacy return contract is mutable Vec2 arrays. Return detached copies.
+        return { normal: new Vec2(m.normal.x, m.normal.y),
+            points: m.points.map(p => new Vec2(p.x, p.y)), separations: [...m.separations] };
+    }
     getManifold (): IPhysics2DManifold { return unsupported('getManifold'); }
     getImpulse (): IPhysics2DImpulse | null { return null; } // Only available in PostSolve.
     setTangentSpeed (_value: number): void { unsupported('setTangentSpeed'); }
@@ -68,7 +76,7 @@ export class Box2DV3ContactDispatcher {
                 const live = (): boolean => this.bindings.get(event.a) === a && this.bindings.get(event.b) === b
                     && a.isActive() && b.isActive();
                 if (!live()) continue;
-                const contact = new Box2DV3ContactSnapshot(a.collider, b.collider, event.kind);
+                const contact = new Box2DV3ContactSnapshot(a.collider, b.collider, event.kind, event.manifold);
                 const type = contact.isTouching() ? 'begin-contact' : 'end-contact';
                 let delivered = false;
                 if (a.hasListener()) {

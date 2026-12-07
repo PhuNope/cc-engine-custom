@@ -65,6 +65,7 @@ struct ccb2_world {
     uint32_t free_head = no_slot;
     std::unique_ptr<Slot[]> slots;
     std::unique_ptr<ccb2_step_event[]> events;
+    std::unique_ptr<ccb2_contact_manifold[]> manifolds;
     uint32_t event_capacity = 0;
     uint32_t event_count = 0;
     bool event_overflow = false;
@@ -137,7 +138,36 @@ bool event_handle(ccb2_world* world, b2ShapeId native, ccb2_handle& out) {
     return true;
 }
 
-void append_event(ccb2_world* world, uint32_t kind, b2ShapeId a, b2ShapeId b) {
+ccb2_contact_manifold capture_manifold(b2ContactId id, b2ShapeId a, b2ShapeId b) {
+    ccb2_contact_manifold result{};
+    if (!b2Contact_IsValid(id) || !b2Shape_IsValid(a) || !b2Shape_IsValid(b)) return result;
+    const auto data = b2Contact_GetData(id);
+    const bool forward = B2_ID_EQUALS(data.shapeIdA, a) && B2_ID_EQUALS(data.shapeIdB, b);
+    const bool reverse = B2_ID_EQUALS(data.shapeIdA, b) && B2_ID_EQUALS(data.shapeIdB, a);
+    if (!forward && !reverse) return result;
+    const auto& manifold = data.manifold;
+    if (manifold.pointCount <= 0 || manifold.pointCount > 2) return result;
+    const auto ca = b2Body_GetWorldCenter(b2Shape_GetBody(data.shapeIdA));
+    const auto cb = b2Body_GetWorldCenter(b2Shape_GetBody(data.shapeIdB));
+    const float sign = forward ? 1.0f : -1.0f;
+    result.normal = {sign * manifold.normal.x, sign * manifold.normal.y};
+    const float length_squared = result.normal.x * result.normal.x + result.normal.y * result.normal.y;
+    if (!std::isfinite(length_squared) || std::abs(length_squared - 1.0f) > 0.01f) return {};
+    for (int i = 0; i < manifold.pointCount; ++i) {
+        const auto& p = manifold.points[i];
+        const auto pa = b2OffsetPos(ca, p.anchorA);
+        const auto pb = b2OffsetPos(cb, p.anchorB);
+        result.points[i] = {static_cast<float>(0.5 * (pa.x + pb.x)), static_cast<float>(0.5 * (pa.y + pb.y))};
+        result.separations[i] = p.separation;
+        if (!std::isfinite(result.points[i].x) || !std::isfinite(result.points[i].y)
+            || !std::isfinite(result.separations[i])) return {};
+    }
+    result.point_count = static_cast<uint32_t>(manifold.pointCount);
+    return result;
+}
+
+void append_event(ccb2_world* world, uint32_t kind, b2ShapeId a, b2ShapeId b,
+    const ccb2_contact_manifold& manifold = {}) {
     ccb2_step_event event{};
     event.kind = kind;
     if (!event_handle(world, a, event.a) || !event_handle(world, b, event.b)) return;
@@ -145,6 +175,7 @@ void append_event(ccb2_world* world, uint32_t kind, b2ShapeId a, b2ShapeId b) {
         world->event_overflow = true;
         return;
     }
+    world->manifolds[world->event_count] = manifold;
     world->events[world->event_count++] = event;
 }
 
@@ -156,7 +187,7 @@ void capture_events(ccb2_world* world) {
     // Preserve upstream order within each array; no cross-array time ordering.
     for (int i = 0; i < contacts.beginCount && !world->event_overflow; ++i) {
         const auto& e = contacts.beginEvents[i];
-        append_event(world, CCB2_CONTACT_BEGIN, e.shapeIdA, e.shapeIdB);
+        append_event(world, CCB2_CONTACT_BEGIN, e.shapeIdA, e.shapeIdB, capture_manifold(e.contactId, e.shapeIdA, e.shapeIdB));
     }
     for (int i = 0; i < contacts.endCount && !world->event_overflow; ++i) {
         const auto& e = contacts.endEvents[i];
@@ -475,8 +506,11 @@ ccb2_status ccb2_enable_step_events(ccb2_world* world, uint32_t capacity) {
     for (uint32_t i = 0; i < world->capacity; ++i) {
         if (world->slots[i].kind == Kind::shape) return CCB2_DEPENDENCY;
     }
-    world->events.reset(new (std::nothrow) ccb2_step_event[capacity]);
-    if (!world->events) return CCB2_CAPACITY;
+    std::unique_ptr<ccb2_step_event[]> events(new (std::nothrow) ccb2_step_event[capacity]);
+    std::unique_ptr<ccb2_contact_manifold[]> manifolds(new (std::nothrow) ccb2_contact_manifold[capacity]);
+    if (!events || !manifolds) return CCB2_CAPACITY;
+    world->events = std::move(events);
+    world->manifolds = std::move(manifolds);
     world->event_capacity = capacity;
     return CCB2_OK;
 }
@@ -496,6 +530,16 @@ ccb2_status ccb2_read_step_events(ccb2_world* world, ccb2_step_event* out, uint3
     if (capacity < count) return CCB2_CAPACITY;
     if (count && !out) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) out[i] = world->events[i];
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_step_manifolds(ccb2_world* world, ccb2_contact_manifold* out, uint32_t capacity) {
+    uint32_t count = 0;
+    const auto code = ccb2_step_event_count(world, &count);
+    if (code != CCB2_OK) return code;
+    if (capacity < count) return CCB2_CAPACITY;
+    if (count && !out) return CCB2_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < count; ++i) out[i] = world->manifolds[i];
     return CCB2_OK;
 }
 
