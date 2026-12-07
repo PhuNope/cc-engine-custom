@@ -249,6 +249,34 @@ ccb2_status ccb2_create_revolute_joint(ccb2_world* world, ccb2_handle body_a, cc
     const ccb2_revolute_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_set_revolute_settings(ccb2_world* world, ccb2_handle joint, const ccb2_revolute_settings* settings);
 ccb2_status ccb2_read_revolute_state(ccb2_world* world, ccb2_handle joint, ccb2_revolute_state* out);
+// Prismatic constraint: local anchors and translation in meters, local axis
+// angle in radians, motor speed in m/s, force in newtons. Equal local frame
+// rotations preserve the legacy zero relative-body-angle reference.
+typedef struct ccb2_prismatic_settings {
+    uint32_t enable_limit;
+    float lower_translation;
+    float upper_translation;
+    uint32_t enable_motor;
+    float motor_speed;
+    float max_motor_force;
+} ccb2_prismatic_settings;
+typedef struct ccb2_prismatic_joint_desc {
+    ccb2_vec2 local_anchor_a;
+    ccb2_vec2 local_anchor_b;
+    float local_axis_angle;
+    uint32_t collide_connected;
+    ccb2_prismatic_settings settings;
+} ccb2_prismatic_joint_desc;
+typedef struct ccb2_prismatic_state {
+    ccb2_prismatic_settings settings;
+    float current_translation;
+    float current_speed;
+    float current_motor_force;
+} ccb2_prismatic_state;
+ccb2_status ccb2_create_prismatic_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_prismatic_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_set_prismatic_settings(ccb2_world* world, ccb2_handle joint, const ccb2_prismatic_settings* settings);
+ccb2_status ccb2_read_prismatic_state(ccb2_world* world, ccb2_handle joint, ccb2_prismatic_state* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);

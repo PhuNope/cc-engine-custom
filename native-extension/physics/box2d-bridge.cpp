@@ -14,7 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
-enum class JointKind { none, distance, rope, spring, revolute };
+enum class JointKind { none, distance, rope, spring, revolute, prismatic };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -959,6 +959,88 @@ ccb2_status ccb2_read_revolute_state(ccb2_world* world, ccb2_handle joint, ccb2_
     return CCB2_OK;
 }
 
+static bool prismatic_settings_valid(const ccb2_prismatic_settings* settings) {
+    constexpr float max_translation = 1000.0f;
+    return settings && settings->enable_limit <= 1 && settings->enable_motor <= 1
+        && bounded(settings->lower_translation, max_translation)
+        && bounded(settings->upper_translation, max_translation)
+        && settings->lower_translation <= settings->upper_translation
+        && bounded(settings->motor_speed, max_speed) && std::isfinite(settings->max_motor_force)
+        && settings->max_motor_force >= 0 && settings->max_motor_force <= 1000000.0f;
+}
+
+ccb2_status ccb2_create_prismatic_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_prismatic_joint_desc* desc, ccb2_handle* out) {
+    constexpr float pi = 3.14159265358979323846f;
+    if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
+        || !bounded(desc->local_anchor_b, max_extent) || !bounded(desc->local_axis_angle, pi)
+        || desc->collide_connected > 1 || !prismatic_settings_valid(&desc->settings)) return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+
+    auto def = b2DefaultPrismaticJointDef();
+    def.base.bodyIdA = a->body;
+    def.base.bodyIdB = b->body;
+    def.base.localFrameA.p = {desc->local_anchor_a.x, desc->local_anchor_a.y};
+    def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
+    // Both frames use the same local rotation so their relative rotation is
+    // zero when the bodies align. Frame A's x-axis is the translation axis.
+    const auto axis = b2MakeRot(desc->local_axis_angle);
+    def.base.localFrameA.q = axis;
+    def.base.localFrameB.q = axis;
+    def.base.collideConnected = desc->collide_connected != 0;
+    def.enableSpring = false;
+    const auto& settings = desc->settings;
+    def.enableLimit = settings.enable_limit != 0;
+    def.lowerTranslation = settings.lower_translation;
+    def.upperTranslation = settings.upper_translation;
+    def.enableMotor = settings.enable_motor != 0;
+    def.motorSpeed = settings.motor_speed;
+    def.maxMotorForce = settings.max_motor_force;
+    return publish_joint(world, body_a, body_b, b2CreatePrismaticJoint(world->native, &def), JointKind::prismatic, out);
+}
+
+ccb2_status ccb2_set_prismatic_settings(ccb2_world* world, ccb2_handle joint, const ccb2_prismatic_settings* settings) {
+    if (!world || !prismatic_settings_valid(settings)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::prismatic) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    b2PrismaticJoint_SetLimits(native, settings->lower_translation, settings->upper_translation);
+    b2PrismaticJoint_EnableLimit(native, settings->enable_limit != 0);
+    b2PrismaticJoint_SetTargetMotorSpeed(native, settings->motor_speed);
+    b2PrismaticJoint_SetMaxMotorForce(native, settings->max_motor_force);
+    b2PrismaticJoint_EnableMotor(native, settings->enable_motor != 0);
+    b2Joint_WakeBodies(native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_prismatic_state(ccb2_world* world, ccb2_handle joint, ccb2_prismatic_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::prismatic) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    const ccb2_prismatic_state state{
+        {b2PrismaticJoint_IsLimitEnabled(native) ? 1u : 0u,
+            b2PrismaticJoint_GetLowerLimit(native), b2PrismaticJoint_GetUpperLimit(native),
+            b2PrismaticJoint_IsMotorEnabled(native) ? 1u : 0u,
+            b2PrismaticJoint_GetTargetMotorSpeed(native), b2PrismaticJoint_GetMaxMotorForce(native)},
+        b2PrismaticJoint_GetCurrentTranslation(native), b2PrismaticJoint_GetCurrentSpeed(native),
+        b2PrismaticJoint_GetCurrentMotorForce(native)
+    };
+    if (!prismatic_settings_valid(&state.settings) || !std::isfinite(state.current_translation)
+        || !std::isfinite(state.current_speed) || !std::isfinite(state.current_motor_force)) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
+}
+
+static bool is_distance_constraint(JointKind kind) {
+    return kind == JointKind::distance || kind == JointKind::rope || kind == JointKind::spring;
+}
+
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {
     if (!world) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
@@ -974,7 +1056,7 @@ ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length) {
     if (!world || !joint_length_valid(length)) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot || slot->joint_kind == JointKind::revolute) return CCB2_INVALID_HANDLE;
+    if (!slot || !is_distance_constraint(slot->joint_kind)) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     b2DistanceJoint_SetRestLength(slot->joint, length);
     if (slot->joint_kind == JointKind::rope) b2DistanceJoint_SetLimits(slot->joint, 0.0f, length);
@@ -985,7 +1067,7 @@ ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint,
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out) {
     if (!world || !out) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot || slot->joint_kind == JointKind::revolute) return CCB2_INVALID_HANDLE;
+    if (!slot || !is_distance_constraint(slot->joint_kind)) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     const ccb2_distance_joint_state state{slot->joint_kind == JointKind::rope ? b2DistanceJoint_GetUpperLimit(slot->joint) : b2DistanceJoint_GetRestLength(slot->joint),
         b2DistanceJoint_GetCurrentLength(slot->joint)};
