@@ -13,16 +13,18 @@ constexpr uint32_t no_slot = std::numeric_limits<uint32_t>::max();
 constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
-enum class Kind { empty, body, shape };
+enum class Kind { empty, body, shape, joint };
 
 struct Slot {
     Kind kind = Kind::empty;
     uint32_t generation = 1;
     uint32_t next = no_slot;
     uint32_t parent = no_slot;
+    uint32_t second_parent = no_slot;
     uint32_t children = 0;
     b2BodyId body{};
     b2ShapeId shape{};
+    b2JointId joint{};
     int query_proxy = -1;
     uint32_t live_shape_index = no_slot;
 };
@@ -45,6 +47,9 @@ bool bounded(ccb2_vec2 value, float limit) {
 }
 bool extent(float value) {
     return std::isfinite(value) && value >= 0.01f && value <= max_extent;
+}
+bool joint_length_valid(float value) {
+    return std::isfinite(value) && value >= 0.01f && value <= 1000.0f;
 }
 bool density_valid(float value) {
     return std::isfinite(value) && value > 0.0f && value <= 10000.0f;
@@ -768,6 +773,81 @@ ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb
     uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count) {
     ccb2_query_stats stats{};
     return ccb2_query_shapes_profile(world, kind, a, b, mask, out, capacity, count, 0, &stats);
+}
+
+ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
+        || !bounded(desc->local_anchor_b, max_extent) || !joint_length_valid(desc->length)
+        || desc->collide_connected > 1) return CCB2_INVALID_ARGUMENT;
+    auto* a = lookup(world, body_a, Kind::body);
+    auto* b = lookup(world, body_b, Kind::body);
+    if (!a || !b) return CCB2_INVALID_HANDLE;
+    if (a == b) return CCB2_INVALID_ARGUMENT;
+    if (!b2Body_IsEnabled(a->body) || !b2Body_IsEnabled(b->body)
+        || (b2Body_GetType(a->body) != b2_dynamicBody && b2Body_GetType(b->body) != b2_dynamicBody)) {
+        return CCB2_DEPENDENCY;
+    }
+    if (world->free_head == no_slot) return CCB2_CAPACITY;
+
+    auto def = b2DefaultDistanceJointDef();
+    def.base.bodyIdA = a->body;
+    def.base.bodyIdB = b->body;
+    def.base.localFrameA.p = {desc->local_anchor_a.x, desc->local_anchor_a.y};
+    def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
+    def.base.collideConnected = desc->collide_connected != 0;
+    def.length = desc->length;
+    // Rigid distance constraint, not a rope limit, spring or motor.
+    def.enableSpring = false;
+    def.enableLimit = false;
+    def.enableMotor = false;
+    const auto native = b2CreateDistanceJoint(world->native, &def);
+    if (!b2Joint_IsValid(native)) return CCB2_SOLVER_FAILURE;
+
+    const auto index = take_slot(world, Kind::joint);
+    auto& slot = world->slots[index];
+    slot.joint = native;
+    slot.parent = body_a.slot;
+    slot.second_parent = body_b.slot;
+    ++a->children;
+    ++b->children;
+    *out = make_handle(world, index);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {
+    if (!world) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    b2DestroyJoint(slot->joint);
+    --world->slots[slot->parent].children;
+    --world->slots[slot->second_parent].children;
+    release_slot(world, joint.slot);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length) {
+    if (!world || !joint_length_valid(length)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    b2DistanceJoint_SetRestLength(slot->joint, length);
+    b2Joint_WakeBodies(slot->joint);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const ccb2_distance_joint_state state{b2DistanceJoint_GetRestLength(slot->joint),
+        b2DistanceJoint_GetCurrentLength(slot->joint)};
+    if (!joint_length_valid(state.rest_length) || !std::isfinite(state.current_length)
+        || state.current_length < 0) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
 }
 
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {

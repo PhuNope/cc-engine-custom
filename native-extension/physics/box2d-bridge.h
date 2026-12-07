@@ -53,7 +53,7 @@ typedef struct ccb2_body_state {
 } ccb2_body_state;
 
 uint32_t ccb2_abi_version(void);
-// Out parameters are written only on success. Capacity counts bodies + shapes.
+// Out parameters are written only on success. Capacity counts bodies + shapes + joints.
 ccb2_status ccb2_create_world(ccb2_vec2 gravity, uint32_t capacity, ccb2_world** out);
 // Idempotent for a null context; sets the caller's pointer to null.
 void ccb2_destroy_world(ccb2_world** world);
@@ -192,6 +192,24 @@ typedef struct ccb2_query_stats {
 ccb2_status ccb2_query_shapes_profile(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
     uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count,
     uint32_t reference_scan, ccb2_query_stats* stats);
+// Rigid distance constraint; local anchors and lengths in meters.
+// Both bodies must be distinct, same-world, enabled at creation, with at
+// least one dynamic body. Both endpoints own a dependency until destroy.
+typedef struct ccb2_distance_joint_desc {
+    ccb2_vec2 local_anchor_a;
+    ccb2_vec2 local_anchor_b;
+    float length;
+    uint32_t collide_connected;
+} ccb2_distance_joint_desc;
+typedef struct ccb2_distance_joint_state {
+    float rest_length;
+    float current_length;
+} ccb2_distance_joint_state;
+ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
+ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
+ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

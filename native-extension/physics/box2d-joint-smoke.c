@@ -1,0 +1,98 @@
+#include "box2d-bridge.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define REQUIRE(c) do { if (!(c)) { fprintf(stderr, "Joint smoke failed at line %d: %s\n", __LINE__, #c); abort(); } } while (0)
+#define OK(expr) REQUIRE((expr) == CCB2_OK)
+
+static ccb2_handle make_body(ccb2_world* world, ccb2_body_type type, float x, float y) {
+    ccb2_handle result = {0};
+    const ccb2_body_desc desc = {type, {x,y}, 0};
+    OK(ccb2_create_body(world, &desc, &result));
+    return result;
+}
+
+static void settle(ccb2_world* world) {
+    for (int i = 0; i < 180; ++i) OK(ccb2_step(world, 1.0f/60.0f, 4));
+}
+
+int main(void) {
+    ccb2_world* world = NULL;
+    ccb2_world* foreign = NULL;
+    OK(ccb2_create_world((ccb2_vec2){0,-10}, 8, &world));
+    OK(ccb2_create_world((ccb2_vec2){0,0}, 4, &foreign));
+    const ccb2_handle a = make_body(world, CCB2_STATIC, 0, 0);
+    const ccb2_handle b = make_body(world, CCB2_DYNAMIC, 0, -3);
+    const ccb2_handle other = make_body(foreign, CCB2_DYNAMIC, 0, 0);
+    ccb2_handle shape = {0}, joint = {0};
+    OK(ccb2_create_circle(world, b, .25f, 1, &shape));
+    ccb2_distance_joint_desc desc = {{0,-.5f},{0,.5f},2,0};
+    const ccb2_handle sentinel = {123,456,789};
+    ccb2_handle out = sentinel;
+    REQUIRE(ccb2_create_distance_joint(world,a,a,&desc,&out)==CCB2_INVALID_ARGUMENT);
+    REQUIRE(ccb2_create_distance_joint(world,a,other,&desc,&out)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_create_distance_joint(world,a,shape,&desc,&out)==CCB2_INVALID_HANDLE);
+    desc.length=0;
+    REQUIRE(ccb2_create_distance_joint(world,a,b,&desc,&out)==CCB2_INVALID_ARGUMENT);
+    desc.length=2; desc.collide_connected=2;
+    REQUIRE(ccb2_create_distance_joint(world,a,b,&desc,&out)==CCB2_INVALID_ARGUMENT);
+    REQUIRE(out.world==sentinel.world && out.slot==sentinel.slot && out.generation==sentinel.generation);
+    desc.collide_connected=0;
+    OK(ccb2_create_distance_joint(world,a,b,&desc,&joint));
+    REQUIRE(ccb2_destroy_body(world,a)==CCB2_DEPENDENCY);
+    REQUIRE(ccb2_destroy_body(world,b)==CCB2_DEPENDENCY);
+    REQUIRE(ccb2_destroy_shape(world,joint)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_destroy_joint(world,shape)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_destroy_joint(foreign,joint)==CCB2_INVALID_HANDLE);
+    OK(ccb2_set_body_property(world,b,CCB2_BODY_FIXED_ROTATION,1));
+    settle(world);
+    ccb2_distance_joint_state state = {0};
+    OK(ccb2_read_distance_joint(world,joint,&state));
+    REQUIRE(fabsf(state.rest_length-2)<.001f && fabsf(state.current_length-2)<.08f);
+    ccb2_body_state pose = {0};
+    OK(ccb2_read_bodies(world,&b,1,&pose));
+    // Anchor offsets make the body origin one meter farther than the joint length.
+    REQUIRE(fabsf(pose.position.y+3)<.1f);
+    REQUIRE(ccb2_set_distance_joint_length(world,joint,-1)==CCB2_INVALID_ARGUMENT);
+    OK(ccb2_set_distance_joint_length(world,joint,1));
+    settle(world);
+    OK(ccb2_read_distance_joint(world,joint,&state));
+    REQUIRE(fabsf(state.rest_length-1)<.001f && fabsf(state.current_length-1)<.08f);
+    OK(ccb2_read_bodies(world,&b,1,&pose));
+    REQUIRE(fabsf(pose.position.y+2)<.1f);
+
+    // The two body dependencies are independent of shape ownership.
+    OK(ccb2_destroy_shape(world,shape));
+    REQUIRE(ccb2_destroy_body(world,b)==CCB2_DEPENDENCY);
+    OK(ccb2_destroy_joint(world,joint));
+    REQUIRE(ccb2_destroy_joint(world,joint)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_read_distance_joint(world,joint,&state)==CCB2_INVALID_HANDLE);
+    ccb2_handle next = {0};
+    OK(ccb2_create_distance_joint(world,a,b,&desc,&next));
+    REQUIRE(next.slot==joint.slot && next.generation!=joint.generation);
+    OK(ccb2_destroy_joint(world,next));
+    OK(ccb2_destroy_body(world,a));
+    OK(ccb2_destroy_body(world,b));
+
+    // Capacity failure must not create dependencies or publish handles.
+    const ccb2_handle fa = make_body(foreign,CCB2_STATIC,0,0);
+    const ccb2_handle fb = make_body(foreign,CCB2_STATIC,0,1);
+    REQUIRE(ccb2_create_distance_joint(foreign,fa,fb,&desc,&out)==CCB2_DEPENDENCY);
+    ccb2_handle filler = make_body(foreign,CCB2_DYNAMIC,0,2);
+    REQUIRE(ccb2_create_distance_joint(foreign,fa,other,&desc,&out)==CCB2_CAPACITY);
+    REQUIRE(out.world==sentinel.world && out.slot==sentinel.slot && out.generation==sentinel.generation);
+    OK(ccb2_destroy_body(foreign,filler));
+    OK(ccb2_create_distance_joint(foreign,fa,other,&desc,&next));
+    OK(ccb2_destroy_joint(foreign,next));
+    OK(ccb2_destroy_body(foreign,fa));
+    // Whole-world teardown also owns active joints.
+    const ccb2_handle last_a=make_body(world,CCB2_STATIC,0,0);
+    const ccb2_handle last_b=make_body(world,CCB2_DYNAMIC,0,2);
+    OK(ccb2_create_distance_joint(world,last_a,last_b,&desc,&next));
+    ccb2_destroy_world(&world);
+    ccb2_destroy_world(&foreign);
+    REQUIRE(!world && !foreign);
+    puts("Distance joint native ownership and constraint passed");
+    return 0;
+}

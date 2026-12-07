@@ -66,6 +66,16 @@ set_target_properties(cocos-box2d-bridge-smoke PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME box2d-bridge-native-smoke COMMAND cocos-box2d-bridge-smoke)
 set_tests_properties(box2d-bridge-native-smoke PROPERTIES TIMEOUT 30)
 
+# Native joint ABI qualification. Host/component adapters follow separately.
+if(NOT EMSCRIPTEN)
+    add_executable(cocos-box2d-joint-smoke box2d-joint-smoke.c)
+    target_compile_features(cocos-box2d-joint-smoke PRIVATE c_std_17)
+    target_link_libraries(cocos-box2d-joint-smoke PRIVATE Cocos::Box2DBridge)
+    set_target_properties(cocos-box2d-joint-smoke PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME box2d-joint-native-smoke COMMAND cocos-box2d-joint-smoke)
+    set_tests_properties(box2d-joint-native-smoke PROPERTIES TIMEOUT 30)
+endif()
+
 # Query-index correctness + informational timing, native only.
 if(NOT EMSCRIPTEN)
     add_executable(cocos-box2d-query-benchmark box2d-query-benchmark.cpp)
