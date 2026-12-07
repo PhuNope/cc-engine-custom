@@ -1,4 +1,4 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning } from './host-world';
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -45,6 +45,11 @@ export interface Box2DV3WasmModule {
         length: number, collide: number, frequency: number, damping: number, out: number): number;
     _ccb2w_set_spring_tuning (world: number, joint: number, frequency: number, damping: number): number;
     _ccb2w_read_spring_tuning (world: number, joint: number, out: number): number;
+    _ccb2w_create_revolute_joint (world: number, a: number, b: number, ax: number, ay: number, bx: number, by: number,
+        collide: number, limit: number, lower: number, upper: number, motor: number, speed: number, torque: number, out: number): number;
+    _ccb2w_set_revolute_settings (world: number, joint: number, limit: number, lower: number, upper: number,
+        motor: number, speed: number, torque: number): number;
+    _ccb2w_read_revolute_state (world: number, joint: number, out: number): number;
     _ccb2w_destroy_joint (world: number, joint: number): number;
     _ccb2w_set_distance_joint_length (world: number, joint: number, length: number): number;
     _ccb2w_read_distance_joint (world: number, joint: number, out: number): number;
@@ -88,7 +93,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning', '_ccb2w_create_revolute_joint', '_ccb2w_set_revolute_settings', '_ccb2w_read_revolute_state'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -397,6 +402,38 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             if (code !== 0) return { status: code };
             const v = this.view(out, 8);
             return { status: code, value: { frequency: v.getFloat32(0, true), dampingRatio: v.getFloat32(4, true) } };
+        })));
+    }
+
+    createRevoluteJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        d: Box2DV3RevoluteJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
+            this.module._ccb2w_create_revolute_joint(this.pointer(world), pa, pb,
+                finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
+                d.collideConnected ? 1 : 0, d.enableLimit ? 1 : 0, finite(d.lowerAngle), finite(d.upperAngle),
+                d.enableMotor ? 1 : 0, finite(d.motorSpeed), finite(d.maxMotorTorque), out)))));
+    }
+
+    setRevoluteSettings (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, s: Box2DV3RevoluteSettings): number {
+        return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_revolute_settings(
+            this.pointer(world), address, s.enableLimit ? 1 : 0, finite(s.lowerAngle), finite(s.upperAngle),
+            s.enableMotor ? 1 : 0, finite(s.motorSpeed), finite(s.maxMotorTorque)))));
+    }
+
+    readRevoluteState (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3RevoluteState> {
+        return this.run(() => this.withHandle(joint, address => this.scratch(36, out => {
+            const code = status(this.module._ccb2w_read_revolute_state(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 36);
+            const flag = (offset: number): boolean => {
+                const value = v.getFloat32(offset, true);
+                check(value === 0 || value === 1, 'Invalid Box2D WASM revolute flag');
+                return value === 1;
+            };
+            return { status: code, value: { enableLimit: flag(0), lowerAngle: v.getFloat32(4, true),
+                upperAngle: v.getFloat32(8, true), enableMotor: flag(12), motorSpeed: v.getFloat32(16, true),
+                maxMotorTorque: v.getFloat32(20, true), currentAngle: v.getFloat32(24, true),
+                currentSpeed: v.getFloat32(28, true), currentMotorTorque: v.getFloat32(32, true) } };
         })));
     }
 

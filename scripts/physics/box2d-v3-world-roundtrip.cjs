@@ -888,6 +888,63 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('HingeJoint2D native motor, degree conversion, limit and shared ownership', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3HingeJoint}=await import(url(source('physics-2d/box2d-v3/hinge-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:ratio},collideConnected:false,
+            enableLimit:false,lowerAngle:-15,upperAngle:35,enableMotor:true,motorSpeed:60,maxMotorTorque:10};
+        const joint=new Box2DV3HingeJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            assert.equal(world.supportsRevoluteJoints,true);
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(0,0),0));b.initialize(bodyComp(node(0,-ratio),2));a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:0,y:0});world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);
+            ticks(30);
+            const initial=world.readRevoluteState(handle);
+            assert.ok(Object.isFrozen(initial));near(initial.motorSpeed,Math.PI/3,.001);
+            near(initial.currentSpeed,Math.PI/3,.1);assert.ok(initial.currentAngle>.3&&initial.currentAngle<.7);
+            assert.throws(()=>world.readDistanceJoint(handle),/distance joint/);
+            assert.throws(()=>world.setDistanceJointLength(handle,ratio),/distance joint/);
+            assert.throws(()=>world.readSpringTuning(handle),/spring joint/);
+            assert.throws(()=>joint.setUpperAngle(180),/angle/);
+            assert.throws(()=>joint.setLowerAngle(40),/angle order/);
+            assert.throws(()=>world.setRevoluteSettings(handle,{...initial,lowerAngle:1,upperAngle:0}),/angle order/);
+            assert.equal(world.readRevoluteState(handle).enableLimit,false);
+            joint.enableLimit(true);joint.setUpperAngle(30);drain();assert.equal(joint.impl,handle);
+            ticks(180);near(world.readRevoluteState(handle).currentAngle,Math.PI/6,.05);
+            joint.setMotorSpeed(-60);joint.setMaxMotorTorque(8);drain();
+            ticks(180);
+            const reversed=world.readRevoluteState(handle);
+            near(reversed.motorSpeed,-Math.PI/3,.001);near(reversed.currentAngle,-Math.PI/12,.05);
+            near(reversed.maxMotorTorque,8,.001);assert.ok(Math.abs(reversed.currentMotorTorque)<=8.1);
+            joint.enableMotor(false);drain();assert.equal(world.readRevoluteState(handle).enableMotor,false);
+            const rope=world.createRopeJoint(a.impl,b.impl,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:4*ratio,collideConnected:false});
+            assert.throws(()=>world.readRevoluteState(rope),/revolute joint/);
+            assert.throws(()=>world.setRevoluteSettings(rope,initial),/revolute joint/);
+            world.destroyJoint(rope);
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();assert.ok(joint.impl);assert.notEqual(joint.impl,handle);
+            const resumed=world.readRevoluteState(joint.impl);
+            near(resumed.motorSpeed,-Math.PI/3,.001);assert.equal(resumed.enableMotor,false);assert.equal(resumed.enableLimit,true);
+            assert.throws(()=>world.readRevoluteState(handle),/Stale/);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

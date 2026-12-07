@@ -4,7 +4,7 @@ import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import type { Box2DV3RigidBody } from './rigid-body';
 import type { Box2DV3PhysicsWorld } from './physics-world';
 import { PHYSICS_2D_PTM_RATIO, ERigidBody2DType } from '../framework/physics-types';
-import type { Box2DV3DistanceJointDesc } from './host-world';
+import type { Box2DV3DistanceJointDesc, Box2DV3JointAnchors } from './host-world';
 
 type Endpoint<W extends object> = Box2DV3RigidBody<W>;
 /** Undefined means an endpoint is not ready. Null B means world-origin anchor. */
@@ -21,7 +21,7 @@ export function jointLength (value: number): number {
 }
 
 /** Shared ownership, scheduling, deferred endpoint resolution, and rebuild policy. */
-export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extends Box2DV3DistanceJointDesc> implements IJoint2D {
+export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extends Box2DV3JointAnchors> implements IJoint2D {
     protected component: C | undefined;
     private handle: PhysicsHandle | null = null;
     private origin: PhysicsHandle | null = null;
@@ -90,7 +90,7 @@ export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extend
         this.dirty = true;
     }
 
-    protected descriptor (value: number): Box2DV3DistanceJointDesc {
+    protected anchors (): Box2DV3JointAnchors {
         const c = this.component!;
         const anchor = (v: { x: number; y: number }): { x: number; y: number } => {
             checkJoint(Number.isFinite(v.x) && Number.isFinite(v.y)
@@ -100,7 +100,11 @@ export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extend
         };
         checkJoint(typeof c.collideConnected === 'boolean', 'Invalid Box2D joint collideConnected');
         return { localAnchorA: anchor(c.anchor), localAnchorB: anchor(c.connectedAnchor),
-            length: jointLength(value), collideConnected: c.collideConnected };
+            collideConnected: c.collideConnected };
+    }
+
+    protected descriptor (value: number): Box2DV3DistanceJointDesc {
+        return { ...this.anchors(), length: jointLength(value) };
     }
 
     private reconcile (): void {

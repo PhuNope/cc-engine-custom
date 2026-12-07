@@ -7,6 +7,7 @@ import { Box2DV3RigidBody } from './rigid-body';
 import { Box2DV3BoxShape, Box2DV3CircleShape } from './collider';
 import { Box2DV3DistanceJoint } from './distance-joint';
 import { Box2DV3SpringJoint } from './spring-joint';
+import { Box2DV3HingeJoint } from './hinge-joint';
 import type { Box2DV3JointResolver } from './joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
@@ -109,8 +110,13 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     const rope = distance && typeof host.createRopeJoint === 'function';
     const spring = distance && typeof host.createSpringJoint === 'function'
         && typeof host.setSpringTuning === 'function' && typeof host.readSpringTuning === 'function';
+    class Hinge extends Box2DV3HingeJoint<W> {
+        constructor () { super(selected(), afterStep, resolveJoint); }
+    }
+    const hinge = typeof host.destroyJoint === 'function' && typeof host.createRevoluteJoint === 'function'
+        && typeof host.setRevoluteSettings === 'function' && typeof host.readRevoluteState === 'function';
     const queries = typeof host.queryShapes === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
-        ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}) },
+        ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}), ...(hinge ? { HingeJoint: Hinge } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

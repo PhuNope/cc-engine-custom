@@ -49,6 +49,9 @@ export class HingeJoint2D extends Joint2D {
     }
     set enableLimit (v: boolean) {
         this._enableLimit = v;
+        if (this._joint) {
+            (this._joint as IHingeJoint).enableLimit(v);
+        }
     }
 
     /**

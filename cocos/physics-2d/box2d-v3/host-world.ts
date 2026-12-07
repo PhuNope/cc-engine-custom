@@ -62,6 +62,10 @@ export interface Box2DV3Host<W extends object> {
         desc: Box2DV3SpringJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     setSpringTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3SpringTuning): number;
     readSpringTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3SpringTuning>;
+    createRevoluteJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3RevoluteJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    setRevoluteSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3RevoluteSettings): number;
+    readRevoluteState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3RevoluteState>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -112,11 +116,28 @@ export type Box2DV3BodyQuery =
 /** Canonical unsigned 32-bit projection of Cocos collision groups. */
 /** Body-local anchors and rest length in game units at the public world API;
  * meters at the native host boundary. */
-export interface Box2DV3DistanceJointDesc {
+export interface Box2DV3JointAnchors {
     readonly localAnchorA: Box2DV3Vec2;
     readonly localAnchorB: Box2DV3Vec2;
-    readonly length: number;
     readonly collideConnected: boolean;
+}
+export interface Box2DV3DistanceJointDesc extends Box2DV3JointAnchors {
+    readonly length: number;
+}
+/** Angles in radians, speed in radians/s, torque in N*m at world and host boundaries. */
+export interface Box2DV3RevoluteSettings {
+    readonly enableLimit: boolean;
+    readonly lowerAngle: number;
+    readonly upperAngle: number;
+    readonly enableMotor: boolean;
+    readonly motorSpeed: number;
+    readonly maxMotorTorque: number;
+}
+export interface Box2DV3RevoluteJointDesc extends Box2DV3JointAnchors, Box2DV3RevoluteSettings {}
+export interface Box2DV3RevoluteState extends Box2DV3RevoluteSettings {
+    readonly currentAngle: number;
+    readonly currentSpeed: number;
+    readonly currentMotorTorque: number;
 }
 export interface Box2DV3SpringTuning {
     readonly frequency: number;
@@ -210,7 +231,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly spring: boolean;
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute';
     readonly native: Box2DV3NativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -403,40 +424,107 @@ export class Box2DV3HostWorld<W extends object> {
                 'Box2D host does not support ' + (mode === 'rigid' ? 'distance' : mode) + ' joints');
             const operation = mode === 'spring' ? 'createSpringJoint' : mode === 'rope' ? 'createRopeJoint' : 'createDistanceJoint';
             const settings = tuning ? this.springTuning(tuning) : undefined;
-            const a = this.body(bodyA), b = this.body(bodyB);
-            check(a !== b, 'Box2D joint requires distinct bodies');
-            check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
-            check(typeof desc.collideConnected === 'boolean', 'Invalid Box2D collideConnected flag');
             const native: Box2DV3DistanceJointDesc = {
-                localAnchorA: this.toMeters(desc.localAnchorA, 100, 'joint anchor A'),
-                localAnchorB: this.toMeters(desc.localAnchorB, 100, 'joint anchor B'),
-                length: scalar(desc.length / this.scale, 0.01, 1000, 'joint length'),
-                collideConnected: desc.collideConnected,
+                ...this.jointAnchors(desc), length: scalar(desc.length / this.scale, 0.01, 1000, 'joint length'),
             };
-            const handle = this.owner.createResource(world => this.call(operation, () => ({
-                kind: 'joint', spring: mode === 'spring', a, b, native: this.acceptHandle(this.value(
-                    mode === 'spring' ? this.host.createSpringJoint!(world, a.native, b.native, { ...native, ...settings! })
-                        : mode === 'rope' ? this.host.createRopeJoint!(world, a.native, b.native, native)
-                            : this.host.createDistanceJoint!(world, a.native, b.native, native), operation)),
-            })), (world, resource) => {
-                check(resource.kind === 'joint', 'Expected Box2D joint resource');
-                this.call('destroyJoint', () => {
-                    this.status(this.host.destroyJoint!(world, resource.native), 'destroyJoint');
-                    this.nativeKeys.delete(this.key(resource.native));
-                    --resource.a.children;
-                    --resource.b.children;
+            return this.createJointResource(bodyA, bodyB, mode, operation, (world, a, b) =>
+                mode === 'spring' ? this.host.createSpringJoint!(world, a, b, { ...native, ...settings! })
+                    : mode === 'rope' ? this.host.createRopeJoint!(world, a, b, native)
+                        : this.host.createDistanceJoint!(world, a, b, native));
+        });
+    }
+
+    private jointAnchors (desc: Box2DV3JointAnchors): Box2DV3JointAnchors {
+        check(typeof desc.collideConnected === 'boolean', 'Invalid Box2D collideConnected flag');
+        return { localAnchorA: this.toMeters(desc.localAnchorA, 100, 'joint anchor A'),
+            localAnchorB: this.toMeters(desc.localAnchorB, 100, 'joint anchor B'), collideConnected: desc.collideConnected };
+    }
+
+    private createJointResource (bodyA: PhysicsHandle, bodyB: PhysicsHandle, jointKind: JointResource['jointKind'],
+        operation: string, create: (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle) => Box2DV3HostResult<Box2DV3NativeHandle>): PhysicsHandle {
+        const a = this.body(bodyA), b = this.body(bodyB);
+        check(a !== b, 'Box2D joint requires distinct bodies');
+        check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
+        const handle = this.owner.createResource(world => this.call(operation, () => ({
+            kind: 'joint', jointKind, a, b, native: this.acceptHandle(this.value(create(world, a.native, b.native), operation)),
+        })), (world, resource) => {
+            check(resource.kind === 'joint', 'Expected Box2D joint resource');
+            this.call('destroyJoint', () => {
+                this.status(this.host.destroyJoint!(world, resource.native), 'destroyJoint');
+                this.nativeKeys.delete(this.key(resource.native));
+                --resource.a.children;
+                --resource.b.children;
+            });
+        });
+        ++a.children;
+        ++b.children;
+        return handle;
+    }
+
+    get supportsRevoluteJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createRevoluteJoint === 'function'
+            && typeof this.host.setRevoluteSettings === 'function' && typeof this.host.readRevoluteState === 'function';
+    }
+
+    private revoluteSettings (s: Box2DV3RevoluteSettings): Box2DV3RevoluteSettings {
+        check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D revolute flags');
+        const bound = Math.fround(Math.fround(0.99) * Math.fround(Math.PI));
+        const lowerAngle = scalar(s.lowerAngle, -bound, bound, 'revolute lower angle');
+        const upperAngle = scalar(s.upperAngle, -bound, bound, 'revolute upper angle');
+        check(s.lowerAngle <= s.upperAngle, 'Invalid Box2D revolute angle order');
+        return { enableLimit: s.enableLimit, lowerAngle, upperAngle, enableMotor: s.enableMotor,
+            motorSpeed: scalar(s.motorSpeed, -1000, 1000, 'revolute motor speed'),
+            maxMotorTorque: scalar(s.maxMotorTorque, 0, 1000000, 'revolute motor torque') };
+    }
+
+    createRevoluteJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3RevoluteJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsRevoluteJoints, 'Box2D host does not support revolute joints');
+            const native = { ...this.jointAnchors(desc), ...this.revoluteSettings(desc) };
+            return this.createJointResource(bodyA, bodyB, 'revolute', 'createRevoluteJoint',
+                (world, a, b) => this.host.createRevoluteJoint!(world, a, b, native));
+        });
+    }
+
+    private requireRevolute (joint: PhysicsHandle): void {
+        check(this.supportsRevoluteJoints, 'Box2D host does not support revolute joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'revolute', 'Expected Box2D revolute joint handle');
+        });
+    }
+
+    setRevoluteSettings (joint: PhysicsHandle, settings: Box2DV3RevoluteSettings): void {
+        this.run(() => {
+            this.requireRevolute(joint);
+            const value = this.revoluteSettings(settings);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setRevoluteSettings', () => {
+                this.status(this.host.setRevoluteSettings!(world, resource.native, value), 'setRevoluteSettings');
+            }));
+        });
+    }
+
+    readRevoluteState (joint: PhysicsHandle): Box2DV3RevoluteState {
+        return this.run(() => {
+            this.requireRevolute(joint);
+            let result: Box2DV3RevoluteState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readRevoluteState', () => {
+                    const s = this.value(this.host.readRevoluteState!(world, resource.native), 'readRevoluteState');
+                    const settings = this.revoluteSettings(s);
+                    check(Number.isFinite(s.currentAngle) && Math.abs(s.currentAngle) <= Math.fround(Math.PI)
+                        && Number.isFinite(s.currentSpeed) && Number.isFinite(s.currentMotorTorque), 'Invalid Box2D revolute state');
+                    return Object.freeze({ ...settings, currentAngle: s.currentAngle,
+                        currentSpeed: s.currentSpeed, currentMotorTorque: s.currentMotorTorque });
                 });
             });
-            ++a.children;
-            ++b.children;
-            return handle;
+            return result!;
         });
     }
 
     private requireSpring (joint: PhysicsHandle): void {
         check(this.supportsSpringJoints, 'Box2D host does not support spring joints');
         this.owner.readResource(joint, (_, resource) => {
-            check(resource.kind === 'joint' && resource.spring, 'Expected Box2D spring joint handle');
+            check(resource.kind === 'joint' && resource.jointKind === 'spring', 'Expected Box2D spring joint handle');
         });
     }
 
@@ -465,8 +553,15 @@ export class Box2DV3HostWorld<W extends object> {
     }
 
     private requireJoint (joint: PhysicsHandle): void {
-        check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
+        check(typeof this.host.destroyJoint === 'function', 'Box2D host does not support joints');
         this.owner.readResource(joint, (_, resource) => { check(resource.kind === 'joint', 'Expected Box2D joint handle'); });
+    }
+
+    private requireDistance (joint: PhysicsHandle): void {
+        check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind !== 'revolute', 'Expected Box2D distance joint handle');
+        });
     }
 
     destroyJoint (joint: PhysicsHandle): void {
@@ -478,7 +573,7 @@ export class Box2DV3HostWorld<W extends object> {
 
     setDistanceJointLength (joint: PhysicsHandle, length: number): void {
         this.run(() => {
-            this.requireJoint(joint);
+            this.requireDistance(joint);
             const value = scalar(length / this.scale, 0.01, 1000, 'joint length');
             this.owner.mutateResource(joint, (world, resource) => this.call('setDistanceJointLength', () => {
                 this.status(this.host.setDistanceJointLength!(world, resource.native, value), 'setDistanceJointLength');
@@ -488,7 +583,7 @@ export class Box2DV3HostWorld<W extends object> {
 
     readDistanceJoint (joint: PhysicsHandle): Box2DV3DistanceJointState {
         return this.run(() => {
-            this.requireJoint(joint);
+            this.requireDistance(joint);
             let result: Box2DV3DistanceJointState | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readDistanceJoint', () => {
