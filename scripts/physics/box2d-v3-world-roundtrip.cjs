@@ -67,6 +67,53 @@ function registerWorldTests(makeHost) {
         world.close();assert.throws(()=>world.step(1/60),/closed/);
     });
 
+    test('real body properties, activation, native motion locks and stable shape ownership', async () => {
+        const { Box2DV3PhysicsWorld } = await runtime;
+        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
+        const port=scene(0,128);
+        try {
+            assert.equal(world.supportsBodyControls,true);
+            const body=world.createBody('dynamic',port);
+            const shape=world.createCircle(body,16,2);
+            const control=(property,value)=>world.setBodyControl(body,{property,value});
+            const properties=()=>world.readBodyProperties(body);
+            near(properties().mass,Math.PI*.5,.01);
+            assert.ok(properties().inertia>0);
+            control('gravityScale',0);
+            control('linearDamping',.5);
+            control('angularDamping',.25);
+            control('allowSleep',false);
+            control('bullet',true);
+            const p=properties();
+            near(p.linearDamping,.5,.001);near(p.angularDamping,.25,.001);
+            assert.equal(p.gravityScale,0);assert.equal(p.allowSleep,false);assert.equal(p.bullet,true);
+            control('angularVelocity',2);near(properties().angularVelocity,2,.001);
+            control('fixedRotation',true);
+            assert.equal(properties().fixedRotation,true);near(properties().angularVelocity,0,.001);
+            assert.throws(()=>control('angularVelocity',1),/dependency/);
+            assert.throws(()=>control('linearDamping',-1),/Invalid/);
+            assert.throws(()=>control('enabled',1),/boolean/);
+            control('fixedRotation',false);
+            control('enabled',false);
+            assert.equal(properties().enabled,false);
+            const writes=port.writes;
+            const before=world.readBody(body);
+            for(let i=0;i<30;i++){world.syncSceneToPhysics();world.step(1/60);world.syncPhysicsToScene();}
+            assert.equal(port.writes,writes);near(world.readBody(body).position.y,before.position.y,.001);
+            assert.throws(()=>control('awake',true),/dependency/);
+            control('enabled',true);
+            assert.equal(properties().enabled,true);
+            control('gravityScale',1);
+            control('awake',true);
+            for(let i=0;i<30;i++){world.step(1/60);world.syncPhysicsToScene();}
+            assert.ok(port.writes>writes && port.pose.position.y<120);
+            // Shape identity survives activation transitions.
+            assert.throws(()=>world.destroyBody(body),/owns shapes/);
+            world.destroyShape(shape);world.destroyBody(body);
+            assert.throws(()=>world.readBodyProperties(body),/Stale/);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

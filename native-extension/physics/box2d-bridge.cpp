@@ -248,6 +248,75 @@ ccb2_status ccb2_set_transform(ccb2_world* world, ccb2_handle body, ccb2_vec2 po
     return CCB2_OK;
 }
 
+ccb2_status ccb2_set_body_property(ccb2_world* world, ccb2_handle body, uint32_t property, float value) {
+    if (!world || !std::isfinite(value)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = slot->body;
+    switch (property) {
+        case CCB2_BODY_ENABLED:
+        case CCB2_BODY_AWAKE:
+        case CCB2_BODY_ALLOW_SLEEP:
+        case CCB2_BODY_FIXED_ROTATION:
+        case CCB2_BODY_BULLET:
+            if (value != 0.0f && value != 1.0f) return CCB2_INVALID_ARGUMENT;
+            break;
+        case CCB2_BODY_LINEAR_DAMPING:
+        case CCB2_BODY_ANGULAR_DAMPING:
+            if (value < 0.0f || value > 1000.0f) return CCB2_INVALID_ARGUMENT;
+            break;
+        case CCB2_BODY_GRAVITY_SCALE:
+            if (!bounded(value, 100.0f)) return CCB2_INVALID_ARGUMENT;
+            break;
+        case CCB2_BODY_ANGULAR_VELOCITY:
+            if (!bounded(value, 1000.0f)) return CCB2_INVALID_ARGUMENT;
+            break;
+        default: return CCB2_INVALID_ARGUMENT;
+    }
+    switch (property) {
+        case CCB2_BODY_ENABLED:
+            if (value != 0.0f) b2Body_Enable(native); else b2Body_Disable(native);
+            break;
+        case CCB2_BODY_AWAKE:
+            if (!b2Body_IsEnabled(native) || b2Body_GetType(native) == b2_staticBody) return CCB2_DEPENDENCY;
+            b2Body_SetAwake(native, value != 0.0f);
+            break;
+        case CCB2_BODY_ALLOW_SLEEP: b2Body_EnableSleeping(native, value != 0.0f); break;
+        case CCB2_BODY_LINEAR_DAMPING: b2Body_SetLinearDamping(native, value); break;
+        case CCB2_BODY_ANGULAR_DAMPING: b2Body_SetAngularDamping(native, value); break;
+        case CCB2_BODY_GRAVITY_SCALE: b2Body_SetGravityScale(native, value); break;
+        case CCB2_BODY_FIXED_ROTATION: {
+            auto locks = b2Body_GetMotionLocks(native);
+            locks.angularZ = value != 0.0f;
+            b2Body_SetMotionLocks(native, locks);
+            break;
+        }
+        case CCB2_BODY_ANGULAR_VELOCITY:
+            if (!b2Body_IsEnabled(native) || b2Body_GetType(native) == b2_staticBody
+                || (value != 0.0f && b2Body_GetMotionLocks(native).angularZ)) return CCB2_DEPENDENCY;
+            b2Body_SetAngularVelocity(native, value);
+            break;
+        case CCB2_BODY_BULLET: b2Body_SetBullet(native, value != 0.0f); break;
+        default: return CCB2_INVALID_ARGUMENT;
+    }
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_body_properties(ccb2_world* world, ccb2_handle body, ccb2_body_properties* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = slot->body;
+    *out = {
+        b2Body_GetMass(native), b2Body_GetRotationalInertia(native), b2Body_GetAngularVelocity(native),
+        b2Body_IsEnabled(native) ? 1u : 0u, b2Body_IsAwake(native) ? 1u : 0u,
+        b2Body_IsSleepingEnabled(native) ? 1u : 0u, b2Body_GetMotionLocks(native).angularZ ? 1u : 0u,
+        b2Body_IsBullet(native) ? 1u : 0u, b2Body_GetLinearDamping(native),
+        b2Body_GetAngularDamping(native), b2Body_GetGravityScale(native)
+    };
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {

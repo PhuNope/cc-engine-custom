@@ -36,6 +36,9 @@ export interface Box2DV3Host<W extends object> {
     setGravity? (world: W, gravity: Box2DV3Vec2): number;
     setAllowSleep? (world: W, enabled: boolean): number;
     setTransform? (world: W, body: Box2DV3NativeHandle, p: Box2DV3Vec2, angle: number): number;
+    setBodyProperty? (world: W, body: Box2DV3NativeHandle, property: number, value: number): number;
+    /** Flat wire order: mass, inertia, angular velocity, five flags, damping x2, gravity scale. */
+    readBodyProperties? (world: W, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -52,8 +55,27 @@ export interface Box2DV3BodyState {
     readonly velocity: Box2DV3Vec2;
     readonly angle: number;
 }
+export interface Box2DV3BodyProperties {
+    readonly mass: number;
+    readonly inertia: number;
+    readonly angularVelocity: number;
+    readonly enabled: boolean;
+    readonly awake: boolean;
+    readonly allowSleep: boolean;
+    readonly fixedRotation: boolean;
+    readonly bullet: boolean;
+    readonly linearDamping: number;
+    readonly angularDamping: number;
+    readonly gravityScale: number;
+}
+
+export type Box2DV3BodyControl =
+    | { readonly property: 'enabled' | 'awake' | 'allowSleep' | 'fixedRotation' | 'bullet'; readonly value: boolean }
+    | { readonly property: 'linearDamping' | 'angularDamping' | 'gravityScale' | 'angularVelocity'; readonly value: number };
+
 interface BodyResource {
     readonly kind: 'body';
+    readonly type: Box2DV3BodyType;
     readonly native: Box2DV3NativeHandle;
     children: number;
 }
@@ -200,7 +222,7 @@ export class Box2DV3HostWorld<W extends object> {
             const p = this.toMeters(position, 10000, 'position');
             const a = scalar(angle, -6.283186, 6.283186, 'angle');
             return this.owner.createResource(world => this.call('createBody', () => ({
-                kind: 'body', children: 0, native: this.acceptHandle(this.value(this.host.createBody(world, nativeType, p, a), 'createBody')),
+                kind: 'body', type, children: 0, native: this.acceptHandle(this.value(this.host.createBody(world, nativeType, p, a), 'createBody')),
             })), (world, resource) => {
                 this.call('destroyBody', () => {
                     this.status(this.host.destroyBody(world, resource.native), 'destroyBody');
@@ -303,6 +325,70 @@ export class Box2DV3HostWorld<W extends object> {
             this.owner.mutateResource(handle, (world, resource) => this.call('setTransform', () => {
                 this.status(this.host.setTransform!(world, resource.native, p, a), 'setTransform');
             }));
+        });
+    }
+
+    get supportsBodyControls (): boolean {
+        return typeof this.host.setBodyProperty === 'function' && typeof this.host.readBodyProperties === 'function';
+    }
+
+    /** Explicit typed control; the transport receives only the stable wire code. */
+    setBodyControl (handle: PhysicsHandle, control: Box2DV3BodyControl): void {
+        this.run(() => {
+            check(this.supportsBodyControls, 'Box2D host does not support body controls');
+            let code: number;
+            let value: number;
+            switch (control.property) {
+            case 'enabled': case 'awake': case 'allowSleep': case 'fixedRotation': case 'bullet':
+                check(typeof control.value === 'boolean', 'Invalid Box2D boolean control');
+                code = control.property === 'enabled' ? 0 : control.property === 'awake' ? 1
+                    : control.property === 'allowSleep' ? 2 : control.property === 'fixedRotation' ? 6 : 8;
+                value = control.value ? 1 : 0;
+                break;
+            case 'linearDamping': case 'angularDamping':
+                code = control.property === 'linearDamping' ? 3 : 4;
+                value = scalar(control.value, 0, 1000, control.property);
+                break;
+            case 'gravityScale':
+                code = 5; value = scalar(control.value, -100, 100, control.property); break;
+            case 'angularVelocity':
+                code = 7; value = scalar(control.value, -1000, 1000, control.property); break;
+            default: throw new Error('Unknown Box2D body control');
+            }
+            const body = this.body(handle);
+            // Reject expected dependency errors before invoking the host.
+            if (code === 1 || code === 7) {
+                const p = this.readPropertiesInternal(handle);
+                check(body.type !== 'static' && p.enabled && !(code === 7 && p.fixedRotation && value !== 0), 'Box2D body control dependency');
+            }
+            this.owner.mutateResource(handle, (world, resource) => this.call('setBodyProperty', () => {
+                this.status(this.host.setBodyProperty!(world, resource.native, code, value), 'setBodyProperty');
+            }));
+        });
+    }
+
+    private readPropertiesInternal (handle: PhysicsHandle): Box2DV3BodyProperties {
+        let result: Box2DV3BodyProperties | undefined;
+        this.owner.readResource(handle, (world, resource) => {
+            check(resource.kind === 'body', 'Expected Box2D body handle');
+            result = this.call('readBodyProperties', () => {
+                const p = this.value(this.host.readBodyProperties!(world, resource.native), 'readBodyProperties');
+                check(Array.isArray(p) && p.length === 11 && p.every(Number.isFinite), 'Invalid Box2D body properties');
+                check(p[0] >= 0 && p[1] >= 0 && p[8] >= 0 && p[9] >= 0
+                    && p.slice(3, 8).every(v => v === 0 || v === 1), 'Invalid Box2D body property values');
+                return Object.freeze({ mass: p[0], inertia: p[1], angularVelocity: p[2],
+                    enabled: p[3] === 1, awake: p[4] === 1, allowSleep: p[5] === 1,
+                    fixedRotation: p[6] === 1, bullet: p[7] === 1, linearDamping: p[8],
+                    angularDamping: p[9], gravityScale: p[10] });
+            });
+        });
+        return result!;
+    }
+
+    readBodyProperties (handle: PhysicsHandle): Box2DV3BodyProperties {
+        return this.run(() => {
+            check(this.supportsBodyControls, 'Box2D host does not support body controls');
+            return this.readPropertiesInternal(handle);
         });
     }
 

@@ -6,7 +6,7 @@ import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 
@@ -179,6 +179,23 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.run(() => {
             check(this.body(body).type !== 'static', 'Cannot set velocity on static Box2D body');
             this.hostWorld.setVelocity(body, value);
+        });
+    }
+
+    get supportsBodyControls (): boolean { return this.hostWorld.supportsBodyControls; }
+
+    setBodyControl (body: PhysicsHandle, control: Box2DV3BodyControl): void {
+        this.run(() => {
+            this.body(body);
+            this.hostWorld.setBodyControl(body, control);
+            if (control.property === 'enabled') this.sync.setActive(body, control.value);
+        });
+    }
+
+    readBodyProperties (body: PhysicsHandle): Box2DV3BodyProperties {
+        return this.run(() => {
+            this.body(body);
+            return this.hostWorld.readBodyProperties(body);
         });
     }
 

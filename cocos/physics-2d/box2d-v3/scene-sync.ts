@@ -18,6 +18,7 @@ export interface Box2DV3SceneBinding {
 interface Binding {
     readonly port: Box2DV3SceneBinding;
     last: Box2DV3ScenePose;
+    active: boolean;
 }
 
 function check (condition: unknown, message: string): asserts condition {
@@ -57,7 +58,17 @@ export class Box2DV3SceneSync<W extends object> {
             check(port.authority === 'scene' || port.authority === 'solver', 'Invalid Box2D scene authority');
             this.world.readBodies([body]); // Validate body identity before keeping it.
             const last = snapshot(initialPose ?? port.readPose());
-            this.bindings.set(body, { port, last });
+            this.bindings.set(body, { port, last, active: true });
+        });
+    }
+
+    /** Disable both scene reads and writebacks while a native body is disabled.
+     * Retain last pose so a static scene edit during disable is applied on resume. */
+    setActive (body: PhysicsHandle, active: boolean): void {
+        this.run(() => {
+            const binding = this.bindings.get(body);
+            check(binding, 'Unknown Box2D scene binding');
+            binding.active = active;
         });
     }
 
@@ -74,7 +85,7 @@ export class Box2DV3SceneSync<W extends object> {
             // Snapshot and validate every scene pose before issuing writes.
             const changed: { body: PhysicsHandle; binding: Binding; pose: Box2DV3ScenePose }[] = [];
             for (const [body, binding] of this.bindings) {
-                if (binding.port.authority !== 'scene') continue;
+                if (!binding.active || binding.port.authority !== 'scene') continue;
                 const pose = snapshot(binding.port.readPose());
                 if (!same(pose, binding.last)) changed.push({ body, binding, pose });
             }
@@ -87,7 +98,7 @@ export class Box2DV3SceneSync<W extends object> {
 
     syncPhysicsToScene (): void {
         this.run(() => {
-            const entries = Array.from(this.bindings).filter(([, binding]) => binding.port.authority === 'solver');
+            const entries = Array.from(this.bindings).filter(([, binding]) => binding.active && binding.port.authority === 'solver');
             if (!entries.length) return;
             const states = this.world.readBodies(entries.map(([body]) => body));
             // Entire native batch is validated before any scene write.

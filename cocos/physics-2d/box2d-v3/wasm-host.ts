@@ -19,6 +19,8 @@ export interface Box2DV3WasmModule {
     _ccb2w_set_gravity (world: number, x: number, y: number): number;
     _ccb2w_set_allow_sleep (world: number, enabled: number): number;
     _ccb2w_set_transform (world: number, body: number, x: number, y: number, angle: number): number;
+    _ccb2w_set_body_property (world: number, body: number, property: number, value: number): number;
+    _ccb2w_read_body_properties (world: number, body: number, out: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -58,7 +60,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         const functions: (keyof Box2DV3WasmModule)[] = ['_malloc', '_free', '_ccb2w_create_world',
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
-            '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform'];
+            '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -193,6 +196,20 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
     setTransform (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, p: Box2DV3Vec2, angle: number): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_transform(
             this.pointer(world), address, finite(p.x), finite(p.y), finite(angle)))));
+    }
+
+    setBodyProperty (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, property: number, value: number): number {
+        return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_body_property(
+            this.pointer(world), address, uint32(property), finite(value)))));
+    }
+
+    readBodyProperties (world: Box2DV3WasmContext, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]> {
+        return this.run(() => this.withHandle(body, address => this.scratch(44, out => {
+            const code = status(this.module._ccb2w_read_body_properties(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 44);
+            return { status: code, value: Array.from({ length: 11 }, (_, i) => v.getFloat32(i * 4, true)) };
+        })));
     }
 
     readBodies (world: Box2DV3WasmContext, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]> {

@@ -68,6 +68,34 @@ ccb2_status ccb2_set_velocity(ccb2_world* world, ccb2_handle body, ccb2_vec2 vel
 ccb2_status ccb2_set_gravity(ccb2_world* world, ccb2_vec2 gravity);
 ccb2_status ccb2_set_allow_sleep(ccb2_world* world, uint32_t enabled);
 ccb2_status ccb2_set_transform(ccb2_world* world, ccb2_handle body, ccb2_vec2 position, float angle);
+// Stable property codes shared by all host transports. Values are float32;
+// booleans accept exactly 0 or 1. Units: SI, radians/second.
+typedef enum ccb2_body_property {
+    CCB2_BODY_ENABLED = 0,
+    CCB2_BODY_AWAKE = 1,
+    CCB2_BODY_ALLOW_SLEEP = 2,
+    CCB2_BODY_LINEAR_DAMPING = 3,
+    CCB2_BODY_ANGULAR_DAMPING = 4,
+    CCB2_BODY_GRAVITY_SCALE = 5,
+    CCB2_BODY_FIXED_ROTATION = 6,
+    CCB2_BODY_ANGULAR_VELOCITY = 7,
+    CCB2_BODY_BULLET = 8
+} ccb2_body_property;
+typedef struct ccb2_body_properties {
+    float mass;
+    float inertia;
+    float angular_velocity;
+    uint32_t enabled;
+    uint32_t awake;
+    uint32_t allow_sleep;
+    uint32_t fixed_rotation;
+    uint32_t bullet;
+    float linear_damping;
+    float angular_damping;
+    float gravity_scale;
+} ccb2_body_properties;
+ccb2_status ccb2_set_body_property(ccb2_world* world, ccb2_handle body, uint32_t property, float value);
+ccb2_status ccb2_read_body_properties(ccb2_world* world, ccb2_handle body, ccb2_body_properties* out);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

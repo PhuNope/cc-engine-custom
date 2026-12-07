@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -176,6 +176,22 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
             case set_transform:
                 arity(9);
                 return number(env, ccb2_set_transform(world, h(2), {f(6), f(7)}, f(8)));
+            case set_body_property:
+                arity(8);
+                return number(env, ccb2_set_body_property(world, h(2), u(6), f(7)));
+            case read_body_properties: {
+                arity(6);
+                ccb2_body_properties p{};
+                const auto code = ccb2_read_body_properties(world, h(2), &p);
+                if (code != CCB2_OK) return result(env, code);
+                const double values[] = {p.mass, p.inertia, p.angular_velocity,
+                    static_cast<double>(p.enabled), static_cast<double>(p.awake), static_cast<double>(p.allow_sleep),
+                    static_cast<double>(p.fixed_rotation), static_cast<double>(p.bullet),
+                    p.linear_damping, p.angular_damping, p.gravity_scale};
+                auto out = array(env, 11);
+                for (uint32_t i = 0; i < 11; ++i) put_number(env, out, i, values[i]);
+                return result(env, code, out);
+            }
             case read_bodies: {
                 arity(3);
                 napi_typedarray_type type;

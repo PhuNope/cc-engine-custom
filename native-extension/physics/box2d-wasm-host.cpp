@@ -72,6 +72,22 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_set_allow_sleep(ccb2_world* world, uint32_t enabl
 EMSCRIPTEN_KEEPALIVE int ccb2w_set_transform(ccb2_world* world, const uint32_t* body, float x, float y, float angle) {
     return body ? ccb2_set_transform(world, decode(body), {x, y}, angle) : CCB2_INVALID_ARGUMENT;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_body_property(ccb2_world* world, const uint32_t* body, uint32_t property, float value) {
+    return body ? ccb2_set_body_property(world, decode(body), property, value) : CCB2_INVALID_ARGUMENT;
+}
+// Explicit 11 float32 words; flags are 0/1, never compiler-dependent struct layout.
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_body_properties(ccb2_world* world, const uint32_t* body, float* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_body_properties p{};
+    const auto code = ccb2_read_body_properties(world, decode(body), &p);
+    if (code != CCB2_OK) return code;
+    out[0] = p.mass; out[1] = p.inertia; out[2] = p.angular_velocity;
+    out[3] = static_cast<float>(p.enabled); out[4] = static_cast<float>(p.awake);
+    out[5] = static_cast<float>(p.allow_sleep); out[6] = static_cast<float>(p.fixed_rotation);
+    out[7] = static_cast<float>(p.bullet); out[8] = p.linear_damping;
+    out[9] = p.angular_damping; out[10] = p.gravity_scale;
+    return CCB2_OK;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);
