@@ -14,6 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
+enum class JointKind { none, distance, rope, spring, revolute };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -25,8 +26,7 @@ struct Slot {
     b2BodyId body{};
     b2ShapeId shape{};
     b2JointId joint{};
-    bool rope = false;
-    bool spring = false;
+    JointKind joint_kind = JointKind::none;
     int query_proxy = -1;
     uint32_t live_shape_index = no_slot;
 };
@@ -777,6 +777,36 @@ ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb
     return ccb2_query_shapes_profile(world, kind, a, b, mask, out, capacity, count, 0, &stats);
 }
 
+// All joint types share the same validation and dependency publication.
+// Call only while the world is idle, with capacity preflight before solver creation.
+static ccb2_status validate_joint_endpoints(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    Slot*& a, Slot*& b) {
+    a = lookup(world, body_a, Kind::body);
+    b = lookup(world, body_b, Kind::body);
+    if (!a || !b) return CCB2_INVALID_HANDLE;
+    if (a == b) return CCB2_INVALID_ARGUMENT;
+    if (!b2Body_IsEnabled(a->body) || !b2Body_IsEnabled(b->body)
+        || (b2Body_GetType(a->body) != b2_dynamicBody && b2Body_GetType(b->body) != b2_dynamicBody)) {
+        return CCB2_DEPENDENCY;
+    }
+    return world->free_head == no_slot ? CCB2_CAPACITY : CCB2_OK;
+}
+
+static ccb2_status publish_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    b2JointId native, JointKind kind, ccb2_handle* out) {
+    if (!b2Joint_IsValid(native)) return CCB2_SOLVER_FAILURE;
+    const auto index = take_slot(world, Kind::joint);
+    auto& slot = world->slots[index];
+    slot.joint = native;
+    slot.joint_kind = kind;
+    slot.parent = body_a.slot;
+    slot.second_parent = body_b.slot;
+    ++world->slots[slot.parent].children;
+    ++world->slots[slot.second_parent].children;
+    *out = make_handle(world, index);
+    return CCB2_OK;
+}
+
 static bool spring_tuning_valid(const ccb2_spring_tuning* tuning) {
     return tuning && std::isfinite(tuning->frequency) && tuning->frequency >= 0 && tuning->frequency <= 1000
         && std::isfinite(tuning->damping_ratio) && tuning->damping_ratio >= 0 && tuning->damping_ratio <= 10;
@@ -787,15 +817,10 @@ static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle bod
     if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
         || !bounded(desc->local_anchor_b, max_extent) || !joint_length_valid(desc->length)
         || desc->collide_connected > 1) return CCB2_INVALID_ARGUMENT;
-    auto* a = lookup(world, body_a, Kind::body);
-    auto* b = lookup(world, body_b, Kind::body);
-    if (!a || !b) return CCB2_INVALID_HANDLE;
-    if (a == b) return CCB2_INVALID_ARGUMENT;
-    if (!b2Body_IsEnabled(a->body) || !b2Body_IsEnabled(b->body)
-        || (b2Body_GetType(a->body) != b2_dynamicBody && b2Body_GetType(b->body) != b2_dynamicBody)) {
-        return CCB2_DEPENDENCY;
-    }
-    if (world->free_head == no_slot) return CCB2_CAPACITY;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
 
     auto def = b2DefaultDistanceJointDef();
     def.base.bodyIdA = a->body;
@@ -816,20 +841,8 @@ static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle bod
         def.maxLength = desc->length;
     }
     def.enableMotor = false;
-    const auto native = b2CreateDistanceJoint(world->native, &def);
-    if (!b2Joint_IsValid(native)) return CCB2_SOLVER_FAILURE;
-
-    const auto index = take_slot(world, Kind::joint);
-    auto& slot = world->slots[index];
-    slot.joint = native;
-    slot.rope = rope;
-    slot.spring = tuning != nullptr;
-    slot.parent = body_a.slot;
-    slot.second_parent = body_b.slot;
-    ++a->children;
-    ++b->children;
-    *out = make_handle(world, index);
-    return CCB2_OK;
+    const auto kind = rope ? JointKind::rope : tuning ? JointKind::spring : JointKind::distance;
+    return publish_joint(world, body_a, body_b, b2CreateDistanceJoint(world->native, &def), kind, out);
 }
 
 ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
@@ -851,7 +864,7 @@ ccb2_status ccb2_create_spring_joint(ccb2_world* world, ccb2_handle body_a, ccb2
 ccb2_status ccb2_set_spring_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_spring_tuning* tuning) {
     if (!world || !spring_tuning_valid(tuning)) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot || !slot->spring) return CCB2_INVALID_HANDLE;
+    if (!slot || slot->joint_kind != JointKind::spring) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     b2DistanceJoint_SetSpringHertz(slot->joint, tuning->frequency);
     b2DistanceJoint_SetSpringDampingRatio(slot->joint, tuning->damping_ratio);
@@ -863,11 +876,85 @@ ccb2_status ccb2_set_spring_tuning(ccb2_world* world, ccb2_handle joint, const c
 ccb2_status ccb2_read_spring_tuning(ccb2_world* world, ccb2_handle joint, ccb2_spring_tuning* out) {
     if (!world || !out) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot || !slot->spring) return CCB2_INVALID_HANDLE;
+    if (!slot || slot->joint_kind != JointKind::spring) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     const ccb2_spring_tuning state{b2DistanceJoint_GetSpringHertz(slot->joint),
         b2DistanceJoint_GetSpringDampingRatio(slot->joint)};
     if (!spring_tuning_valid(&state)) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
+}
+
+static bool revolute_settings_valid(const ccb2_revolute_settings* settings) {
+    constexpr float angle_limit = 0.99f * 3.14159265358979323846f;
+    return settings && settings->enable_limit <= 1 && settings->enable_motor <= 1
+        && bounded(settings->lower_angle, angle_limit) && bounded(settings->upper_angle, angle_limit)
+        && settings->lower_angle <= settings->upper_angle
+        && bounded(settings->motor_speed, max_speed) && std::isfinite(settings->max_motor_torque)
+        && settings->max_motor_torque >= 0 && settings->max_motor_torque <= 1000000.0f;
+}
+
+ccb2_status ccb2_create_revolute_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_revolute_joint_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
+        || !bounded(desc->local_anchor_b, max_extent) || desc->collide_connected > 1
+        || !revolute_settings_valid(&desc->settings)) return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+
+    auto def = b2DefaultRevoluteJointDef();
+    def.base.bodyIdA = a->body;
+    def.base.bodyIdB = b->body;
+    def.base.localFrameA.p = {desc->local_anchor_a.x, desc->local_anchor_a.y};
+    def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
+    def.base.localFrameA.q = b2MakeRot(0.0f);
+    def.base.localFrameB.q = b2MakeRot(0.0f);
+    def.base.collideConnected = desc->collide_connected != 0;
+    def.enableSpring = false;
+    const auto& settings = desc->settings;
+    def.enableLimit = settings.enable_limit != 0;
+    def.lowerAngle = settings.lower_angle;
+    def.upperAngle = settings.upper_angle;
+    def.enableMotor = settings.enable_motor != 0;
+    def.motorSpeed = settings.motor_speed;
+    def.maxMotorTorque = settings.max_motor_torque;
+    return publish_joint(world, body_a, body_b, b2CreateRevoluteJoint(world->native, &def), JointKind::revolute, out);
+}
+
+ccb2_status ccb2_set_revolute_settings(ccb2_world* world, ccb2_handle joint, const ccb2_revolute_settings* settings) {
+    if (!world || !revolute_settings_valid(settings)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::revolute) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    // Validate the entire descriptor before changing any solver properties.
+    b2RevoluteJoint_SetLimits(native, settings->lower_angle, settings->upper_angle);
+    b2RevoluteJoint_EnableLimit(native, settings->enable_limit != 0);
+    b2RevoluteJoint_SetTargetMotorSpeed(native, settings->motor_speed);
+    b2RevoluteJoint_SetMaxMotorTorque(native, settings->max_motor_torque);
+    b2RevoluteJoint_EnableMotor(native, settings->enable_motor != 0);
+    b2Joint_WakeBodies(native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_revolute_state(ccb2_world* world, ccb2_handle joint, ccb2_revolute_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::revolute) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    const ccb2_revolute_state state{
+        {b2RevoluteJoint_IsLimitEnabled(native) ? 1u : 0u,
+            b2RevoluteJoint_GetLowerLimit(native), b2RevoluteJoint_GetUpperLimit(native),
+            b2RevoluteJoint_IsMotorEnabled(native) ? 1u : 0u,
+            b2RevoluteJoint_GetTargetMotorSpeed(native), b2RevoluteJoint_GetMaxMotorTorque(native)},
+        b2RevoluteJoint_GetCurrentAngle(native), b2RevoluteJoint_GetCurrentSpeed(native),
+        b2RevoluteJoint_GetCurrentMotorTorque(native)
+    };
+    if (!revolute_settings_valid(&state.settings) || !std::isfinite(state.current_angle)
+        || !std::isfinite(state.current_speed) || !std::isfinite(state.current_motor_torque)) return CCB2_SOLVER_FAILURE;
     *out = state;
     return CCB2_OK;
 }
@@ -887,10 +974,10 @@ ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length) {
     if (!world || !joint_length_valid(length)) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot) return CCB2_INVALID_HANDLE;
+    if (!slot || slot->joint_kind == JointKind::revolute) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     b2DistanceJoint_SetRestLength(slot->joint, length);
-    if (slot->rope) b2DistanceJoint_SetLimits(slot->joint, 0.0f, length);
+    if (slot->joint_kind == JointKind::rope) b2DistanceJoint_SetLimits(slot->joint, 0.0f, length);
     b2Joint_WakeBodies(slot->joint);
     return CCB2_OK;
 }
@@ -898,9 +985,9 @@ ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint,
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out) {
     if (!world || !out) return CCB2_INVALID_ARGUMENT;
     auto* slot = lookup(world, joint, Kind::joint);
-    if (!slot) return CCB2_INVALID_HANDLE;
+    if (!slot || slot->joint_kind == JointKind::revolute) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
-    const ccb2_distance_joint_state state{slot->rope ? b2DistanceJoint_GetUpperLimit(slot->joint) : b2DistanceJoint_GetRestLength(slot->joint),
+    const ccb2_distance_joint_state state{slot->joint_kind == JointKind::rope ? b2DistanceJoint_GetUpperLimit(slot->joint) : b2DistanceJoint_GetRestLength(slot->joint),
         b2DistanceJoint_GetCurrentLength(slot->joint)};
     if (!joint_length_valid(state.rest_length) || !std::isfinite(state.current_length)
         || state.current_length < 0) return CCB2_SOLVER_FAILURE;
