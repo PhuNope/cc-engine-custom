@@ -89,3 +89,12 @@ jobs:
           test -f "$COCOS_BOX2D_WASM_MODULE"
           test -f "${COCOS_BOX2D_WASM_MODULE%.mjs}.wasm"
           node --test scripts/physics/box2d-v3-wasm-roundtrip.test.cjs
+
+      - name: Package and verify real browser solver
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          test -x "$COCOS_TEST_CHROME"
+          export COCOS_BOX2D_WASM_PACKAGE="$RUNNER_TEMP/cocos-box2d-wasm-package"
+          COCOS_BOX2D_WASM_MANIFEST_SHA256="$(node scripts/physics/package-box2d-wasm.cjs .physics-wasm-build .physics-prepared "$COCOS_BOX2D_WASM_PACKAGE")"
+          export COCOS_BOX2D_WASM_MANIFEST_SHA256
+          node --test scripts/physics/box2d-v3-browser.test.cjs

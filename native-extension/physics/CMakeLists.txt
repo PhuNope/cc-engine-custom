@@ -105,6 +105,7 @@ if(COCOS_PHYSICS_BUILD_WASM_HOST)
         --no-entry
         "-sMODULARIZE=1" "-sEXPORT_ES6=1" "-sENVIRONMENT=web,node"
         "-sALLOW_MEMORY_GROWTH=1" "-sINITIAL_MEMORY=16777216" "-sMAXIMUM_MEMORY=268435456"
-        "-sABORTING_MALLOC=0" "-sEXPORTED_FUNCTIONS=['_malloc','_free']")
+        "-sABORTING_MALLOC=0" "-sEXPORTED_FUNCTIONS=['_malloc','_free']"
+        "-sEXPORTED_RUNTIME_METHODS=['HEAPU8']")
     set_target_properties(cocos-box2d-wasm-host PROPERTIES SUFFIX ".mjs")
 endif()
