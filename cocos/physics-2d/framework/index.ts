@@ -121,3 +121,6 @@ export type { Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from '../box
 
 export { Box2DV3DistanceJoint } from '../box2d-v3/distance-joint';
 export type { Box2DV3JointResolver } from '../box2d-v3/distance-joint';
+
+export { Box2DV3SpringJoint } from '../box2d-v3/spring-joint';
+export type { Box2DV3SpringJointDesc, Box2DV3SpringTuning } from '../box2d-v3/host-world';

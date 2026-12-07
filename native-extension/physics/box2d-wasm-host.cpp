@@ -227,6 +227,27 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_create_rope_joint(ccb2_world* world, const uint32
     if (code == CCB2_OK) encode(handle, out);
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_spring_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float ax, float ay, float bx, float by, float length, uint32_t collide, float frequency, float damping, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_distance_joint_desc desc{{ax, ay}, {bx, by}, length, collide};
+    const ccb2_spring_tuning tuning{frequency, damping};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_spring_joint(world, decode(a), decode(b), &desc, &tuning, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_spring_tuning(ccb2_world* world, const uint32_t* joint, float frequency, float damping) {
+    const ccb2_spring_tuning tuning{frequency, damping};
+    return joint ? ccb2_set_spring_tuning(world, decode(joint), &tuning) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_spring_tuning(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_spring_tuning tuning{};
+    const auto code = ccb2_read_spring_tuning(world, decode(joint), &tuning);
+    if (code == CCB2_OK) { out[0] = tuning.frequency; out[1] = tuning.damping_ratio; }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }

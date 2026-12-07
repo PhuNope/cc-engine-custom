@@ -212,6 +212,15 @@ ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, cc
 // set/read length operations update/report maximum length for rope handles.
 ccb2_status ccb2_create_rope_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
     const ccb2_distance_joint_desc* desc, ccb2_handle* out);
+// Spring frequency in Hz, damping ratio dimensionless. Frequency zero is rigid.
+typedef struct ccb2_spring_tuning {
+    float frequency;
+    float damping_ratio;
+} ccb2_spring_tuning;
+ccb2_status ccb2_create_spring_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, const ccb2_spring_tuning* tuning, ccb2_handle* out);
+ccb2_status ccb2_set_spring_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_spring_tuning* tuning);
+ccb2_status ccb2_read_spring_tuning(ccb2_world* world, ccb2_handle joint, ccb2_spring_tuning* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);

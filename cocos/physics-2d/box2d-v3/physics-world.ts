@@ -7,7 +7,7 @@ import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 import { Box2DV3ContactDispatcher } from './contact-events';
@@ -297,17 +297,37 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     get supportsRopeJoints (): boolean { return this.hostWorld.supportsRopeJoints; }
 
     createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
-        return this.createDistanceConstraint(bodyA, bodyB, desc, false);
+        return this.createJointResource(bodyA, bodyB, () => this.hostWorld.createDistanceJoint(bodyA, bodyB, desc));
     }
 
     createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
-        return this.createDistanceConstraint(bodyA, bodyB, desc, true);
+        return this.createJointResource(bodyA, bodyB, () => this.hostWorld.createRopeJoint(bodyA, bodyB, desc));
     }
 
-    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc, rope: boolean): PhysicsHandle {
+    get supportsSpringJoints (): boolean { return this.hostWorld.supportsSpringJoints; }
+
+    createSpringJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3SpringJointDesc): PhysicsHandle {
+        return this.createJointResource(bodyA, bodyB, () => this.hostWorld.createSpringJoint(bodyA, bodyB, desc));
+    }
+
+    setSpringTuning (joint: PhysicsHandle, tuning: Box2DV3SpringTuning): void {
+        this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            this.hostWorld.setSpringTuning(joint, tuning);
+        });
+    }
+
+    readSpringTuning (joint: PhysicsHandle): Box2DV3SpringTuning {
+        return this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            return this.hostWorld.readSpringTuning(joint);
+        });
+    }
+
+    private createJointResource (bodyA: PhysicsHandle, bodyB: PhysicsHandle, create: () => PhysicsHandle): PhysicsHandle {
         return this.run(() => {
             const a = this.body(bodyA), b = this.body(bodyB);
-            const joint = rope ? this.hostWorld.createRopeJoint(bodyA, bodyB, desc) : this.hostWorld.createDistanceJoint(bodyA, bodyB, desc);
+            const joint = create();
             a.joints.add(joint);
             b.joints.add(joint);
             this.joints.set(joint, [bodyA, bodyB]);

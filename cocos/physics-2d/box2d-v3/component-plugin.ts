@@ -6,6 +6,8 @@ import type { Box2DV3Host } from './host-world';
 import { Box2DV3RigidBody } from './rigid-body';
 import { Box2DV3BoxShape, Box2DV3CircleShape } from './collider';
 import { Box2DV3DistanceJoint } from './distance-joint';
+import { Box2DV3SpringJoint } from './spring-joint';
+import type { Box2DV3JointResolver } from './joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
@@ -92,19 +94,23 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
         if (!(adapter instanceof Box2DV3RigidBody)) throw new Error('Foreign Box2D joint body adapter');
         return adapter as Box2DV3RigidBody<W>;
     };
+    const resolveJoint: Box2DV3JointResolver<W> = (joint: Joint2D) => [
+        resolveJointBody(joint.getComponent(RigidBody2D)),
+        joint.connectedBody ? resolveJointBody(joint.connectedBody) : null,
+    ];
     class Distance extends Box2DV3DistanceJoint<W> {
-        constructor () {
-            super(selected(), afterStep, (joint: Joint2D) => [
-                resolveJointBody(joint.getComponent(RigidBody2D)),
-                joint.connectedBody ? resolveJointBody(joint.connectedBody) : null,
-            ]);
-        }
+        constructor () { super(selected(), afterStep, resolveJoint); }
     }
-    const rope = typeof host.createRopeJoint === 'function' && typeof host.createDistanceJoint === 'function'
-        && typeof host.destroyJoint === 'function' && typeof host.setDistanceJointLength === 'function'
-        && typeof host.readDistanceJoint === 'function';
+    class Spring extends Box2DV3SpringJoint<W> {
+        constructor () { super(selected(), afterStep, resolveJoint); }
+    }
+    const distance = typeof host.createDistanceJoint === 'function' && typeof host.destroyJoint === 'function'
+        && typeof host.setDistanceJointLength === 'function' && typeof host.readDistanceJoint === 'function';
+    const rope = distance && typeof host.createRopeJoint === 'function';
+    const spring = distance && typeof host.createSpringJoint === 'function'
+        && typeof host.setSpringTuning === 'function' && typeof host.readSpringTuning === 'function';
     const queries = typeof host.queryShapes === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
-        ...(rope ? { DistanceJoint: Distance } : {}) },
+        ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

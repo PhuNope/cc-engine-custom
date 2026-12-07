@@ -27,6 +27,7 @@ const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')
     .replace("import { Box2DV3ContactDispatcher } from './contact-events';", 'import { Box2DV3ContactDispatcher } from ' + JSON.stringify(contactUrl) + ';'));
 const runtime = import(worldUrl);
+const jointBase = url(source('physics-2d/box2d-v3/joint.ts').replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';'));
 const rigid = import(url(source('physics-2d/box2d-v3/rigid-body.ts')
     .replace("from '../framework/physics-types';", 'from ' + JSON.stringify(types) + ';')
     .replace("import { Box2DV3UnsupportedError } from './physics-world';", 'import { Box2DV3UnsupportedError } from ' + JSON.stringify(worldUrl) + ';')));
@@ -762,7 +763,7 @@ function registerWorldTests(makeHost) {
         const {Box2DV3PhysicsWorld}=await runtime;
         const {Box2DV3RigidBody}=await rigid;
         const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
-            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
         const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
@@ -814,7 +815,7 @@ function registerWorldTests(makeHost) {
         const {Box2DV3PhysicsWorld}=await runtime;
         const {Box2DV3RigidBody}=await rigid;
         const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
-            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
         const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:-ratio,z:0},worldRotation:{x:0,y:0,z:0,w:1},
@@ -833,6 +834,57 @@ function registerWorldTests(makeHost) {
             joint.onDestroy();drain();
             // All three shared slots available again.
             for(let i=0;i<3;i++)world.createBody('static',scene(i*ratio,0));
+        }finally{world.close();}
+    });
+
+    test('SpringJoint2D native solver, zero frequency, runtime tuning and shared lifecycle', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3SpringJoint}=await import(url(source('physics-2d/box2d-v3/spring-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:true,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},distance:2*ratio,frequency:1,dampingRatio:0.7,collideConnected:false};
+        const joint=new Box2DV3SpringJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            assert.equal(world.supportsSpringJoints,true);
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(0,0),0));b.initialize(bodyComp(node(0,-2*ratio),2));a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:0,y:-10});world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);
+            ticks(240);
+            // At 1Hz gravity extends a spring by approximately g/(2*pi*f)^2.
+            const extended=world.readDistanceJoint(handle).currentLength;
+            assert.ok(extended>2.08*ratio && extended<2.5*ratio);
+            near(world.readSpringTuning(handle).frequency,1,.001);
+            near(world.readSpringTuning(handle).dampingRatio,.7,.001);
+            assert.throws(()=>joint.setFrequency(-1),/frequency/);
+            assert.throws(()=>joint.setDampingRatio(Infinity),/damping/);
+            assert.throws(()=>world.setSpringTuning(handle,{frequency:1,dampingRatio:-1}),/damping/);
+            joint.setFrequency(0);joint.setDampingRatio(.9);joint.setDistance(3*ratio);drain();
+            assert.equal(joint.impl,handle);ticks(180);
+            near(world.readSpringTuning(handle).frequency,0,.001);
+            near(world.readSpringTuning(handle).dampingRatio,.9,.001);
+            near(world.readDistanceJoint(handle).currentLength,3*ratio,.08*ratio);
+            joint.setFrequency(2);drain();ticks(240);
+            const soft=world.readDistanceJoint(handle).currentLength;
+            assert.ok(soft>3.015*ratio && soft<3.2*ratio);
+            const rope=world.createRopeJoint(a.impl,b.impl,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:4*ratio,collideConnected:false});
+            assert.throws(()=>world.readSpringTuning(rope),/spring joint/);
+            world.destroyJoint(rope);
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();assert.ok(joint.impl);assert.notEqual(joint.impl,handle);
+            near(world.readSpringTuning(joint.impl).frequency,2,.001);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
         }finally{world.close();}
     });
 

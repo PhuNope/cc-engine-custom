@@ -26,6 +26,7 @@ struct Slot {
     b2ShapeId shape{};
     b2JointId joint{};
     bool rope = false;
+    bool spring = false;
     int query_proxy = -1;
     uint32_t live_shape_index = no_slot;
 };
@@ -776,8 +777,13 @@ ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb
     return ccb2_query_shapes_profile(world, kind, a, b, mask, out, capacity, count, 0, &stats);
 }
 
+static bool spring_tuning_valid(const ccb2_spring_tuning* tuning) {
+    return tuning && std::isfinite(tuning->frequency) && tuning->frequency >= 0 && tuning->frequency <= 1000
+        && std::isfinite(tuning->damping_ratio) && tuning->damping_ratio >= 0 && tuning->damping_ratio <= 10;
+}
+
 static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
-    const ccb2_distance_joint_desc* desc, ccb2_handle* out, bool rope) {
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out, bool rope, const ccb2_spring_tuning* tuning = nullptr) {
     if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
         || !bounded(desc->local_anchor_b, max_extent) || !joint_length_valid(desc->length)
         || desc->collide_connected > 1) return CCB2_INVALID_ARGUMENT;
@@ -801,8 +807,9 @@ static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle bod
     // Limits are active only in spring mode. Zero Hertz disables the
     // restoring spring, leaving a unilateral maximum-length constraint
     // (and Box2D's minimum stable separation), not a rigid rod.
-    def.enableSpring = rope;
-    def.hertz = 0.0f;
+    def.enableSpring = rope || (tuning && tuning->frequency > 0);
+    def.hertz = tuning ? tuning->frequency : 0.0f;
+    if (tuning) def.dampingRatio = tuning->damping_ratio;
     def.enableLimit = rope;
     if (rope) {
         def.minLength = 0.0f;
@@ -816,6 +823,7 @@ static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle bod
     auto& slot = world->slots[index];
     slot.joint = native;
     slot.rope = rope;
+    slot.spring = tuning != nullptr;
     slot.parent = body_a.slot;
     slot.second_parent = body_b.slot;
     ++a->children;
@@ -832,6 +840,36 @@ ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, cc
 ccb2_status ccb2_create_rope_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
     const ccb2_distance_joint_desc* desc, ccb2_handle* out) {
     return create_distance_constraint(world, body_a, body_b, desc, out, true);
+}
+
+ccb2_status ccb2_create_spring_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, const ccb2_spring_tuning* tuning, ccb2_handle* out) {
+    if (!spring_tuning_valid(tuning)) return CCB2_INVALID_ARGUMENT;
+    return create_distance_constraint(world, body_a, body_b, desc, out, false, tuning);
+}
+
+ccb2_status ccb2_set_spring_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_spring_tuning* tuning) {
+    if (!world || !spring_tuning_valid(tuning)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || !slot->spring) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    b2DistanceJoint_SetSpringHertz(slot->joint, tuning->frequency);
+    b2DistanceJoint_SetSpringDampingRatio(slot->joint, tuning->damping_ratio);
+    b2DistanceJoint_EnableSpring(slot->joint, tuning->frequency > 0);
+    b2Joint_WakeBodies(slot->joint);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_spring_tuning(ccb2_world* world, ccb2_handle joint, ccb2_spring_tuning* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || !slot->spring) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const ccb2_spring_tuning state{b2DistanceJoint_GetSpringHertz(slot->joint),
+        b2DistanceJoint_GetSpringDampingRatio(slot->joint)};
+    if (!spring_tuning_valid(&state)) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
 }
 
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {

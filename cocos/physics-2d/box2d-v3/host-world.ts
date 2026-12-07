@@ -58,6 +58,10 @@ export interface Box2DV3Host<W extends object> {
     /** Optional max-length rope creation; shares the distance length/read/destroy operations. */
     createRopeJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
         desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    createSpringJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3SpringJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    setSpringTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3SpringTuning): number;
+    readSpringTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3SpringTuning>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -114,6 +118,12 @@ export interface Box2DV3DistanceJointDesc {
     readonly length: number;
     readonly collideConnected: boolean;
 }
+export interface Box2DV3SpringTuning {
+    readonly frequency: number;
+    readonly dampingRatio: number;
+}
+export interface Box2DV3SpringJointDesc extends Box2DV3DistanceJointDesc, Box2DV3SpringTuning {}
+
 export interface Box2DV3DistanceJointState {
     /** Rest length for a rigid joint, maximum length for a rope joint. */
     readonly restLength: number;
@@ -200,6 +210,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
+    readonly spring: boolean;
     readonly native: Box2DV3NativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -364,18 +375,34 @@ export class Box2DV3HostWorld<W extends object> {
     }
 
     createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
-        return this.createDistanceConstraint(bodyA, bodyB, desc, false);
+        return this.createDistanceConstraint(bodyA, bodyB, desc, 'rigid');
     }
 
     createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
-        return this.createDistanceConstraint(bodyA, bodyB, desc, true);
+        return this.createDistanceConstraint(bodyA, bodyB, desc, 'rope');
     }
 
-    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc, rope: boolean): PhysicsHandle {
+    get supportsSpringJoints (): boolean {
+        return this.supportsDistanceJoints && typeof this.host.createSpringJoint === 'function'
+            && typeof this.host.setSpringTuning === 'function' && typeof this.host.readSpringTuning === 'function';
+    }
+
+    createSpringJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3SpringJointDesc): PhysicsHandle {
+        return this.createDistanceConstraint(bodyA, bodyB, desc, 'spring', desc);
+    }
+
+    private springTuning (tuning: Box2DV3SpringTuning): Box2DV3SpringTuning {
+        return { frequency: scalar(tuning.frequency, 0, 1000, 'spring frequency'),
+            dampingRatio: scalar(tuning.dampingRatio, 0, 10, 'spring damping ratio') };
+    }
+
+    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc,
+        mode: 'rigid' | 'rope' | 'spring', tuning?: Box2DV3SpringTuning): PhysicsHandle {
         return this.run(() => {
-            check(rope ? this.supportsRopeJoints : this.supportsDistanceJoints,
-                rope ? 'Box2D host does not support rope joints' : 'Box2D host does not support distance joints');
-            const operation = rope ? 'createRopeJoint' : 'createDistanceJoint';
+            check(mode === 'spring' ? this.supportsSpringJoints : mode === 'rope' ? this.supportsRopeJoints : this.supportsDistanceJoints,
+                'Box2D host does not support ' + (mode === 'rigid' ? 'distance' : mode) + ' joints');
+            const operation = mode === 'spring' ? 'createSpringJoint' : mode === 'rope' ? 'createRopeJoint' : 'createDistanceJoint';
+            const settings = tuning ? this.springTuning(tuning) : undefined;
             const a = this.body(bodyA), b = this.body(bodyB);
             check(a !== b, 'Box2D joint requires distinct bodies');
             check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
@@ -387,9 +414,10 @@ export class Box2DV3HostWorld<W extends object> {
                 collideConnected: desc.collideConnected,
             };
             const handle = this.owner.createResource(world => this.call(operation, () => ({
-                kind: 'joint', a, b, native: this.acceptHandle(this.value(
-                    rope ? this.host.createRopeJoint!(world, a.native, b.native, native)
-                        : this.host.createDistanceJoint!(world, a.native, b.native, native), operation)),
+                kind: 'joint', spring: mode === 'spring', a, b, native: this.acceptHandle(this.value(
+                    mode === 'spring' ? this.host.createSpringJoint!(world, a.native, b.native, { ...native, ...settings! })
+                        : mode === 'rope' ? this.host.createRopeJoint!(world, a.native, b.native, native)
+                            : this.host.createDistanceJoint!(world, a.native, b.native, native), operation)),
             })), (world, resource) => {
                 check(resource.kind === 'joint', 'Expected Box2D joint resource');
                 this.call('destroyJoint', () => {
@@ -402,6 +430,37 @@ export class Box2DV3HostWorld<W extends object> {
             ++a.children;
             ++b.children;
             return handle;
+        });
+    }
+
+    private requireSpring (joint: PhysicsHandle): void {
+        check(this.supportsSpringJoints, 'Box2D host does not support spring joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.spring, 'Expected Box2D spring joint handle');
+        });
+    }
+
+    setSpringTuning (joint: PhysicsHandle, tuning: Box2DV3SpringTuning): void {
+        this.run(() => {
+            this.requireSpring(joint);
+            const value = this.springTuning(tuning);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setSpringTuning', () => {
+                this.status(this.host.setSpringTuning!(world, resource.native, value), 'setSpringTuning');
+            }));
+        });
+    }
+
+    readSpringTuning (joint: PhysicsHandle): Box2DV3SpringTuning {
+        return this.run(() => {
+            this.requireSpring(joint);
+            let result: Box2DV3SpringTuning | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readSpringTuning', () => {
+                    const value = this.value(this.host.readSpringTuning!(world, resource.native), 'readSpringTuning');
+                    return Object.freeze(this.springTuning(value));
+                });
+            });
+            return result!;
         });
     }
 
