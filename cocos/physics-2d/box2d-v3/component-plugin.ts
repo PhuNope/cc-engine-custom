@@ -7,11 +7,12 @@ import { Box2DV3RigidBody } from './rigid-body';
 import { Box2DV3BoxShape, Box2DV3CircleShape } from './collider';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
+import type { Box2DV3ContactEmitter } from './contact-events';
 
 /** Experimental opt-in world + rigid body plugin. Collider slots intentionally
  * remain absent until component lifecycle and shape settings are implemented. */
-export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
-    options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
+function createRigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
+    options: Box2DV3PhysicsWorldOptions, emitContact?: Box2DV3ContactEmitter): Physics2DBackendPlugin {
     if (typeof host.setBodyType !== 'function' || typeof host.setBodyProperty !== 'function'
         || typeof host.readBodyProperties !== 'function' || typeof host.applyBodyAction !== 'function'
         || typeof host.queryBodyVector !== 'function') {
@@ -19,7 +20,13 @@ export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Hos
     }
     const config = Object.freeze({ capacity: options.capacity, solverSubsteps: options.solverSubsteps });
     class World extends Box2DV3PhysicsWorld<W> {
-        constructor () { super(host, config); }
+        constructor () {
+            super(host, config);
+            if (emitContact) {
+                try { this.enableComponentEvents(emitContact); }
+                catch (error) { this.close(); throw error; }
+            }
+        }
     }
     class RigidBody extends Box2DV3RigidBody<W> {
         constructor () {
@@ -38,15 +45,24 @@ export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Hos
     };
 }
 
-/** Experimental component backend with Cocos collision matrix filtering.
- * Sensors and contact event delivery remain unsupported. */
+export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
+    options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
+    return createRigidBodyPlugin(host, options);
+}
+
+/** Experimental component backend with begin/end contact and sensor events.
+ * Manifold and pre/post solve operations remain unsupported. */
 export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Host<W>,
     options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
     if (typeof host.createConfiguredShape !== 'function' || typeof host.readShapeMaterial !== 'function'
-        || typeof host.setShapeFilter !== 'function' || typeof host.readShapeFilter !== 'function') {
-        throw new Error('Box2D V3 configured shape and filter capabilities required');
+        || typeof host.setShapeFilter !== 'function' || typeof host.readShapeFilter !== 'function'
+        || typeof host.createSensorShape !== 'function' || typeof host.enableStepEvents !== 'function'
+        || typeof host.readStepEvents !== 'function') {
+        throw new Error('Box2D V3 configured shape, filter and event capabilities required');
     }
-    const base = createBox2DV3RigidBodyPlugin(host, options);
+    const base = createRigidBodyPlugin(host, options, (type, a, b, contact) => {
+        PhysicsSystem2D.instance.emit(type, a, b, contact);
+    });
     const selected = (): Box2DV3PhysicsWorld<W> => {
         const world = PhysicsSystem2D.instance.physicsWorld;
         if (!(world instanceof base.adapters.PhysicsWorld)) throw new Error('Box2D V3 collider requires its selected world');

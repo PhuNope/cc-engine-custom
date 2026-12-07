@@ -106,8 +106,10 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
 
     private validateSettings (parent: Box2DV3RigidBody<W> | null): void {
         const c = this.collider;
-        if (c.sensor) throw new Box2DV3UnsupportedError('Collider2D sensor');
-        if (parent?.rigidBody.enabledContactListener) throw new Box2DV3UnsupportedError('Collider2D contact listener');
+        if (c.sensor && !this.world.componentEventsEnabled) throw new Box2DV3UnsupportedError('Collider2D sensor without component events');
+        if (parent?.rigidBody.enabledContactListener && !this.world.componentEventsEnabled) {
+            throw new Box2DV3UnsupportedError('Collider2D contact listener without component events');
+        }
     }
 
     private reconcile (): void {
@@ -127,7 +129,7 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
             this.validateSettings(parent);
             const filter = projectBox2DV3CollisionFilter(this.collider.group, parent?.rigidBody.group, this.maskForGroup);
             const scale = this.collider.node.worldScale;
-            if (this.shape && this.parent === parent && !this.dirty && scale.x === this.scaleX && scale.y === this.scaleY) {
+            if (this.shape && this.parent === parent && !this.dirty && this.applied?.sensor === this.collider.sensor && scale.x === this.scaleX && scale.y === this.scaleY) {
                 if (!sameBox2DV3CollisionFilter(this.appliedFilter, filter)) {
                     this.world.setShapeFilter(this.shape, filter);
                     this.appliedFilter = filter;
@@ -135,10 +137,10 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
                 return;
             }
             const c = this.collider;
-            const desc = projectBox2DV3Collider({
+            const desc: Box2DV3ShapeDesc = { ...projectBox2DV3Collider({
                 geometry: this.geometry(), offset: c.offset, scale,
                 material: { density: c.density, friction: c.friction, restitution: c.restitution },
-            });
+            }), sensor: c.sensor };
             if (this.body && this.parent !== parent) this.release();
             if (!this.body) {
                 if (parent) {
@@ -167,6 +169,11 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
                 const old = this.shape;
                 this.shape = next;
                 if (old) this.world.destroyShape(old);
+                this.world.bindColliderEvents(next, {
+                    collider: c,
+                    isActive: () => this.enabled && !this.destroyed && this.shape === next && (!this.parent || this.parent.isActive()),
+                    hasListener: () => this.parent?.rigidBody.enabledContactListener === true,
+                });
                 this.applied = desc;
                 this.appliedFilter = filter;
                 this.scaleX = scale.x; this.scaleY = scale.y;

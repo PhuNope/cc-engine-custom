@@ -16,10 +16,12 @@ const enumSource = source('physics-2d/framework/physics-types.ts').match(/export
 assert.ok(enumSource, 'Engine body type enum missing');
 const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + enumSource[0]);
 const ratioSource = () => ratio[1];
+const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts'));
 const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
-    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';'));
+    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')
+    .replace("import { Box2DV3ContactDispatcher } from './contact-events';", 'import { Box2DV3ContactDispatcher } from ' + JSON.stringify(contactUrl) + ';'));
 const runtime = import(worldUrl);
 const rigid = import(url(source('physics-2d/box2d-v3/rigid-body.ts')
     .replace("from '../framework/physics-types';", 'from ' + JSON.stringify(types) + ';')
@@ -442,6 +444,68 @@ function registerWorldTests(makeHost) {
             }
             world.step(1/60);
             assert.throws(()=>world.readStepEvents(),/readStepEvents/);
+        }finally{world.close();}
+    });
+
+    test('component event dispatch per tick, listener gating, sensor toggles and callback teardown', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const geometry=url(source('physics-2d/box2d-v3/collider-geometry.ts'));
+        const filtering=url(source('physics-2d/box2d-v3/collision-filter.ts'));
+        const core=url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}} export class Rect {constructor(x=0,y=0,width=0,height=0){Object.assign(this,{x,y,width,height});}}');
+        const {Box2DV3BoxShape,Box2DV3CircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
+            .replace("from '../../core';",'from '+JSON.stringify(core)+';')
+            .replace("import { Box2DV3UnsupportedError } from './physics-world';",'import { Box2DV3UnsupportedError } from '+JSON.stringify(worldUrl)+';')
+            .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')
+            .replace("from './collision-filter';",'from '+JSON.stringify(filtering)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const tasks=[], schedule=task=>tasks.push(task), drain=()=>{while(tasks.length)tasks.shift()();};
+        const ratio=Number(ratioSource());
+        const node=x=>({worldPosition:{x,y:0,z:0},worldRotation:{x:0,y:0,z:0,w:1},worldScale:{x:1,y:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const records=[], global=[];
+        const triggerNode=node(0), visitorNode=node(-3*ratio);
+        const rigidComp=(n,type,listen)=>({node:n,type,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:listen,_getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const aBody=new Box2DV3RigidBody(world,schedule), bBody=new Box2DV3RigidBody(world,schedule);
+        const aRigid=rigidComp(triggerNode,0,true), bRigid=rigidComp(visitorNode,2,false);
+        const make=(n,sensor)=>({node:n,group:1,sensor,density:sensor?0:1,friction:0,restitution:0,offset:{x:0,y:0},
+            emit(type,self,other,contact){records.push({type,self,other,contact});}});
+        const aComp={...make(triggerNode,true),size:{width:2*ratio,height:2*ratio}};
+        const bComp={...make(visitorNode,false),radius:ratio/4};
+        const a=new Box2DV3BoxShape(world,schedule,()=>aBody,()=>1);
+        const b=new Box2DV3CircleShape(world,schedule,()=>bBody,()=>1);
+        try {
+            world.enableComponentEvents((...args)=>global.push(args),32);
+            aBody.initialize(aRigid);bBody.initialize(bRigid);aBody.onEnable();bBody.onEnable();drain();
+            a.initialize(aComp);b.initialize(bComp);a.onEnable();b.onEnable();drain();
+            world.setGravity({x:0,y:0});bBody.setLinearVelocity({x:2,y:0});
+            for(let i=0;i<180;i++)world.step(1/60);
+            assert.deepEqual(records.map(e=>e.type),['begin-contact','end-contact']);
+            assert.equal(global.length,2);
+            assert.ok(records.every(e=>e.self===aComp&&e.other===bComp));
+            assert.equal(records[0].contact.kind,'sensorBegin');
+            assert.equal(records[0].contact.isTouching(),true);
+            assert.equal(records[1].contact.isTouching(),false);
+            assert.throws(()=>records[0].contact.getWorldManifold(),/Unsupported/);
+            assert.throws(()=>{records[0].contact.disabled=true;},/Unsupported/);
+            const original=a.impl;
+            aComp.sensor=false;world.syncSceneToPhysics();assert.notEqual(a.impl,original);
+            aComp.sensor=true;world.syncSceneToPhysics();
+            bRigid.enabledContactListener=true;
+            const prior=records.length, priorGlobal=global.length;
+            aComp.emit=(type,self,other,contact)=>{
+                records.push({type,self,other,contact});
+                assert.throws(()=>world.step(1/60),/contact dispatch/);
+                assert.throws(()=>world.close(),/active/);
+                b.onDestroy(); // lifecycle is queued; logical binding immediately inactive
+            };
+            world.teleport(bBody.impl,{position:{x:-3*ratio,y:0},angle:0});bBody.setLinearVelocity({x:2,y:0});
+            for(let i=0;i<120 && records.length===prior;i++)world.step(1/60);
+            assert.equal(records.length,prior+1);
+            assert.equal(global.length,priorGlobal,'stale counterpart suppresses later emissions');
+            drain();assert.equal(b.impl,null);
+            a.onDestroy();aBody.onDestroy();bBody.onDestroy();drain();
         }finally{world.close();}
     });
 

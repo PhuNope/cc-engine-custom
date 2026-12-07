@@ -311,7 +311,7 @@ export class Box2DV3HostWorld<W extends object> {
             });
         });
         ++body.children;
-        this.owner.readResource(handle, (_, resource) => this.shapeHandles.set(this.key(resource.native), handle));
+        this.owner.readResource(handle, (_, resource) => { this.shapeHandles.set(this.key(resource.native), handle); });
         return handle;
     }
 

@@ -109,3 +109,6 @@ export { projectBox2DV3CollisionFilter } from '../box2d-v3/collision-filter';
 export type { Box2DV3CollisionMaskResolver } from '../box2d-v3/collision-filter';
 
 export type { Box2DV3NativeStepEvent, Box2DV3StepEvent } from '../box2d-v3/host-world';
+
+export { Box2DV3ContactSnapshot, Box2DV3ContactDispatcher } from '../box2d-v3/contact-events';
+export type { Box2DV3ContactEventName, Box2DV3ContactEmitter, Box2DV3ContactBinding } from '../box2d-v3/contact-events';

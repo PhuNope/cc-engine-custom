@@ -9,6 +9,8 @@ import { Box2DV3HostWorld } from './host-world';
 import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
+import { Box2DV3ContactDispatcher } from './contact-events';
+import type { Box2DV3ContactBinding, Box2DV3ContactEmitter } from './contact-events';
 
 export interface Box2DV3PhysicsWorldOptions {
     readonly capacity: number;
@@ -43,6 +45,8 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     private phase: Phase = 'idle';
     private readonly scenePreparations = new Set<() => void>();
     private preparingScene = false;
+    private contactDispatcher: Box2DV3ContactDispatcher | undefined;
+    private dispatchingContacts = false;
 
     constructor (host: Box2DV3Host<W>, options: Box2DV3PhysicsWorldOptions) {
         check(typeof host.setGravity === 'function' && typeof host.setAllowSleep === 'function'
@@ -87,8 +91,18 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
 
     step (dt: number, _velocityIterations?: number, _positionIterations?: number): void {
         // Box2D V3 uses configured solver substeps, not legacy iterations.
-        check(!this.preparingScene, 'Cannot step during Box2D scene preparation');
-        this.run(() => this.hostWorld.stepFixed(dt));
+        check(!this.preparingScene && !this.dispatchingContacts, 'Cannot step during Box2D scene preparation or contact dispatch');
+        const events = this.run(() => {
+            this.hostWorld.stepFixed(dt);
+            return this.contactDispatcher ? this.hostWorld.readStepEvents() : undefined;
+        });
+        // Dispatch outside the native and world mutation gate, once per actual
+        // engine fixed tick, before a later tick overwrites its snapshot.
+        if (events && this.contactDispatcher) {
+            this.dispatchingContacts = true;
+            try { this.contactDispatcher.dispatch(events); }
+            finally { this.dispatchingContacts = false; }
+        }
     }
 
     /** Component preparation is outside the world mutation gate: callbacks may
@@ -100,7 +114,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     }
 
     syncSceneToPhysics (): void {
-        check(this.phase === 'idle' && !this.preparingScene, 'Reentrant Box2D scene preparation');
+        check(this.phase === 'idle' && !this.preparingScene && !this.dispatchingContacts, 'Reentrant Box2D scene preparation');
         this.preparingScene = true;
         try {
             for (const prepare of Array.from(this.scenePreparations)) {
@@ -110,7 +124,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.run(() => this.sync.syncSceneToPhysics());
     }
     syncPhysicsToScene (): void {
-        check(!this.preparingScene, 'Cannot write scene during Box2D scene preparation');
+        check(!this.preparingScene && !this.dispatchingContacts, 'Cannot write scene during Box2D scene preparation or contact dispatch');
         this.run(() => this.sync.syncPhysicsToScene());
     }
 
@@ -176,6 +190,23 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     enableStepEvents (capacity = 4096): void { this.run(() => this.hostWorld.enableStepEvents(capacity)); }
     readStepEvents (): readonly Box2DV3StepEvent[] { return this.run(() => this.hostWorld.readStepEvents()); }
 
+    get componentEventsEnabled (): boolean { return this.contactDispatcher !== undefined; }
+
+    enableComponentEvents (emitSystem: Box2DV3ContactEmitter, capacity = 4096): void {
+        this.run(() => {
+            check(!this.contactDispatcher && typeof emitSystem === 'function', 'Invalid Box2D component event registration');
+            this.hostWorld.enableStepEvents(capacity);
+            this.contactDispatcher = new Box2DV3ContactDispatcher(emitSystem);
+        });
+    }
+
+    bindColliderEvents (shape: PhysicsHandle, binding: Box2DV3ContactBinding): void {
+        this.run(() => {
+            check(this.shapes.has(shape), 'Stale or foreign Box2D shape');
+            this.contactDispatcher?.bind(shape, binding);
+        });
+    }
+
     get supportsConfiguredShapes (): boolean { return this.hostWorld.supportsConfiguredShapes; }
 
     createConfiguredShape (body: PhysicsHandle, desc: Box2DV3ShapeDesc): PhysicsHandle {
@@ -212,6 +243,7 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
             this.hostWorld.destroyShape(shape);
             this.body(body).shapes.delete(shape);
             this.shapes.delete(shape);
+            this.contactDispatcher?.unbind(shape);
         });
     }
 
@@ -295,9 +327,10 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
     /** Explicit teardown for a test/adapter owner, not automatic scene unload. */
     close (): void {
         if (this.phase === 'closed') return;
-        check(this.phase !== 'busy' && !this.preparingScene, 'Cannot close an active Box2D physics world');
+        check(this.phase !== 'busy' && !this.preparingScene && !this.dispatchingContacts, 'Cannot close an active Box2D physics world');
         this.phase = 'closed';
         try { this.sync.clear(); } finally {
+            this.contactDispatcher?.clear();
             this.scenePreparations.clear();
             this.shapes.clear();
             this.bodies.clear();
