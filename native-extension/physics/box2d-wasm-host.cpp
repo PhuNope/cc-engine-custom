@@ -1,0 +1,84 @@
+// Flat wasm32 wire ABI. No C struct-by-value or uint64 JS argument.
+#include "box2d-bridge.h"
+#include <memory>
+#include <new>
+#include <emscripten/emscripten.h>
+
+namespace {
+constexpr uint32_t max_batch = 65536;
+static_assert(sizeof(void*) == 4, "Box2D host requires wasm32");
+static_assert(sizeof(float) == 4 && sizeof(uint32_t) == 4, "Unexpected wire scalar size");
+
+ccb2_handle decode(const uint32_t* words) {
+    return {(static_cast<uint64_t>(words[0]) << 32) | words[1], words[2], words[3]};
+}
+void encode(ccb2_handle handle, uint32_t* words) {
+    words[0] = static_cast<uint32_t>(handle.world >> 32);
+    words[1] = static_cast<uint32_t>(handle.world);
+    words[2] = handle.slot;
+    words[3] = handle.generation;
+}
+}
+
+extern "C" {
+EMSCRIPTEN_KEEPALIVE uint32_t ccb2w_abi_version() { return ccb2_abi_version(); }
+
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_world(float x, float y, uint32_t capacity, ccb2_world** out) {
+    return ccb2_create_world({x, y}, capacity, out);
+}
+EMSCRIPTEN_KEEPALIVE void ccb2w_destroy_world(ccb2_world* world) {
+    ccb2_destroy_world(&world);
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_step(ccb2_world* world, float dt, uint32_t substeps) {
+    return ccb2_step(world, dt, substeps);
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_body(ccb2_world* world, uint32_t type, float x, float y, float angle, uint32_t* out) {
+    if (type > 2 || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_body_desc desc{static_cast<ccb2_body_type>(type), {x, y}, angle};
+    ccb2_handle handle{};
+    const auto status = ccb2_create_body(world, &desc, &handle);
+    if (status == CCB2_OK) encode(handle, out);
+    return status;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_circle(ccb2_world* world, const uint32_t* body, float radius, float density, uint32_t* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_handle handle{};
+    const auto status = ccb2_create_circle(world, decode(body), radius, density, &handle);
+    if (status == CCB2_OK) encode(handle, out);
+    return status;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_box(ccb2_world* world, const uint32_t* body, float x, float y, float density, uint32_t* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_handle handle{};
+    const auto status = ccb2_create_box(world, decode(body), x, y, density, &handle);
+    if (status == CCB2_OK) encode(handle, out);
+    return status;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_body(ccb2_world* world, const uint32_t* body) {
+    return body ? ccb2_destroy_body(world, decode(body)) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_shape(ccb2_world* world, const uint32_t* shape) {
+    return shape ? ccb2_destroy_shape(world, decode(shape)) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_velocity(ccb2_world* world, const uint32_t* body, float x, float y) {
+    return body ? ccb2_set_velocity(world, decode(body), {x, y}) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
+    if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
+    if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);
+    std::unique_ptr<ccb2_handle[]> handles(new (std::nothrow) ccb2_handle[count]);
+    std::unique_ptr<ccb2_body_state[]> states(new (std::nothrow) ccb2_body_state[count]);
+    if (!handles || !states) return CCB2_CAPACITY;
+    for (uint32_t i = 0; i < count; ++i) handles[i] = decode(words + i * 4);
+    const auto status = ccb2_read_bodies(world, handles.get(), count, states.get());
+    if (status != CCB2_OK) return status;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& s = states[i];
+        float* row = out + i * 6;
+        row[0] = s.position.x; row[1] = s.position.y;
+        row[2] = s.velocity.x; row[3] = s.velocity.y;
+        row[4] = s.cosine; row[5] = s.sine;
+    }
+    return CCB2_OK;
+}
+}

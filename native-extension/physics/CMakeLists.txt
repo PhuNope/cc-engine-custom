@@ -91,3 +91,20 @@ if(COCOS_PHYSICS_BUILD_NODE_HOST)
         "${CMAKE_CURRENT_LIST_DIR}/../../scripts/physics/box2d-v3-native-roundtrip.test.cjs")
     set_tests_properties(box2d-typescript-native-roundtrip PROPERTIES TIMEOUT 60)
 endif()
+
+# Separate portable wasm32 target, explicitly requested with emcmake.
+option(COCOS_PHYSICS_BUILD_WASM_HOST "Build standalone scalar Box2D WASM host" OFF)
+if(COCOS_PHYSICS_BUILD_WASM_HOST)
+    if(NOT EMSCRIPTEN)
+        message(FATAL_ERROR "Box2D WASM host requires the Emscripten toolchain")
+    endif()
+    add_executable(cocos-box2d-wasm-host box2d-wasm-host.cpp)
+    target_compile_features(cocos-box2d-wasm-host PRIVATE cxx_std_17)
+    target_link_libraries(cocos-box2d-wasm-host PRIVATE Cocos::Box2DBridge)
+    target_link_options(cocos-box2d-wasm-host PRIVATE
+        --no-entry
+        "-sMODULARIZE=1" "-sEXPORT_ES6=1" "-sENVIRONMENT=web,node"
+        "-sALLOW_MEMORY_GROWTH=1" "-sINITIAL_MEMORY=16777216" "-sMAXIMUM_MEMORY=268435456"
+        "-sABORTING_MALLOC=0" "-sEXPORTED_FUNCTIONS=['_malloc','_free']")
+    set_target_properties(cocos-box2d-wasm-host PROPERTIES SUFFIX ".mjs")
+endif()

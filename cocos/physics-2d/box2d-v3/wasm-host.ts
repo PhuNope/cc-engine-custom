@@ -1,0 +1,205 @@
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2 } from './host-world';
+
+/** Initialized Emscripten wasm32 module. Loading and trust policy are the
+ * caller's responsibility; this adapter never downloads or chooses a solver. */
+export interface Box2DV3WasmModule {
+    readonly HEAPU8: Uint8Array;
+    _malloc (bytes: number): number;
+    _free (address: number): void;
+    _ccb2w_abi_version (): number;
+    _ccb2w_create_world (x: number, y: number, capacity: number, out: number): number;
+    _ccb2w_destroy_world (world: number): void;
+    _ccb2w_step (world: number, dt: number, substeps: number): number;
+    _ccb2w_create_body (world: number, type: number, x: number, y: number, angle: number, out: number): number;
+    _ccb2w_create_circle (world: number, body: number, radius: number, density: number, out: number): number;
+    _ccb2w_create_box (world: number, body: number, x: number, y: number, density: number, out: number): number;
+    _ccb2w_destroy_body (world: number, body: number): number;
+    _ccb2w_destroy_shape (world: number, shape: number): number;
+    _ccb2w_set_velocity (world: number, body: number, x: number, y: number): number;
+    _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
+}
+
+/** Opaque identity token, not a pointer. */
+export interface Box2DV3WasmContext { readonly kind: 'box2d-v3-wasm-world' }
+
+const MAX_BATCH = 65536;
+const HANDLE_BYTES = 16;
+const STATE_BYTES = 24;
+const modules = new WeakSet<Box2DV3WasmModule>();
+function check (condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(message);
+}
+function uint32 (n: number): number {
+    check(Number.isInteger(n) && n >= 0 && n <= 0xffffffff, 'Invalid Box2D WASM uint32');
+    return n;
+}
+function finite (n: number): number {
+    check(Number.isFinite(n) && Number.isFinite(Math.fround(n)), 'Invalid Box2D WASM float32');
+    return Math.fround(n);
+}
+function status (n: number): number {
+    check(Number.isInteger(n) && n >= 0 && n <= 5, 'Invalid Box2D WASM status');
+    return n;
+}
+
+/** Single-threaded portable host. All scratch allocations are synchronous and
+ * freed in finally. Views are reacquired after allocations and solver calls,
+ * since memory growth invalidates old ArrayBuffer views. */
+export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
+    private readonly contexts = new WeakMap<Box2DV3WasmContext, number>();
+    private busy = false;
+
+    constructor (private readonly module: Box2DV3WasmModule) {
+        check(module && typeof module._ccb2w_abi_version === 'function'
+            && module._ccb2w_abi_version() === 1, 'Unsupported Box2D WASM ABI');
+        const functions: (keyof Box2DV3WasmModule)[] = ['_malloc', '_free', '_ccb2w_create_world',
+            '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
+            '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies'];
+        for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
+        this.view(0, 0);
+        check(!modules.has(module), 'Box2D WASM module already has a host');
+        modules.add(module);
+    }
+
+    abiVersion (): number { return 1; }
+
+    private run<T> (fn: () => T): T {
+        check(!this.busy, 'Reentrant Box2D WASM host call');
+        this.busy = true;
+        try { return fn(); } finally { this.busy = false; }
+    }
+
+    private view (address: number, bytes: number): DataView {
+        const heap = this.module.HEAPU8;
+        check(heap instanceof Uint8Array && heap.byteOffset === 0 && !(typeof SharedArrayBuffer !== 'undefined'
+            && heap.buffer instanceof SharedArrayBuffer), 'Expected non-shared Box2D WASM memory');
+        check(Number.isSafeInteger(address) && address >= 0 && Number.isSafeInteger(bytes)
+            && bytes >= 0 && address + bytes <= heap.byteLength, 'Box2D WASM memory range invalid');
+        return new DataView(heap.buffer, address, bytes);
+    }
+
+    private scratch<T> (bytes: number, fn: (address: number) => T): T {
+        const raw = this.module._malloc(bytes);
+        // wasm32 pointers are i32 values at the JS boundary; preserve bits.
+        check(Number.isInteger(raw) && raw >= -2147483648 && raw <= 0xffffffff, 'Invalid Box2D WASM pointer');
+        const address = raw >>> 0;
+        check(address !== 0, 'Box2D WASM allocation failed');
+        try {
+            check(address % 4 === 0, 'Unaligned Box2D WASM allocation');
+            this.view(address, bytes);
+            return fn(address);
+        } finally { this.module._free(address); }
+    }
+
+    private pointer (world: Box2DV3WasmContext): number {
+        const value = this.contexts.get(world);
+        check(value !== undefined && value !== 0, 'Foreign or closed Box2D WASM context');
+        return value;
+    }
+
+    private writeHandle (address: number, h: Box2DV3NativeHandle): void {
+        const v = this.view(address, HANDLE_BYTES);
+        [h.worldHi, h.worldLo, h.slot, h.generation].forEach((n, i) => v.setUint32(i * 4, uint32(n), true));
+    }
+
+    private readHandle (address: number): Box2DV3NativeHandle {
+        const v = this.view(address, HANDLE_BYTES);
+        return { worldHi: v.getUint32(0, true), worldLo: v.getUint32(4, true),
+            slot: v.getUint32(8, true), generation: v.getUint32(12, true) };
+    }
+
+    createWorld (gravity: Box2DV3Vec2, capacity: number): Box2DV3HostResult<Box2DV3WasmContext> {
+        return this.run(() => this.scratch(4, out => {
+            const code = status(this.module._ccb2w_create_world(finite(gravity.x), finite(gravity.y), uint32(capacity), out));
+            if (code !== 0) return { status: code };
+            const pointer = this.view(out, 4).getUint32(0, true);
+            check(pointer !== 0, 'Missing Box2D WASM world pointer');
+            this.view(pointer, 1);
+            const world: Box2DV3WasmContext = Object.freeze({ kind: 'box2d-v3-wasm-world' });
+            this.contexts.set(world, pointer);
+            return { status: 0, value: world };
+        }));
+    }
+
+    destroyWorld (world: Box2DV3WasmContext): void {
+        this.run(() => {
+            const pointer = this.contexts.get(world);
+            check(pointer !== undefined, 'Foreign Box2D WASM context');
+            if (pointer === 0) return;
+            this.contexts.set(world, 0);
+            this.module._ccb2w_destroy_world(pointer);
+        });
+    }
+
+    step (world: Box2DV3WasmContext, dt: number, substeps: number): number {
+        return this.run(() => status(this.module._ccb2w_step(this.pointer(world), finite(dt), uint32(substeps))));
+    }
+
+    private create (fn: (out: number) => number): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.scratch(HANDLE_BYTES, out => {
+            const code = status(fn(out));
+            return code === 0 ? { status: code, value: this.readHandle(out) } : { status: code };
+        });
+    }
+
+    createBody (world: Box2DV3WasmContext, type: 0 | 1 | 2, p: Box2DV3Vec2, angle: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.create(out => this.module._ccb2w_create_body(this.pointer(world),
+            uint32(type), finite(p.x), finite(p.y), finite(angle), out)));
+    }
+
+    private withHandle<T> (handle: Box2DV3NativeHandle, fn: (address: number) => T): T {
+        return this.scratch(HANDLE_BYTES, address => {
+            this.writeHandle(address, handle);
+            return fn(address);
+        });
+    }
+
+    createCircle (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, radius: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_circle(
+            this.pointer(world), address, finite(radius), finite(density), out))));
+    }
+
+    createBox (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, x: number, y: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_box(
+            this.pointer(world), address, finite(x), finite(y), finite(density), out))));
+    }
+
+    destroyBody (world: Box2DV3WasmContext, body: Box2DV3NativeHandle): number {
+        return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_destroy_body(this.pointer(world), address))));
+    }
+
+    destroyShape (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle): number {
+        return this.run(() => this.withHandle(shape, address => status(this.module._ccb2w_destroy_shape(this.pointer(world), address))));
+    }
+
+    setVelocity (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, v: Box2DV3Vec2): number {
+        return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_velocity(
+            this.pointer(world), address, finite(v.x), finite(v.y)))));
+    }
+
+    readBodies (world: Box2DV3WasmContext, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]> {
+        return this.run(() => {
+            const pointer = this.pointer(world);
+            check(Array.isArray(bodies) && bodies.length <= MAX_BATCH, 'Invalid Box2D WASM read batch');
+            const count = bodies.length;
+            if (count === 0) {
+                const code = status(this.module._ccb2w_read_bodies(pointer, 0, 0, 0));
+                return code === 0 ? { status: code, value: [] } : { status: code };
+            }
+            return this.scratch(count * HANDLE_BYTES, input => this.scratch(count * STATE_BYTES, output => {
+                for (let i = 0; i < count; i++) this.writeHandle(input + i * HANDLE_BYTES, bodies[i]);
+                const code = status(this.module._ccb2w_read_bodies(pointer, input, count, output));
+                if (code !== 0) return { status: code };
+                const v = this.view(output, count * STATE_BYTES);
+                const states: Box2DV3NativeState[] = [];
+                for (let i = 0; i < count; i++) {
+                    const offset = i * STATE_BYTES;
+                    const get = (word: number): number => v.getFloat32(offset + word * 4, true);
+                    states.push({ position: { x: get(0), y: get(1) }, velocity: { x: get(2), y: get(3) },
+                        cosine: get(4), sine: get(5) });
+                }
+                return { status: code, value: states };
+            }));
+        });
+    }
+}

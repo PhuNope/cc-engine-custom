@@ -83,3 +83,6 @@ export type { PhysicsWorldPort as Physics2DWorldPort, PhysicsHandle as Physics2D
 export { Box2DV3HostWorld, Box2DV3HostError } from '../box2d-v3/host-world';
 export type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState,
     Box2DV3WorldConfig, Box2DV3BodyType, Box2DV3BodyState, Box2DV3Vec2 } from '../box2d-v3/host-world';
+
+export { Box2DV3WasmHost } from '../box2d-v3/wasm-host';
+export type { Box2DV3WasmModule, Box2DV3WasmContext } from '../box2d-v3/wasm-host';
