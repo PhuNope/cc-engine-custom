@@ -221,6 +221,54 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('configured colliders: real offset center of mass, material, collision and scaled geometry', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {projectBox2DV3Collider,projectBox2DV3WorldGeometry}=await import(url(source('physics-2d/box2d-v3/collider-geometry.ts')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const material={density:2,friction:.65,restitution:.3};
+        const ratio=Number(ratioSource());
+        const project=(geometry,offset,scale)=>projectBox2DV3Collider({geometry,offset,scale,material});
+        try{
+            assert.equal(world.supportsConfiguredShapes,true);
+            world.setGravity({x:0,y:-10});
+            const ground=world.createBody('static',scene(0,-ratio));
+            const groundShape=world.createConfiguredShape(ground,project({kind:'box',width:20*ratio,height:2*ratio},{x:0,y:0},{x:1,y:1}));
+            const body=world.createBody('dynamic',scene(0,4*ratio));
+            const desc=project({kind:'circle',radius:ratio/4},{x:ratio/2,y:0},{x:-2,y:3});
+            assert.equal(desc.radius,ratio/2);assert.equal(desc.center.x,ratio);
+            const shape=world.createConfiguredShape(body,desc);
+            near(world.readBodyProperties(body).mass,Math.PI*.5,.01);
+            near(world.queryBodyVector(body,{kind:'localCenter'}).x,ratio,.01);
+            const read=world.readShapeMaterial(shape);
+            near(read.density,2,.001);near(read.friction,.65,.001);near(read.restitution,.3,.001);
+            assert.ok(Object.isFrozen(read));
+            world.setBodyControl(body,{property:'fixedRotation',value:true});
+            for(let i=0;i<240;i++)world.step(1/60);
+            near(world.readBody(body).position.y,ratio/2,ratio*.15);
+            const box=project({kind:'box',width:ratio,height:2*ratio},{x:ratio/2,y:-ratio/2},{x:2,y:-1});
+            const corners=projectBox2DV3WorldGeometry(box,{position:{x:2*ratio,y:3*ratio},angle:Math.PI/2});
+            near(corners.center.x,2.5*ratio,.001);near(corners.center.y,4*ratio,.001);
+            near(corners.bounds.width,2*ratio,.001);near(corners.bounds.height,2*ratio,.001);
+            assert.equal(corners.points.length,4);
+            const second=world.createBody('dynamic',scene(10*ratio,4*ratio));
+            const boxShape=world.createConfiguredShape(second,box);
+            near(world.readBodyProperties(second).mass,8,.01);
+            near(world.queryBodyVector(second,{kind:'localCenter'}).x,ratio,.01);
+            near(world.queryBodyVector(second,{kind:'localCenter'}).y,-ratio/2,.01);
+            assert.throws(()=>world.createConfiguredShape(body,{...desc,restitution:2}),/Invalid/);
+            assert.throws(()=>world.createConfiguredShape(body,{...desc,center:{x:100*ratio,y:0}}),/bounds/);
+            assert.throws(()=>world.readShapeMaterial(body),/shape/);
+            assert.throws(()=>world.readShapeMaterial({...shape}),/foreign/);
+            assert.throws(()=>project({kind:'box',width:0,height:ratio},{x:0,y:0},{x:1,y:1}),/positive/);
+            const massBefore=world.readBodyProperties(second).mass;
+            const massless=world.createConfiguredShape(second,{...box,density:0});
+            near(world.readBodyProperties(second).mass,massBefore,.01);
+            world.destroyShape(massless);world.destroyShape(boxShape);world.destroyBody(second);
+            world.destroyShape(shape);assert.throws(()=>world.readShapeMaterial(shape),/Stale/);
+            world.destroyBody(body);world.destroyShape(groundShape);world.destroyBody(ground);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

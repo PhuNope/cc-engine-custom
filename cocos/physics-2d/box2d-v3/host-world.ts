@@ -42,6 +42,8 @@ export interface Box2DV3Host<W extends object> {
     applyBodyAction? (world: W, body: Box2DV3NativeHandle, action: number, value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number;
     queryBodyVector? (world: W, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2>;
     setBodyType? (world: W, body: Box2DV3NativeHandle, type: 0 | 1 | 2): number;
+    createConfiguredShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    readShapeMaterial? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeMaterial>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -85,6 +87,25 @@ export type Box2DV3BodyAction =
 export type Box2DV3BodyQuery =
     | { readonly kind: 'localVector' | 'worldVector' | 'localPoint' | 'worldPoint' | 'worldPointVelocity'; readonly input: Box2DV3Vec2 }
     | { readonly kind: 'localCenter' | 'worldCenter' };
+
+export interface Box2DV3ShapeMaterial {
+    readonly density: number;
+    readonly friction: number;
+    readonly restitution: number;
+}
+
+/** Body-local game units; material stays SI. */
+export type Box2DV3ShapeDesc = Box2DV3ShapeMaterial & { readonly center: Box2DV3Vec2 } & (
+    | { readonly kind: 'circle'; readonly radius: number }
+    | { readonly kind: 'box'; readonly halfWidth: number; readonly halfHeight: number }
+);
+
+/** Flat host descriptor: body-local meters. Circle halfExtent.y is zero. */
+export interface Box2DV3NativeShapeDesc extends Box2DV3ShapeMaterial {
+    readonly kind: 0 | 1;
+    readonly center: Box2DV3Vec2;
+    readonly halfExtent: Box2DV3Vec2;
+}
 
 interface BodyResource {
     readonly kind: 'body';
@@ -276,6 +297,48 @@ export class Box2DV3HostWorld<W extends object> {
             const d = scalar(density, 0, 10000, 'density');
             check(d > 0, 'Invalid Box2D density');
             return this.shape(this.body(body), (world, native) => this.host.createBox(world, native, x, y, d));
+        });
+    }
+
+    get supportsConfiguredShapes (): boolean {
+        return typeof this.host.createConfiguredShape === 'function' && typeof this.host.readShapeMaterial === 'function';
+    }
+
+    createConfiguredShape (body: PhysicsHandle, desc: Box2DV3ShapeDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsConfiguredShapes, 'Box2D host does not support configured shapes');
+            check(desc.kind === 'circle' || desc.kind === 'box', 'Invalid Box2D shape kind');
+            const kind = desc.kind === 'circle' ? 0 : 1;
+            const x = scalar((desc.kind === 'circle' ? desc.radius : desc.halfWidth) / this.scale, 0.01, 100, 'half extent x');
+            const y = desc.kind === 'circle' ? 0 : scalar(desc.halfHeight / this.scale, 0.01, 100, 'half extent y');
+            const center = this.toMeters(desc.center, 100, 'shape center');
+            check(Math.fround(Math.abs(center.x) + x) <= 100 && Math.fround(Math.abs(center.y) + (kind === 0 ? x : y)) <= 100,
+                'Box2D local geometry exceeds bounds');
+            const native: Box2DV3NativeShapeDesc = {
+                kind, center, halfExtent: { x, y },
+                density: scalar(desc.density, 0, 10000, 'density'),
+                friction: scalar(desc.friction, 0, 10, 'friction'),
+                restitution: scalar(desc.restitution, 0, 1, 'restitution'),
+            };
+            return this.shape(this.body(body), (world, parent) => this.host.createConfiguredShape!(world, parent, native));
+        });
+    }
+
+    readShapeMaterial (handle: PhysicsHandle): Box2DV3ShapeMaterial {
+        return this.run(() => {
+            check(this.supportsConfiguredShapes, 'Box2D host does not support configured shapes');
+            let result: Box2DV3ShapeMaterial | undefined;
+            this.owner.readResource(handle, (world, resource) => {
+                check(resource.kind === 'shape', 'Expected Box2D shape handle');
+                result = this.call('readShapeMaterial', () => {
+                    const material = this.value(this.host.readShapeMaterial!(world, resource.native), 'readShapeMaterial');
+                    check(Number.isFinite(material.density) && material.density >= 0
+                        && Number.isFinite(material.friction) && material.friction >= 0
+                        && Number.isFinite(material.restitution) && material.restitution >= 0, 'Invalid Box2D shape material');
+                    return Object.freeze({ density: material.density, friction: material.friction, restitution: material.restitution });
+                });
+            });
+            return result!;
         });
     }
 

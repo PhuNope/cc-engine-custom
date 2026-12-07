@@ -102,13 +102,11 @@ ccb2_handle make_handle(const ccb2_world* world, uint32_t index) {
 }
 
 template<class Create>
-ccb2_status create_shape(ccb2_world* world, ccb2_handle body, float density, ccb2_handle* out, Create create) {
-    if (!world || !out || !density_valid(density)) return CCB2_INVALID_ARGUMENT;
+ccb2_status create_shape(ccb2_world* world, ccb2_handle body, const b2ShapeDef& def, ccb2_handle* out, Create create) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
     auto* parent = lookup(world, body, Kind::body);
     if (!parent) return CCB2_INVALID_HANDLE;
     if (world->free_head == no_slot) return CCB2_CAPACITY;
-    auto def = b2DefaultShapeDef();
-    def.density = density;
     const auto native = create(parent->body, &def);
     if (!b2Shape_IsValid(native)) return CCB2_SOLVER_FAILURE;
     const auto index = take_slot(world, Kind::shape);
@@ -192,8 +190,10 @@ ccb2_status ccb2_destroy_body(ccb2_world* world, ccb2_handle body) {
 }
 
 ccb2_status ccb2_create_circle(ccb2_world* world, ccb2_handle body, float radius, float density, ccb2_handle* out) {
-    if (!extent(radius)) return CCB2_INVALID_ARGUMENT;
-    return create_shape(world, body, density, out, [radius](b2BodyId parent, const b2ShapeDef* def) {
+    if (!extent(radius) || !density_valid(density)) return CCB2_INVALID_ARGUMENT;
+    auto def = b2DefaultShapeDef();
+    def.density = density;
+    return create_shape(world, body, def, out, [radius](b2BodyId parent, const b2ShapeDef* def) {
         b2Circle circle{};
         circle.radius = radius;
         return b2CreateCircleShape(parent, def, &circle);
@@ -201,8 +201,10 @@ ccb2_status ccb2_create_circle(ccb2_world* world, ccb2_handle body, float radius
 }
 
 ccb2_status ccb2_create_box(ccb2_world* world, ccb2_handle body, float half_width, float half_height, float density, ccb2_handle* out) {
-    if (!extent(half_width) || !extent(half_height)) return CCB2_INVALID_ARGUMENT;
-    return create_shape(world, body, density, out, [half_width, half_height](b2BodyId parent, const b2ShapeDef* def) {
+    if (!extent(half_width) || !extent(half_height) || !density_valid(density)) return CCB2_INVALID_ARGUMENT;
+    auto def = b2DefaultShapeDef();
+    def.density = density;
+    return create_shape(world, body, def, out, [half_width, half_height](b2BodyId parent, const b2ShapeDef* def) {
         const auto polygon = b2MakeBox(half_width, half_height);
         return b2CreatePolygonShape(parent, def, &polygon);
     });
@@ -370,6 +372,44 @@ ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t typ
     auto* slot = lookup(world, body, Kind::body);
     if (!slot) return CCB2_INVALID_HANDLE;
     b2Body_SetType(slot->body, to_native_type(static_cast<ccb2_body_type>(type)));
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out) {
+    // Limit the complete local geometry, not only its center.
+    if (!desc || !world || !out || desc->kind > CCB2_BOX || !extent(desc->half_extent.x)
+        || !bounded(desc->center, max_extent) || !std::isfinite(desc->density) || desc->density < 0 || desc->density > 10000
+        || !std::isfinite(desc->friction) || desc->friction < 0 || desc->friction > 10
+        || !std::isfinite(desc->restitution) || desc->restitution < 0 || desc->restitution > 1) return CCB2_INVALID_ARGUMENT;
+    if (desc->kind == CCB2_CIRCLE ? desc->half_extent.y != 0 : !extent(desc->half_extent.y)) return CCB2_INVALID_ARGUMENT;
+    const float vertical = desc->kind == CCB2_CIRCLE ? desc->half_extent.x : desc->half_extent.y;
+    if (std::abs(desc->center.x) + desc->half_extent.x > max_extent
+        || std::abs(desc->center.y) + vertical > max_extent) return CCB2_INVALID_ARGUMENT;
+
+    auto def = b2DefaultShapeDef();
+    def.density = desc->density;
+    def.material.friction = desc->friction;
+    def.material.restitution = desc->restitution;
+    const b2Vec2 center{desc->center.x, desc->center.y};
+    if (desc->kind == CCB2_CIRCLE) {
+        b2Circle circle{};
+        circle.center = center;
+        circle.radius = desc->half_extent.x;
+        return create_shape(world, body, def, out, [&circle](b2BodyId parent, const b2ShapeDef* shape_def) {
+            return b2CreateCircleShape(parent, shape_def, &circle);
+        });
+    }
+    const auto polygon = b2MakeOffsetBox(desc->half_extent.x, desc->half_extent.y, center, b2MakeRot(0));
+    return create_shape(world, body, def, out, [&polygon](b2BodyId parent, const b2ShapeDef* shape_def) {
+        return b2CreatePolygonShape(parent, shape_def, &polygon);
+    });
+}
+
+ccb2_status ccb2_read_shape_material(ccb2_world* world, ccb2_handle shape, ccb2_shape_material* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, shape, Kind::shape);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    *out = {b2Shape_GetDensity(slot->shape), b2Shape_GetFriction(slot->shape), b2Shape_GetRestitution(slot->shape)};
     return CCB2_OK;
 }
 

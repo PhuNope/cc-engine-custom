@@ -89,13 +89,13 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
     try {
-        napi_value args[13]{};
-        size_t argc = 13;
+        napi_value args[15]{};
+        size_t argc = 15;
         checked(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
         require(argc >= 1, "Missing Box2D host operation");
         const uint32_t op = read_uint(env, args[0]);
@@ -208,6 +208,23 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
             case set_body_type:
                 arity(7);
                 return number(env, ccb2_set_body_type(world, h(2), u(6)));
+            case create_configured_shape: {
+                arity(14);
+                const ccb2_shape_desc desc{u(6), {f(7), f(8)}, {f(9), f(10)}, f(11), f(12), f(13)};
+                const auto code = ccb2_create_configured_shape(world, h(2), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case read_shape_material: {
+                arity(6);
+                ccb2_shape_material material{};
+                const auto code = ccb2_read_shape_material(world, h(2), &material);
+                if (code != CCB2_OK) return result(env, code);
+                auto out = array(env, 3);
+                put_number(env, out, 0, material.density);
+                put_number(env, out, 1, material.friction);
+                put_number(env, out, 2, material.restitution);
+                return result(env, code, out);
+            }
             case read_bodies: {
                 arity(3);
                 napi_typedarray_type type;

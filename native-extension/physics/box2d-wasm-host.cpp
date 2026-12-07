@@ -103,6 +103,24 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_query_body_vector(ccb2_world* world, const uint32
 EMSCRIPTEN_KEEPALIVE int ccb2w_set_body_type(ccb2_world* world, const uint32_t* body, uint32_t type) {
     return body ? ccb2_set_body_type(world, decode(body), type) : CCB2_INVALID_ARGUMENT;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_configured_shape(ccb2_world* world, const uint32_t* body, uint32_t kind,
+    float hx, float hy, float cx, float cy, float density, float friction, float restitution, uint32_t* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_shape_desc desc{kind, {hx, hy}, {cx, cy}, density, friction, restitution};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_configured_shape(world, decode(body), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_shape_material(ccb2_world* world, const uint32_t* shape, float* out) {
+    if (!shape || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_shape_material material{};
+    const auto code = ccb2_read_shape_material(world, decode(shape), &material);
+    if (code == CCB2_OK) {
+        out[0] = material.density; out[1] = material.friction; out[2] = material.restitution;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

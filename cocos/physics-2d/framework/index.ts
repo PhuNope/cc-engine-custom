@@ -95,3 +95,7 @@ export type { Box2DV3PhysicsWorldOptions, Box2DV3BodyScenePort } from '../box2d-
 
 export { Box2DV3RigidBody } from '../box2d-v3/rigid-body';
 export { createBox2DV3RigidBodyPlugin } from '../box2d-v3/component-plugin';
+
+export type { Box2DV3ShapeDesc, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial } from '../box2d-v3/host-world';
+export { projectBox2DV3Collider, projectBox2DV3WorldGeometry } from '../box2d-v3/collider-geometry';
+export type { Box2DV3ColliderGeometry, Box2DV3ColliderGeometryInput, Box2DV3GeometryBounds } from '../box2d-v3/collider-geometry';

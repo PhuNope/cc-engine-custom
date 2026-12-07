@@ -119,6 +119,24 @@ ccb2_status ccb2_apply_body_action(ccb2_world* world, ccb2_handle body, uint32_t
 ccb2_status ccb2_query_body_vector(ccb2_world* world, ccb2_handle body, uint32_t query,
     ccb2_vec2 input, ccb2_vec2* out);
 ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t type);
+// Configured shapes use body-local meters and SI density. Circle y extent
+// must be zero. Material coefficients are explicitly bounded by the bridge.
+typedef enum ccb2_shape_kind { CCB2_CIRCLE = 0, CCB2_BOX = 1 } ccb2_shape_kind;
+typedef struct ccb2_shape_desc {
+    uint32_t kind;
+    ccb2_vec2 half_extent;
+    ccb2_vec2 center;
+    float density;
+    float friction;
+    float restitution;
+} ccb2_shape_desc;
+typedef struct ccb2_shape_material {
+    float density;
+    float friction;
+    float restitution;
+} ccb2_shape_material;
+ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_read_shape_material(ccb2_world* world, ccb2_handle shape, ccb2_shape_material* out);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 
