@@ -171,7 +171,7 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
                 if (old) this.world.destroyShape(old);
                 this.world.bindColliderEvents(next, {
                     collider: c,
-                    isActive: () => this.enabled && !this.destroyed && this.shape === next && (!this.parent || this.parent.isActive()),
+                    isActive: () => this.enabled && !this.destroyed && this.shape === next && (!this.parent || this.parent.isContactActive()),
                     hasListener: () => this.parent?.rigidBody.enabledContactListener === true,
                 });
                 this.applied = desc;

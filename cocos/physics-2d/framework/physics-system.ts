@@ -33,6 +33,7 @@ import { ERaycast2DType, RaycastResult2D, PHYSICS_2D_PTM_RATIO, PhysicsGroup2D }
 import { Collider2D } from './components/colliders/collider-2d';
 import { director, DirectorEvent } from '../../game';
 import type { IPhysicsWorld } from '../spec/i-physics-world';
+import { drainPhysics2DTasks, runPhysics2DStepScope } from './step-scheduler';
 
 let instance: PhysicsSystem2D | null = null;
 cclegacy.internal.PhysicsGroup2D = PhysicsGroup2D;
@@ -272,45 +273,37 @@ export class PhysicsSystem2D extends Eventify(System) {
     * @param deltaTime @en time step. @zh 与上一次执行相差的时间，目前为每帧消耗时间。
     */
     postUpdate (deltaTime: number): void {
-        if (!this._enable) {
-            return;
-        }
-        if (!this._autoSimulation) {
-            return;
-        }
+        if (!this._enable || !this._autoSimulation) return;
+        if (this._steping) throw new Error('Reentrant PhysicsSystem2D step');
 
         director.emit(DirectorEvent.BEFORE_PHYSICS);
-
         this.physicsWorld.syncSceneToPhysics();
 
         this._steping = true;
+        try {
+            const fixedTimeStep = this._fixedTimeStep;
+            const velocityIterations = this.velocityIterations;
+            const positionIterations = this.positionIterations;
+            this._accumulator += deltaTime;
+            runPhysics2DStepScope(() => {
+                let substepIndex = 0;
+                while (substepIndex++ < this._maxSubSteps && this._accumulator > fixedTimeStep) {
+                    // Consume the attempted tick before invoking the backend:
+                    // a post-solve listener can throw after native time advanced.
+                    this._accumulator -= fixedTimeStep;
+                    this.physicsWorld.step(fixedTimeStep, velocityIterations, positionIterations);
+                }
+            }, () => this.drainDelayedEvents(), () => this.physicsWorld.syncPhysicsToScene());
 
-        const fixedTimeStep = this._fixedTimeStep;
-        const velocityIterations = this.velocityIterations;
-        const positionIterations = this.positionIterations;
-
-        this._accumulator += deltaTime;
-        let substepIndex = 0;
-        while (substepIndex++ < this._maxSubSteps && this._accumulator > fixedTimeStep) {
-            this.physicsWorld.step(fixedTimeStep, velocityIterations, positionIterations);
-            this._accumulator -= fixedTimeStep;
+            if (this.debugDrawFlags) this.physicsWorld.drawDebug();
+        } finally {
+            this._steping = false;
         }
-
-        const events = this._delayEvents;
-        for (let i = 0, l = events.length; i < l; i++) {
-            const event = events[i];
-            event.func.call(event.target);
-        }
-        events.length = 0;
-
-        this.physicsWorld.syncPhysicsToScene();
-
-        if (this.debugDrawFlags) {
-            this.physicsWorld.drawDebug();
-        }
-
-        this._steping = false;
         director.emit(DirectorEvent.AFTER_PHYSICS);
+    }
+
+    private drainDelayedEvents (): void {
+        drainPhysics2DTasks(this._delayEvents, event => { event.func.call(event.target); });
     }
 
     // eslint-disable-next-line @typescript-eslint/ban-types
@@ -343,7 +336,12 @@ export class PhysicsSystem2D extends Eventify(System) {
      * @param fixedTimeStep
      */
     step (fixedTimeStep: number): void {
-        this.physicsWorld.step(fixedTimeStep, this.velocityIterations, this.positionIterations);
+        if (this._steping) throw new Error('Reentrant PhysicsSystem2D step');
+        this._steping = true;
+        try {
+            runPhysics2DStepScope(() => this.physicsWorld.step(fixedTimeStep, this.velocityIterations, this.positionIterations),
+                () => this.drainDelayedEvents());
+        } finally { this._steping = false; }
     }
 
     /**

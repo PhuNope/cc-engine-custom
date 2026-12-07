@@ -171,6 +171,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         this.schedule();
     }
     isActive (): boolean { return this.active && !this.destroyRequested; }
+    isContactActive (): boolean { return this.isActive() && this.desiredActive; }
     setActive (value: boolean): void {
         check(this.component && !this.destroyRequested, 'Box2D rigid body not available');
         this.desiredActive = value;

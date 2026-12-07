@@ -278,7 +278,12 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         this.run(() => {
             this.body(body);
             this.hostWorld.setBodyControl(body, control);
-            if (control.property === 'enabled') this.sync.setActive(body, control.value);
+            if (control.property === 'enabled') {
+                this.sync.setActive(body, control.value);
+                if (!control.value) {
+                    for (const shape of this.body(body).shapes) this.contactDispatcher?.retire(shape);
+                }
+            }
         });
     }
 

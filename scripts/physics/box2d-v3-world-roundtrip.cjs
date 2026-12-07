@@ -558,7 +558,53 @@ function registerWorldTests(makeHost) {
             assert.equal(records.length,prior+1);
             assert.equal(global.length,priorGlobal,'stale counterpart suppresses later emissions');
             drain();assert.equal(b.impl,null);
+            // A received BEGIN, B and global did not. Only surviving A gets
+            // lifecycle END, with no fake manifold or duplicate native END.
+            world.step(1/60);
+            assert.equal(records.length,prior+2);
+            assert.equal(records[prior+1].type,'end-contact');
+            assert.equal(records[prior+1].contact.endReason,'lifecycle');
+            assert.equal(global.length,priorGlobal);
+            world.step(1/60);assert.equal(records.length,prior+2);
             a.onDestroy();aBody.onDestroy();bBody.onDestroy();drain();
+        }finally{world.close();}
+    });
+
+    test('real native pair lifecycle: body disable, rebuild, listener failure and recovery', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const events=[], global=[];
+        const a={emit(type,self,other,contact){events.push(['a',type,contact.endReason]);}};
+        const b={emit(type,self,other,contact){events.push(['b',type,contact.endReason]);}};
+        const bind=(shape,collider)=>world.bindColliderEvents(shape,{collider,isActive:()=>true,hasListener:()=>true});
+        try{
+            world.enableComponentEvents((type,a,b,c)=>global.push([type,c.endReason]),32);
+            world.setGravity({x:0,y:0});
+            const ground=world.createBody('static',scene(0,0));
+            const sensor=world.createConfiguredShape(ground,{kind:'box',halfWidth:ratio,halfHeight:ratio,center:{x:0,y:0},density:0,friction:0,restitution:0,sensor:true});
+            const body=world.createBody('dynamic',scene(0,0));
+            let shape=world.createCircle(body,ratio/4,1);
+            bind(sensor,a);bind(shape,b);
+            const original=a.emit;
+            a.emit=(...args)=>{original(...args);throw new Error('gameplay failure');};
+            assert.throws(()=>world.step(1/60),/contact dispatch failed/);
+            assert.deepEqual(events.map(e=>e.slice(0,2)),[['a','begin-contact'],['b','begin-contact']]);
+            assert.equal(global.length,1);
+            a.emit=original;
+            world.step(1/60);assert.equal(events.length,2);
+            world.setBodyControl(body,{property:'enabled',value:false});
+            world.step(1/60);
+            assert.deepEqual(events[2],['a','end-contact','lifecycle']);
+            assert.equal(events.length,3);assert.deepEqual(global[1],['end-contact','lifecycle']);
+            world.setBodyControl(body,{property:'enabled',value:true});
+            world.step(1/60);
+            assert.equal(events.length,5);
+            world.destroyShape(shape);shape=world.createCircle(body,ratio/4,1);bind(shape,b);
+            world.step(1/60);
+            assert.deepEqual(events[5],['a','end-contact','lifecycle']);
+            assert.deepEqual(events.slice(6).map(e=>e.slice(0,2)),[['a','begin-contact'],['b','begin-contact']]);
+            world.step(1/60);assert.equal(events.length,8);
         }finally{world.close();}
     });
 
