@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -237,6 +237,32 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                 put_number(env, out, 0, filter.category_bits);
                 put_number(env, out, 1, filter.mask_bits);
                 return result(env, code, out);
+            }
+            case create_sensor_shape: {
+                arity(14);
+                const ccb2_shape_desc desc{u(6), {f(7), f(8)}, {f(9), f(10)}, f(11), f(12), f(13)};
+                const auto code = ccb2_create_sensor_shape(world, h(2), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case enable_step_events:
+                arity(3);
+                return number(env, ccb2_enable_step_events(world, u(2)));
+            case read_step_events: {
+                arity(2);
+                uint32_t count = 0;
+                const auto code = ccb2_step_event_count(world, &count);
+                if (code != CCB2_OK) return result(env, code);
+                std::vector<ccb2_step_event> events(count);
+                const auto read = ccb2_read_step_events(world, events.data(), count);
+                if (read != CCB2_OK) return result(env, read);
+                auto out = array(env, count * 9);
+                for (uint32_t i = 0; i < count; ++i) {
+                    const auto& e = events[i];
+                    const uint32_t words[] = {e.kind, static_cast<uint32_t>(e.a.world >> 32), static_cast<uint32_t>(e.a.world),
+                        e.a.slot, e.a.generation, static_cast<uint32_t>(e.b.world >> 32), static_cast<uint32_t>(e.b.world), e.b.slot, e.b.generation};
+                    for (uint32_t j = 0; j < 9; ++j) put_number(env, out, i * 9 + j, words[j]);
+                }
+                return result(env, read, out);
             }
             case read_bodies: {
                 arity(3);

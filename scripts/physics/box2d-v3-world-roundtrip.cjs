@@ -374,6 +374,77 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('native sensor and contact snapshots: real overlap, non-solid response, stale identity and tick replacement', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const pair=(e,a,b)=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a);
+        const seen=[];
+        try {
+            assert.equal(world.supportsStepEvents,true);
+            assert.throws(()=>world.readStepEvents(),/not enabled/);
+            world.enableStepEvents(32);
+            assert.deepEqual(world.readStepEvents(),[]);
+            world.setGravity({x:0,y:0});
+            const trigger=world.createBody('static',scene(0,0));
+            const sensor=world.createConfiguredShape(trigger,{kind:'box',halfWidth:ratio,halfHeight:ratio,
+                center:{x:0,y:0},density:0,friction:0,restitution:0,sensor:true});
+            const visitor=world.createBody('dynamic',scene(-3*ratio,0));
+            const circle=world.createCircle(visitor,ratio/4,1);
+            world.setVelocity(visitor,{x:2*ratio,y:0});
+            for(let i=0;i<180;i++){
+                world.step(1/60);
+                const rows=world.readStepEvents();
+                assert.deepEqual(world.readStepEvents(),rows);
+                assert.ok(Object.isFrozen(rows));
+                seen.push(...rows);
+            }
+            near(world.readBody(visitor).position.x,3*ratio,.15*ratio);
+            near(world.readBody(visitor).velocity.x,2*ratio,.01*ratio);
+            assert.equal(seen.filter(e=>e.kind==='sensorBegin'&&e.a===sensor&&e.b===circle).length,1);
+            assert.equal(seen.filter(e=>e.kind==='sensorEnd'&&e.a===sensor&&e.b===circle).length,1);
+            assert.ok(!seen.some(e=>e.kind.startsWith('contact')&&pair(e,sensor,circle)));
+            world.setGravity({x:0,y:-10});
+            const ground=world.createBody('static',scene(8*ratio,-ratio));
+            const floor=world.createBox(ground,3*ratio,ratio,1);
+            world.teleport(visitor,{position:{x:8*ratio,y:3*ratio},angle:0});
+            world.setVelocity(visitor,{x:0,y:0});
+            let begin;
+            for(let i=0;i<180;i++){
+                world.step(1/60);
+                begin=world.readStepEvents().find(e=>e.kind==='contactBegin'&&pair(e,floor,circle));
+                if(begin)break;
+            }
+            assert.ok(begin,'real contact begin required');
+            assert.ok(Object.isFrozen(begin));
+            world.destroyShape(circle);
+            assert.ok(!world.readStepEvents().some(e=>e.a===circle||e.b===circle));
+            const replacement=world.createCircle(visitor,ratio/4,1);
+            assert.notEqual(replacement,circle);
+            assert.ok(!world.readStepEvents().some(e=>e.a===replacement||e.b===replacement));
+            world.step(1/60);
+            assert.ok(!world.readStepEvents().some(e=>e.a===circle||e.b===circle));
+        }finally{world.close();}
+    });
+
+    test('native event capacity overflow rejects entire snapshot', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        try {
+            world.enableStepEvents(1);world.setGravity({x:0,y:0});
+            const trigger=world.createBody('static',scene(0,0));
+            world.createConfiguredShape(trigger,{kind:'box',halfWidth:2*ratio,halfHeight:2*ratio,
+                center:{x:0,y:0},density:0,friction:0,restitution:0,sensor:true});
+            for(const x of [-ratio,ratio]){
+                const body=world.createBody('dynamic',scene(x,0));
+                world.createCircle(body,ratio/4,1);
+            }
+            world.step(1/60);
+            assert.throws(()=>world.readStepEvents(),/readStepEvents/);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

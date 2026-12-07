@@ -131,6 +131,40 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_shape_filter(ccb2_world* world, const uint32
     if (code == CCB2_OK) { out[0] = filter.category_bits; out[1] = filter.mask_bits; }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_sensor_shape(ccb2_world* world, const uint32_t* body, uint32_t kind,
+    float hx, float hy, float cx, float cy, float density, float friction, float restitution, uint32_t* out) {
+    if (!body || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_shape_desc desc{kind, {hx, hy}, {cx, cy}, density, friction, restitution};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_sensor_shape(world, decode(body), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_enable_step_events(ccb2_world* world, uint32_t capacity) {
+    return ccb2_enable_step_events(world, capacity);
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_step_event_count(ccb2_world* world, uint32_t* out) {
+    return ccb2_step_event_count(world, out);
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_step_events(ccb2_world* world, uint32_t* out, uint32_t capacity) {
+    uint32_t count = 0;
+    const auto code = ccb2_step_event_count(world, &count);
+    if (code != CCB2_OK) return code;
+    if (capacity < count || capacity > CCB2_MAX_STEP_EVENTS) return CCB2_CAPACITY;
+    if (!count) return CCB2_OK;
+    if (!out) return CCB2_INVALID_ARGUMENT;
+    std::unique_ptr<ccb2_step_event[]> events(new (std::nothrow) ccb2_step_event[count]);
+    if (!events) return CCB2_CAPACITY;
+    const auto read = ccb2_read_step_events(world, events.get(), count);
+    if (read != CCB2_OK) return read;
+    for (uint32_t i = 0; i < count; ++i) {
+        auto* row = out + i * 9;
+        row[0] = events[i].kind;
+        encode(events[i].a, row + 1);
+        encode(events[i].b, row + 5);
+    }
+    return CCB2_OK;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

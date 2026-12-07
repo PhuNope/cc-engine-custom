@@ -144,6 +144,22 @@ typedef struct ccb2_shape_filter {
 } ccb2_shape_filter;
 ccb2_status ccb2_set_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter filter);
 ccb2_status ccb2_read_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter* out);
+// Sensor creation is additive: the existing shape descriptor layout stays ABI v1.
+ccb2_status ccb2_create_sensor_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out);
+typedef enum ccb2_event_kind {
+    CCB2_CONTACT_BEGIN = 0, CCB2_CONTACT_END = 1, CCB2_SENSOR_BEGIN = 2, CCB2_SENSOR_END = 3
+} ccb2_event_kind;
+typedef struct ccb2_step_event {
+    uint32_t kind;
+    ccb2_handle a;
+    ccb2_handle b;
+} ccb2_step_event;
+#define CCB2_MAX_STEP_EVENTS 4096u
+// Opt in once, before creating shapes. Snapshot is replaced on each step.
+// Destroyed native IDs are excluded; overflow invalidates the entire snapshot.
+ccb2_status ccb2_enable_step_events(ccb2_world* world, uint32_t capacity);
+ccb2_status ccb2_step_event_count(ccb2_world* world, uint32_t* out);
+ccb2_status ccb2_read_step_events(ccb2_world* world, ccb2_step_event* out, uint32_t capacity);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

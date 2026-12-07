@@ -46,6 +46,9 @@ export interface Box2DV3Host<W extends object> {
     readShapeMaterial? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeMaterial>;
     setShapeFilter? (world: W, shape: Box2DV3NativeHandle, filter: Box2DV3ShapeFilter): number;
     readShapeFilter? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeFilter>;
+    createSensorShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    enableStepEvents? (world: W, capacity: number): number;
+    readStepEvents? (world: W): Box2DV3HostResult<readonly Box2DV3NativeStepEvent[]>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -91,6 +94,17 @@ export type Box2DV3BodyQuery =
     | { readonly kind: 'localCenter' | 'worldCenter' };
 
 /** Canonical unsigned 32-bit projection of Cocos collision groups. */
+export interface Box2DV3NativeStepEvent {
+    readonly kind: number;
+    readonly a: Box2DV3NativeHandle;
+    readonly b: Box2DV3NativeHandle;
+}
+export interface Box2DV3StepEvent {
+    readonly kind: 'contactBegin' | 'contactEnd' | 'sensorBegin' | 'sensorEnd';
+    readonly a: PhysicsHandle;
+    readonly b: PhysicsHandle;
+}
+
 export interface Box2DV3ShapeFilter {
     readonly categoryBits: number;
     readonly maskBits: number;
@@ -111,7 +125,7 @@ export interface Box2DV3ShapeMaterial {
 }
 
 /** Body-local game units; material stays SI. */
-export type Box2DV3ShapeDesc = Box2DV3ShapeMaterial & { readonly center: Box2DV3Vec2 } & (
+export type Box2DV3ShapeDesc = Box2DV3ShapeMaterial & { readonly center: Box2DV3Vec2; readonly sensor?: boolean } & (
     | { readonly kind: 'circle'; readonly radius: number }
     | { readonly kind: 'box'; readonly halfWidth: number; readonly halfHeight: number }
 );
@@ -171,6 +185,8 @@ export class Box2DV3HostWorld<W extends object> {
     private phase: Phase = 'idle';
     private cookie: { hi: number; lo: number } | undefined;
     private readonly nativeKeys = new Set<string>();
+    private readonly shapeHandles = new Map<string, PhysicsHandle>();
+    private eventCapacity = 0;
 
     constructor (private readonly host: Box2DV3Host<W>, config: Box2DV3WorldConfig) {
         check(host.abiVersion() === 1, 'Unsupported Box2D host ABI');
@@ -290,10 +306,12 @@ export class Box2DV3HostWorld<W extends object> {
             this.call('destroyShape', () => {
                 this.status(this.host.destroyShape(world, resource.native), 'destroyShape');
                 this.nativeKeys.delete(this.key(resource.native));
+                this.shapeHandles.delete(this.key(resource.native));
                 --resource.parent.children;
             });
         });
         ++body.children;
+        this.owner.readResource(handle, (_, resource) => this.shapeHandles.set(this.key(resource.native), handle));
         return handle;
     }
 
@@ -336,6 +354,11 @@ export class Box2DV3HostWorld<W extends object> {
                 friction: scalar(desc.friction, 0, 10, 'friction'),
                 restitution: scalar(desc.restitution, 0, 1, 'restitution'),
             };
+            check(desc.sensor === undefined || typeof desc.sensor === 'boolean', 'Invalid Box2D sensor flag');
+            if (desc.sensor) {
+                check(typeof this.host.createSensorShape === 'function', 'Box2D host does not support sensors');
+                return this.shape(this.body(body), (world, parent) => this.host.createSensorShape!(world, parent, native));
+            }
             return this.shape(this.body(body), (world, parent) => this.host.createConfiguredShape!(world, parent, native));
         });
     }
@@ -594,6 +617,53 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
+    get supportsStepEvents (): boolean {
+        return typeof this.host.enableStepEvents === 'function' && typeof this.host.readStepEvents === 'function';
+    }
+
+    /** Explicit opt in before shape creation. No implicit callback dispatch. */
+    enableStepEvents (capacity = 4096): void {
+        this.run(() => {
+            check(this.supportsStepEvents, 'Box2D host does not support step events');
+            check(!this.eventCapacity && this.shapeHandles.size === 0, 'Enable Box2D events before creating shapes');
+            check(Number.isInteger(capacity) && capacity > 0 && capacity <= 4096, 'Invalid Box2D event capacity');
+            this.owner.mutateWorld(world => this.call('enableStepEvents', () => {
+                this.status(this.host.enableStepEvents!(world, capacity), 'enableStepEvents');
+            }));
+            this.eventCapacity = capacity;
+        });
+    }
+
+    /** Repeatable snapshot of the most recent tick. Stale participants are
+     * omitted; no native IDs or borrowed memory cross this public boundary. */
+    readStepEvents (): readonly Box2DV3StepEvent[] {
+        return this.run(() => {
+            check(this.eventCapacity > 0, 'Box2D step events not enabled');
+            let result: readonly Box2DV3StepEvent[] = [];
+            this.owner.readResources([], world => {
+                result = this.call('readStepEvents', () => {
+                    const rows = this.value(this.host.readStepEvents!(world), 'readStepEvents');
+                    check(Array.isArray(rows) && rows.length <= this.eventCapacity, 'Invalid Box2D event count');
+                    const events: Box2DV3StepEvent[] = [];
+                    const resolve = (h: Box2DV3NativeHandle): PhysicsHandle | undefined => {
+                        check(h && this.cookie && h.worldHi === this.cookie.hi && h.worldLo === this.cookie.lo
+                            && uint32(h.slot) && h.slot < this.capacity && uint32(h.generation) && h.generation !== 0,
+                        'Invalid Box2D event handle');
+                        return this.shapeHandles.get(this.key(h));
+                    };
+                    const kinds = ['contactBegin', 'contactEnd', 'sensorBegin', 'sensorEnd'] as const;
+                    for (const row of rows) {
+                        check(row && Number.isInteger(row.kind) && row.kind >= 0 && row.kind < kinds.length, 'Invalid Box2D event kind');
+                        const a = resolve(row.a), b = resolve(row.b);
+                        if (a && b) events.push(Object.freeze({ kind: kinds[row.kind], a, b }));
+                    }
+                    return Object.freeze(events);
+                });
+            });
+            return result;
+        });
+    }
+
     stepFixed (dt: number): void {
         this.run(() => {
             this.owner.stepFixed(scalar(dt, 0.001, 0.25, 'tick'));
@@ -633,6 +703,7 @@ export class Box2DV3HostWorld<W extends object> {
             this.owner.close();
         } finally {
             this.nativeKeys.clear();
+            this.shapeHandles.clear();
             this.phase = 'closed';
         }
     }

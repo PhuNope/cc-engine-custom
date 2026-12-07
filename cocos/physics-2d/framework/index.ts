@@ -107,3 +107,5 @@ export { createBox2DV3ComponentPlugin } from '../box2d-v3/component-plugin';
 export type { Box2DV3ShapeFilter } from '../box2d-v3/host-world';
 export { projectBox2DV3CollisionFilter } from '../box2d-v3/collision-filter';
 export type { Box2DV3CollisionMaskResolver } from '../box2d-v3/collision-filter';
+
+export type { Box2DV3NativeStepEvent, Box2DV3StepEvent } from '../box2d-v3/host-world';

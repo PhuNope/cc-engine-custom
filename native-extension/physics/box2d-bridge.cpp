@@ -64,6 +64,10 @@ struct ccb2_world {
     uint32_t capacity = 0;
     uint32_t free_head = no_slot;
     std::unique_ptr<Slot[]> slots;
+    std::unique_ptr<ccb2_step_event[]> events;
+    uint32_t event_capacity = 0;
+    uint32_t event_count = 0;
+    bool event_overflow = false;
 };
 
 namespace {
@@ -107,15 +111,65 @@ ccb2_status create_shape(ccb2_world* world, ccb2_handle body, const b2ShapeDef& 
     auto* parent = lookup(world, body, Kind::body);
     if (!parent) return CCB2_INVALID_HANDLE;
     if (world->free_head == no_slot) return CCB2_CAPACITY;
-    const auto native = create(parent->body, &def);
+    auto native_def = def;
+    native_def.enableSensorEvents = world->event_capacity != 0;
+    native_def.enableContactEvents = world->event_capacity != 0;
+    const auto native = create(parent->body, &native_def);
     if (!b2Shape_IsValid(native)) return CCB2_SOLVER_FAILURE;
     const auto index = take_slot(world, Kind::shape);
     auto& slot = world->slots[index];
     slot.shape = native;
+    // Slot addresses remain stable for the lifetime of this world.
+    b2Shape_SetUserData(native, &slot);
     slot.parent = body.slot;
     ++parent->children;
     *out = make_handle(world, index);
     return CCB2_OK;
+}
+
+bool event_handle(ccb2_world* world, b2ShapeId native, ccb2_handle& out) {
+    // End events may reference already destroyed shapes. Never dereference
+    // their user data, and do not bind them to a reused bridge slot.
+    if (!b2Shape_IsValid(native)) return false;
+    auto* slot = static_cast<Slot*>(b2Shape_GetUserData(native));
+    if (!slot || slot->kind != Kind::shape || !B2_ID_EQUALS(slot->shape, native)) return false;
+    out = make_handle(world, static_cast<uint32_t>(slot - world->slots.get()));
+    return true;
+}
+
+void append_event(ccb2_world* world, uint32_t kind, b2ShapeId a, b2ShapeId b) {
+    ccb2_step_event event{};
+    event.kind = kind;
+    if (!event_handle(world, a, event.a) || !event_handle(world, b, event.b)) return;
+    if (world->event_count == world->event_capacity) {
+        world->event_overflow = true;
+        return;
+    }
+    world->events[world->event_count++] = event;
+}
+
+void capture_events(ccb2_world* world) {
+    world->event_count = 0;
+    world->event_overflow = false;
+    const auto contacts = b2World_GetContactEvents(world->native);
+    const auto sensors = b2World_GetSensorEvents(world->native);
+    // Preserve upstream order within each array; no cross-array time ordering.
+    for (int i = 0; i < contacts.beginCount && !world->event_overflow; ++i) {
+        const auto& e = contacts.beginEvents[i];
+        append_event(world, CCB2_CONTACT_BEGIN, e.shapeIdA, e.shapeIdB);
+    }
+    for (int i = 0; i < contacts.endCount && !world->event_overflow; ++i) {
+        const auto& e = contacts.endEvents[i];
+        append_event(world, CCB2_CONTACT_END, e.shapeIdA, e.shapeIdB);
+    }
+    for (int i = 0; i < sensors.beginCount && !world->event_overflow; ++i) {
+        const auto& e = sensors.beginEvents[i];
+        append_event(world, CCB2_SENSOR_BEGIN, e.sensorShapeId, e.visitorShapeId);
+    }
+    for (int i = 0; i < sensors.endCount && !world->event_overflow; ++i) {
+        const auto& e = sensors.endEvents[i];
+        append_event(world, CCB2_SENSOR_END, e.sensorShapeId, e.visitorShapeId);
+    }
 }
 }
 
@@ -157,6 +211,7 @@ ccb2_status ccb2_step(ccb2_world* world, float dt, uint32_t substeps) {
         return CCB2_INVALID_ARGUMENT;
     }
     b2World_Step(world->native, dt, static_cast<int>(substeps));
+    if (world->event_capacity) capture_events(world);
     return CCB2_OK;
 }
 
@@ -375,7 +430,7 @@ ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t typ
     return CCB2_OK;
 }
 
-ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out) {
+static ccb2_status create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out, bool sensor) {
     // Limit the complete local geometry, not only its center.
     if (!desc || !world || !out || desc->kind > CCB2_BOX || !extent(desc->half_extent.x)
         || !bounded(desc->center, max_extent) || !std::isfinite(desc->density) || desc->density < 0 || desc->density > 10000
@@ -388,6 +443,7 @@ ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, co
 
     auto def = b2DefaultShapeDef();
     def.density = desc->density;
+    def.isSensor = sensor;
     def.material.friction = desc->friction;
     def.material.restitution = desc->restitution;
     const b2Vec2 center{desc->center.x, desc->center.y};
@@ -403,6 +459,44 @@ ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, co
     return create_shape(world, body, def, out, [&polygon](b2BodyId parent, const b2ShapeDef* shape_def) {
         return b2CreatePolygonShape(parent, shape_def, &polygon);
     });
+}
+
+ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out) {
+    return create_configured_shape(world, body, desc, out, false);
+}
+
+ccb2_status ccb2_create_sensor_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out) {
+    return create_configured_shape(world, body, desc, out, true);
+}
+
+ccb2_status ccb2_enable_step_events(ccb2_world* world, uint32_t capacity) {
+    if (!world || capacity == 0 || capacity > CCB2_MAX_STEP_EVENTS) return CCB2_INVALID_ARGUMENT;
+    if (world->event_capacity) return CCB2_DEPENDENCY;
+    for (uint32_t i = 0; i < world->capacity; ++i) {
+        if (world->slots[i].kind == Kind::shape) return CCB2_DEPENDENCY;
+    }
+    world->events.reset(new (std::nothrow) ccb2_step_event[capacity]);
+    if (!world->events) return CCB2_CAPACITY;
+    world->event_capacity = capacity;
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_step_event_count(ccb2_world* world, uint32_t* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    if (!world->event_capacity) return CCB2_DEPENDENCY;
+    if (world->event_overflow) return CCB2_CAPACITY;
+    *out = world->event_count;
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_step_events(ccb2_world* world, ccb2_step_event* out, uint32_t capacity) {
+    uint32_t count = 0;
+    const auto code = ccb2_step_event_count(world, &count);
+    if (code != CCB2_OK) return code;
+    if (capacity < count) return CCB2_CAPACITY;
+    if (count && !out) return CCB2_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < count; ++i) out[i] = world->events[i];
+    return CCB2_OK;
 }
 
 ccb2_status ccb2_read_shape_material(ccb2_world* world, ccb2_handle shape, ccb2_shape_material* out) {
