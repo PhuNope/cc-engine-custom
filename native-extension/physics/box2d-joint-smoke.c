@@ -93,6 +93,27 @@ int main(void) {
     ccb2_destroy_world(&world);
     ccb2_destroy_world(&foreign);
     REQUIRE(!world && !foreign);
-    puts("Distance joint native ownership and constraint passed");
+    // Cocos DistanceJoint2D compatibility: a slack rope cannot push a body
+    // outward, but a body under gravity stops at the upper distance limit.
+    OK(ccb2_create_world((ccb2_vec2){0,0}, 4, &world));
+    const ccb2_handle ra=make_body(world,CCB2_STATIC,0,0);
+    const ccb2_handle rb=make_body(world,CCB2_DYNAMIC,0,-1);
+    OK(ccb2_create_circle(world,rb,.25f,1,&shape));
+    const ccb2_distance_joint_desc rope_desc={{0,0},{0,0},3,0};
+    OK(ccb2_create_rope_joint(world,ra,rb,&rope_desc,&joint));
+    settle(world);
+    OK(ccb2_read_distance_joint(world,joint,&state));
+    REQUIRE(fabsf(state.current_length-1)<.02f && fabsf(state.rest_length-3)<.001f);
+    OK(ccb2_set_gravity(world,(ccb2_vec2){0,-10}));
+    OK(ccb2_set_body_property(world,rb,CCB2_BODY_AWAKE,1));
+    settle(world);
+    OK(ccb2_read_distance_joint(world,joint,&state));
+    REQUIRE(fabsf(state.current_length-3)<.1f);
+    OK(ccb2_set_distance_joint_length(world,joint,2));
+    settle(world);
+    OK(ccb2_read_distance_joint(world,joint,&state));
+    REQUIRE(fabsf(state.current_length-2)<.1f && fabsf(state.rest_length-2)<.001f);
+    ccb2_destroy_world(&world);
+    puts("Distance and rope joint native ownership and constraint passed");
     return 0;
 }

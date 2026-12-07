@@ -55,6 +55,9 @@ export interface Box2DV3Host<W extends object> {
     /** Distance joint host boundary uses meters, not game units. */
     createDistanceJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
         desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    /** Optional max-length rope creation; shares the distance length/read/destroy operations. */
+    createRopeJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -112,6 +115,7 @@ export interface Box2DV3DistanceJointDesc {
     readonly collideConnected: boolean;
 }
 export interface Box2DV3DistanceJointState {
+    /** Rest length for a rigid joint, maximum length for a rope joint. */
     readonly restLength: number;
     readonly currentLength: number;
 }
@@ -355,9 +359,23 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setDistanceJointLength === 'function' && typeof this.host.readDistanceJoint === 'function';
     }
 
+    get supportsRopeJoints (): boolean {
+        return this.supportsDistanceJoints && typeof this.host.createRopeJoint === 'function';
+    }
+
     createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.createDistanceConstraint(bodyA, bodyB, desc, false);
+    }
+
+    createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.createDistanceConstraint(bodyA, bodyB, desc, true);
+    }
+
+    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc, rope: boolean): PhysicsHandle {
         return this.run(() => {
-            check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
+            check(rope ? this.supportsRopeJoints : this.supportsDistanceJoints,
+                rope ? 'Box2D host does not support rope joints' : 'Box2D host does not support distance joints');
+            const operation = rope ? 'createRopeJoint' : 'createDistanceJoint';
             const a = this.body(bodyA), b = this.body(bodyB);
             check(a !== b, 'Box2D joint requires distinct bodies');
             check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
@@ -368,9 +386,10 @@ export class Box2DV3HostWorld<W extends object> {
                 length: scalar(desc.length / this.scale, 0.01, 1000, 'joint length'),
                 collideConnected: desc.collideConnected,
             };
-            const handle = this.owner.createResource(world => this.call('createDistanceJoint', () => ({
+            const handle = this.owner.createResource(world => this.call(operation, () => ({
                 kind: 'joint', a, b, native: this.acceptHandle(this.value(
-                    this.host.createDistanceJoint!(world, a.native, b.native, native), 'createDistanceJoint')),
+                    rope ? this.host.createRopeJoint!(world, a.native, b.native, native)
+                        : this.host.createDistanceJoint!(world, a.native, b.native, native), operation)),
             })), (world, resource) => {
                 check(resource.kind === 'joint', 'Expected Box2D joint resource');
                 this.call('destroyJoint', () => {

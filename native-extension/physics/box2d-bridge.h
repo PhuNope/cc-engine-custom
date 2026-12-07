@@ -207,6 +207,11 @@ typedef struct ccb2_distance_joint_state {
 } ccb2_distance_joint_state;
 ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
     const ccb2_distance_joint_desc* desc, ccb2_handle* out);
+// Rope uses the same descriptor; length is the maximum, not a rigid rest length.
+// Solver minimum separation is clamped to its linear slop. The shared
+// set/read length operations update/report maximum length for rope handles.
+ccb2_status ccb2_create_rope_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);

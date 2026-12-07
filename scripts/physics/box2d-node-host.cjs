@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32,
 });
 
 function words(h) {
@@ -82,6 +82,9 @@ function loadBox2DNodeHost(addonPath) {
             });
         }),
         createDistanceJoint: (world, a, b, desc) => unpack(call(Op.createDistanceJoint, world, ...words(a), ...words(b),
+            desc.localAnchorA.x, desc.localAnchorA.y, desc.localAnchorB.x, desc.localAnchorB.y,
+            desc.length, desc.collideConnected ? 1 : 0), handle),
+        createRopeJoint: (world, a, b, desc) => unpack(call(Op.createRopeJoint, world, ...words(a), ...words(b),
             desc.localAnchorA.x, desc.localAnchorA.y, desc.localAnchorB.x, desc.localAnchorB.y,
             desc.length, desc.collideConnected ? 1 : 0), handle),
         destroyJoint: (world, joint) => call(Op.destroyJoint, world, ...words(joint)),

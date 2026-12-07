@@ -758,6 +758,84 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('Cocos DistanceJoint2D rope semantics and shared endpoint lifecycle', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
+            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:true,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const ac=bodyComp(node(0,0),0),bc=bodyComp(node(0,-ratio),2);
+        let endpointB=b;
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},maxLength:3*ratio,collideConnected:false};
+        const joint=new Box2DV3DistanceJoint(world,schedule,()=>[a,endpointB]);
+        try {
+            assert.equal(world.supportsRopeJoints,true);
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(ac);b.initialize(bc);a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:0,y:0});
+            world.syncSceneToPhysics();assert.ok(joint.impl);
+            const handle=joint.impl;
+            for(let i=0;i<60;i++)world.step(1/60);
+            near(world.readDistanceJoint(handle).currentLength,ratio,.02*ratio); // slack: not pushed outward
+            world.setGravity({x:0,y:-10});
+            world.setBodyControl(b.impl,{property:'awake',value:true});
+            for(let i=0;i<180;i++)world.step(1/60);
+            near(world.readDistanceJoint(handle).currentLength,3*ratio,.1*ratio);
+            joint.setMaxLength(2*ratio);drain();assert.equal(joint.impl,handle);
+            for(let i=0;i<180;i++)world.step(1/60);
+            near(world.readDistanceJoint(handle).restLength,2*ratio,.001*ratio);
+            near(world.readDistanceJoint(handle).currentLength,2*ratio,.1*ratio);
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            assert.throws(()=>world.readDistanceJoint(handle),/Stale/);
+            b.onEnable();drain();world.syncSceneToPhysics();assert.ok(joint.impl);
+            const recreated=joint.impl;assert.notEqual(recreated,handle);
+            comp.maxLength=4*ratio;joint.apply();drain();
+            assert.notEqual(joint.impl,recreated);
+            near(world.readDistanceJoint(joint.impl).restLength,4*ratio,.001*ratio);
+            joint.onDisable();drain();assert.equal(joint.impl,null);
+            joint.onEnable();drain();assert.ok(joint.impl);
+            world.destroyShape(shape);
+            b.onDestroy();drain();assert.equal(b.impl,null);assert.equal(joint.impl,null);
+            world.syncSceneToPhysics();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
+    test('world-origin rope anchor is released with component and owning body', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
+            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node={worldPosition:{x:0,y:-ratio,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(){},setWorldRotationFromEuler(){}};
+        const body=new Box2DV3RigidBody(world,schedule);
+        const comp={node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})};
+        const joint=new Box2DV3DistanceJoint(world,schedule,()=>[body,null]);
+        try{
+            body.initialize(comp);body.onEnable();drain();
+            joint.initialize({anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},maxLength:2*ratio,collideConnected:false});
+            for(let i=0;i<3;i++){joint.onEnable();drain();assert.ok(joint.impl);joint.onDisable();drain();assert.equal(joint.impl,null);}
+            joint.onEnable();drain();body.onDestroy();drain();
+            assert.equal(joint.impl,null);assert.equal(body.impl,null);
+            joint.onDestroy();drain();
+            // All three shared slots available again.
+            for(let i=0;i<3;i++)world.createBody('static',scene(i*ratio,0));
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

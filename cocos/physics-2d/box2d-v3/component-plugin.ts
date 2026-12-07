@@ -5,6 +5,8 @@ import type { Box2DV3PhysicsWorldOptions } from './physics-world';
 import type { Box2DV3Host } from './host-world';
 import { Box2DV3RigidBody } from './rigid-body';
 import { Box2DV3BoxShape, Box2DV3CircleShape } from './collider';
+import { Box2DV3DistanceJoint } from './distance-joint';
+import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
 import type { Box2DV3ContactEmitter } from './contact-events';
@@ -84,7 +86,25 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     class Circle extends Box2DV3CircleShape<W> {
         constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
+    const resolveJointBody = (body: RigidBody2D | null): Box2DV3RigidBody<W> | undefined => {
+        const adapter = body?.impl;
+        if (!adapter) return undefined;
+        if (!(adapter instanceof Box2DV3RigidBody)) throw new Error('Foreign Box2D joint body adapter');
+        return adapter as Box2DV3RigidBody<W>;
+    };
+    class Distance extends Box2DV3DistanceJoint<W> {
+        constructor () {
+            super(selected(), afterStep, (joint: Joint2D) => [
+                resolveJointBody(joint.getComponent(RigidBody2D)),
+                joint.connectedBody ? resolveJointBody(joint.connectedBody) : null,
+            ]);
+        }
+    }
+    const rope = typeof host.createRopeJoint === 'function' && typeof host.createDistanceJoint === 'function'
+        && typeof host.destroyJoint === 'function' && typeof host.setDistanceJointLength === 'function'
+        && typeof host.readDistanceJoint === 'function';
     const queries = typeof host.queryShapes === 'function';
-    return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle },
+    return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
+        ...(rope ? { DistanceJoint: Distance } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

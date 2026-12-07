@@ -42,6 +42,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     private destroyRequested = false;
     private scheduled = false;
     private readonly colliderReleases = new Set<() => void>();
+    private readonly jointReleases = new Set<() => void>();
     private pendingLinear: IVec2Like = { x: 0, y: 0 };
     private pendingAngular = 0;
     private pendingAwake = true;
@@ -59,6 +60,17 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         this.colliderReleases.add(release);
         return () => { this.colliderReleases.delete(release); };
     }
+    registerJointRelease (world: Box2DV3PhysicsWorld<W>, release: () => void): () => void {
+        check(world === this.world && this.isContactActive() && this.handle, 'Box2D joint body unavailable');
+        this.jointReleases.add(release);
+        return () => { this.jointReleases.delete(release); };
+    }
+
+    private releaseJoints (): void {
+        for (const release of Array.from(this.jointReleases)) release();
+        this.jointReleases.clear();
+    }
+
     get rigidBody (): RigidBody2D {
         check(this.component, 'Box2D rigid body not initialized');
         return this.component;
@@ -129,6 +141,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     private reconcile (): void {
         if (this.destroyRequested) {
             if (this.handle) {
+                this.releaseJoints();
                 for (const release of Array.from(this.colliderReleases)) release();
                 this.colliderReleases.clear();
                 this.world.destroyBody(this.handle);
@@ -141,6 +154,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         const handle = this.requireHandle();
         if (this.active === this.desiredActive) return;
         if (!this.desiredActive) {
+            this.releaseJoints();
             const state = this.world.readBody(handle);
             const properties = this.world.readBodyProperties(handle);
             this.pendingLinear = { x: state.velocity.x / PHYSICS_2D_PTM_RATIO, y: state.velocity.y / PHYSICS_2D_PTM_RATIO };
@@ -183,7 +197,10 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         if (this.rigidBody.type === ERigidBody2DType.Animated) throw new Box2DV3UnsupportedError('Animated RigidBody2D');
         const type = bodyType(value);
         check(!this.destroyRequested, 'Box2D rigid body destroyed');
-        if (this.handle) this.world.setBodyType(this.handle, type);
+        if (this.handle && this.type !== type) {
+            this.releaseJoints();
+            this.world.setBodyType(this.handle, type);
+        }
         this.type = type;
         if (type === 'static') { this.pendingLinear = { x: 0, y: 0 }; this.pendingAngular = 0; }
     }

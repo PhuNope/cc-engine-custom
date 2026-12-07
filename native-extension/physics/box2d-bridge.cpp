@@ -25,6 +25,7 @@ struct Slot {
     b2BodyId body{};
     b2ShapeId shape{};
     b2JointId joint{};
+    bool rope = false;
     int query_proxy = -1;
     uint32_t live_shape_index = no_slot;
 };
@@ -775,8 +776,8 @@ ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb
     return ccb2_query_shapes_profile(world, kind, a, b, mask, out, capacity, count, 0, &stats);
 }
 
-ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
-    const ccb2_distance_joint_desc* desc, ccb2_handle* out) {
+static ccb2_status create_distance_constraint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out, bool rope) {
     if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
         || !bounded(desc->local_anchor_b, max_extent) || !joint_length_valid(desc->length)
         || desc->collide_connected > 1) return CCB2_INVALID_ARGUMENT;
@@ -797,9 +798,16 @@ ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, cc
     def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
     def.base.collideConnected = desc->collide_connected != 0;
     def.length = desc->length;
-    // Rigid distance constraint, not a rope limit, spring or motor.
-    def.enableSpring = false;
-    def.enableLimit = false;
+    // Limits are active only in spring mode. Zero Hertz disables the
+    // restoring spring, leaving a unilateral maximum-length constraint
+    // (and Box2D's minimum stable separation), not a rigid rod.
+    def.enableSpring = rope;
+    def.hertz = 0.0f;
+    def.enableLimit = rope;
+    if (rope) {
+        def.minLength = 0.0f;
+        def.maxLength = desc->length;
+    }
     def.enableMotor = false;
     const auto native = b2CreateDistanceJoint(world->native, &def);
     if (!b2Joint_IsValid(native)) return CCB2_SOLVER_FAILURE;
@@ -807,12 +815,23 @@ ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, cc
     const auto index = take_slot(world, Kind::joint);
     auto& slot = world->slots[index];
     slot.joint = native;
+    slot.rope = rope;
     slot.parent = body_a.slot;
     slot.second_parent = body_b.slot;
     ++a->children;
     ++b->children;
     *out = make_handle(world, index);
     return CCB2_OK;
+}
+
+ccb2_status ccb2_create_distance_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out) {
+    return create_distance_constraint(world, body_a, body_b, desc, out, false);
+}
+
+ccb2_status ccb2_create_rope_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_distance_joint_desc* desc, ccb2_handle* out) {
+    return create_distance_constraint(world, body_a, body_b, desc, out, true);
 }
 
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint) {
@@ -833,6 +852,7 @@ ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint,
     if (!slot) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
     b2DistanceJoint_SetRestLength(slot->joint, length);
+    if (slot->rope) b2DistanceJoint_SetLimits(slot->joint, 0.0f, length);
     b2Joint_WakeBodies(slot->joint);
     return CCB2_OK;
 }
@@ -842,7 +862,7 @@ ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_
     auto* slot = lookup(world, joint, Kind::joint);
     if (!slot) return CCB2_INVALID_HANDLE;
     if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
-    const ccb2_distance_joint_state state{b2DistanceJoint_GetRestLength(slot->joint),
+    const ccb2_distance_joint_state state{slot->rope ? b2DistanceJoint_GetUpperLimit(slot->joint) : b2DistanceJoint_GetRestLength(slot->joint),
         b2DistanceJoint_GetCurrentLength(slot->joint)};
     if (!joint_length_valid(state.rest_length) || !std::isfinite(state.current_length)
         || state.current_length < 0) return CCB2_SOLVER_FAILURE;

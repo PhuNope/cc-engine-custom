@@ -218,6 +218,15 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_create_distance_joint(ccb2_world* world, const ui
     if (code == CCB2_OK) encode(handle, out);
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_rope_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float ax, float ay, float bx, float by, float length, uint32_t collide, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_distance_joint_desc desc{{ax, ay}, {bx, by}, length, collide};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_rope_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }

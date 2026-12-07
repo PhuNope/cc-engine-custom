@@ -294,10 +294,20 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
 
     get supportsDistanceJoints (): boolean { return this.hostWorld.supportsDistanceJoints; }
 
+    get supportsRopeJoints (): boolean { return this.hostWorld.supportsRopeJoints; }
+
     createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.createDistanceConstraint(bodyA, bodyB, desc, false);
+    }
+
+    createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+        return this.createDistanceConstraint(bodyA, bodyB, desc, true);
+    }
+
+    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc, rope: boolean): PhysicsHandle {
         return this.run(() => {
             const a = this.body(bodyA), b = this.body(bodyB);
-            const joint = this.hostWorld.createDistanceJoint(bodyA, bodyB, desc);
+            const joint = rope ? this.hostWorld.createRopeJoint(bodyA, bodyB, desc) : this.hostWorld.createDistanceJoint(bodyA, bodyB, desc);
             a.joints.add(joint);
             b.joints.add(joint);
             this.joints.set(joint, [bodyA, bodyB]);

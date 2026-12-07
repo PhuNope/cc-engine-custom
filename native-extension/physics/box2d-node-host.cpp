@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -299,10 +299,12 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                 }
                 return result(env, code, out);
             }
-            case create_distance_joint: {
+            case create_distance_joint:
+            case create_rope_joint: {
                 arity(16);
                 const ccb2_distance_joint_desc desc{{f(10), f(11)}, {f(12), f(13)}, f(14), u(15)};
-                const auto code = ccb2_create_distance_joint(world, h(2), h(6), &desc, &created);
+                const auto code = op == create_rope_joint ? ccb2_create_rope_joint(world, h(2), h(6), &desc, &created)
+                    : ccb2_create_distance_joint(world, h(2), h(6), &desc, &created);
                 return handle_result(env, code, created);
             }
             case destroy_joint:

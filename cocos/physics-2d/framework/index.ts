@@ -118,3 +118,6 @@ export type { Box2DV3WorldManifold } from '../box2d-v3/host-world';
 export type { Box2DV3Query, Box2DV3QueryHit, Box2DV3NativeQueryHit } from '../box2d-v3/host-world';
 
 export type { Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from '../box2d-v3/host-world';
+
+export { Box2DV3DistanceJoint } from '../box2d-v3/distance-joint';
+export type { Box2DV3JointResolver } from '../box2d-v3/distance-joint';
