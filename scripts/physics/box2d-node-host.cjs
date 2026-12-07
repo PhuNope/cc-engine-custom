@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22,
 });
 
 function words(h) {
@@ -55,6 +55,9 @@ function loadBox2DNodeHost(addonPath) {
             desc.density, desc.friction, desc.restitution), handle),
         readShapeMaterial: (world, shape) => unpack(call(Op.readShapeMaterial, world, ...words(shape)),
             v => ({ density: v[0], friction: v[1], restitution: v[2] })),
+        setShapeFilter: (world, shape, filter) => call(Op.setShapeFilter, world, ...words(shape), filter.categoryBits, filter.maskBits),
+        readShapeFilter: (world, shape) => unpack(call(Op.readShapeFilter, world, ...words(shape)),
+            v => ({ categoryBits: v[0], maskBits: v[1] })),
         readBodies: (world, bodies) => {
             assert.ok(Array.isArray(bodies) && bodies.length <= 65536, 'Invalid native read batch');
             const packed = new Uint32Array(bodies.length * 4);

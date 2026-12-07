@@ -6,7 +6,7 @@ import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 
@@ -181,6 +181,22 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         return this.run(() => {
             check(this.shapes.has(shape), 'Stale or foreign Box2D shape');
             return this.hostWorld.readShapeMaterial(shape);
+        });
+    }
+
+    get supportsShapeFiltering (): boolean { return this.hostWorld.supportsShapeFiltering; }
+
+    setShapeFilter (shape: PhysicsHandle, filter: Box2DV3ShapeFilter): void {
+        this.run(() => {
+            check(this.shapes.has(shape), 'Stale or foreign Box2D shape');
+            this.hostWorld.setShapeFilter(shape, filter);
+        });
+    }
+
+    readShapeFilter (shape: PhysicsHandle): Box2DV3ShapeFilter {
+        return this.run(() => {
+            check(this.shapes.has(shape), 'Stale or foreign Box2D shape');
+            return this.hostWorld.readShapeFilter(shape);
         });
     }
 

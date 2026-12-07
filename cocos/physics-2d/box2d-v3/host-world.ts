@@ -44,6 +44,8 @@ export interface Box2DV3Host<W extends object> {
     setBodyType? (world: W, body: Box2DV3NativeHandle, type: 0 | 1 | 2): number;
     createConfiguredShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     readShapeMaterial? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeMaterial>;
+    setShapeFilter? (world: W, shape: Box2DV3NativeHandle, filter: Box2DV3ShapeFilter): number;
+    readShapeFilter? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeFilter>;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -87,6 +89,20 @@ export type Box2DV3BodyAction =
 export type Box2DV3BodyQuery =
     | { readonly kind: 'localVector' | 'worldVector' | 'localPoint' | 'worldPoint' | 'worldPointVelocity'; readonly input: Box2DV3Vec2 }
     | { readonly kind: 'localCenter' | 'worldCenter' };
+
+/** Canonical unsigned 32-bit projection of Cocos collision groups. */
+export interface Box2DV3ShapeFilter {
+    readonly categoryBits: number;
+    readonly maskBits: number;
+}
+
+function validateShapeFilter (filter: Box2DV3ShapeFilter): Box2DV3ShapeFilter {
+    const { categoryBits, maskBits } = filter;
+    check(Number.isInteger(categoryBits) && categoryBits > 0 && categoryBits <= 0xffffffff
+        && (categoryBits & (categoryBits - 1)) === 0, 'Invalid Box2D category bits');
+    check(Number.isInteger(maskBits) && maskBits >= 0 && maskBits <= 0xffffffff, 'Invalid Box2D mask bits');
+    return Object.freeze({ categoryBits, maskBits });
+}
 
 export interface Box2DV3ShapeMaterial {
     readonly density: number;
@@ -337,6 +353,34 @@ export class Box2DV3HostWorld<W extends object> {
                         && Number.isFinite(material.restitution) && material.restitution >= 0, 'Invalid Box2D shape material');
                     return Object.freeze({ density: material.density, friction: material.friction, restitution: material.restitution });
                 });
+            });
+            return result!;
+        });
+    }
+
+    get supportsShapeFiltering (): boolean {
+        return typeof this.host.setShapeFilter === 'function' && typeof this.host.readShapeFilter === 'function';
+    }
+
+    setShapeFilter (handle: PhysicsHandle, filter: Box2DV3ShapeFilter): void {
+        this.run(() => {
+            check(this.supportsShapeFiltering, 'Box2D host does not support shape filtering');
+            const value = validateShapeFilter(filter);
+            this.owner.readResource(handle, (_, resource) => { check(resource.kind === 'shape', 'Expected Box2D shape handle'); });
+            this.owner.mutateResource(handle, (world, resource) => this.call('setShapeFilter', () => {
+                this.status(this.host.setShapeFilter!(world, resource.native, value), 'setShapeFilter');
+            }));
+        });
+    }
+
+    readShapeFilter (handle: PhysicsHandle): Box2DV3ShapeFilter {
+        return this.run(() => {
+            check(this.supportsShapeFiltering, 'Box2D host does not support shape filtering');
+            let result: Box2DV3ShapeFilter | undefined;
+            this.owner.readResource(handle, (world, resource) => {
+                check(resource.kind === 'shape', 'Expected Box2D shape handle');
+                result = this.call('readShapeFilter', () => validateShapeFilter(this.value(
+                    this.host.readShapeFilter!(world, resource.native), 'readShapeFilter')));
             });
             return result!;
         });

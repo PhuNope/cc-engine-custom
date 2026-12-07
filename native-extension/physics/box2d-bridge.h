@@ -137,6 +137,13 @@ typedef struct ccb2_shape_material {
 } ccb2_shape_material;
 ccb2_status ccb2_create_configured_shape(ccb2_world* world, ccb2_handle body, const ccb2_shape_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_read_shape_material(ccb2_world* world, ccb2_handle shape, ccb2_shape_material* out);
+// Cocos collision matrix projection: low 32 category/mask bits; no groupIndex override.
+typedef struct ccb2_shape_filter {
+    uint32_t category_bits;
+    uint32_t mask_bits;
+} ccb2_shape_filter;
+ccb2_status ccb2_set_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter filter);
+ccb2_status ccb2_read_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter* out);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

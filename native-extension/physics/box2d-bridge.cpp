@@ -413,6 +413,30 @@ ccb2_status ccb2_read_shape_material(ccb2_world* world, ccb2_handle shape, ccb2_
     return CCB2_OK;
 }
 
+ccb2_status ccb2_set_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter filter) {
+    if (!world || filter.category_bits == 0
+        || (filter.category_bits & (filter.category_bits - 1u)) != 0) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, shape, Kind::shape);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    b2Filter native{};
+    native.categoryBits = static_cast<uint64_t>(filter.category_bits);
+    native.maskBits = static_cast<uint64_t>(filter.mask_bits);
+    native.groupIndex = 0;
+    b2Shape_SetFilter(slot->shape, native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_shape_filter* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, shape, Kind::shape);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    const auto native = b2Shape_GetFilter(slot->shape);
+    // Existing low-level shapes can retain the upstream default 64-bit mask.
+    // This API deliberately exposes only the Cocos 32-bit projection.
+    *out = {static_cast<uint32_t>(native.categoryBits), static_cast<uint32_t>(native.maskBits)};
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {

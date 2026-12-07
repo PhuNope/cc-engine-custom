@@ -38,12 +38,13 @@ export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Hos
     };
 }
 
-/** Experimental component backend; only default collision group and non-sensor
- * shapes are supported until filtering/contact event qualification. */
+/** Experimental component backend with Cocos collision matrix filtering.
+ * Sensors and contact event delivery remain unsupported. */
 export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Host<W>,
     options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
-    if (typeof host.createConfiguredShape !== 'function' || typeof host.readShapeMaterial !== 'function') {
-        throw new Error('Box2D V3 configured shape capabilities required');
+    if (typeof host.createConfiguredShape !== 'function' || typeof host.readShapeMaterial !== 'function'
+        || typeof host.setShapeFilter !== 'function' || typeof host.readShapeFilter !== 'function') {
+        throw new Error('Box2D V3 configured shape and filter capabilities required');
     }
     const base = createBox2DV3RigidBodyPlugin(host, options);
     const selected = (): Box2DV3PhysicsWorld<W> => {
@@ -60,12 +61,12 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
         return adapter as Box2DV3RigidBody<W>;
     };
     const afterStep = (task: () => void): void => PhysicsSystem2D.instance._callAfterStep({}, task);
-    const collides = (): boolean => (PhysicsSystem2D.instance.collisionMatrix[1] & 1) !== 0;
+    const maskForGroup = (group: number): number => PhysicsSystem2D.instance.collisionMatrix[group];
     class Box extends Box2DV3BoxShape<W> {
-        constructor () { super(selected(), afterStep, resolve, collides); }
+        constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
     class Circle extends Box2DV3CircleShape<W> {
-        constructor () { super(selected(), afterStep, resolve, collides); }
+        constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle } };
 }

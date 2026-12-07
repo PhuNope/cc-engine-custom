@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -223,6 +223,19 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                 put_number(env, out, 0, material.density);
                 put_number(env, out, 1, material.friction);
                 put_number(env, out, 2, material.restitution);
+                return result(env, code, out);
+            }
+            case set_shape_filter:
+                arity(8);
+                return number(env, ccb2_set_shape_filter(world, h(2), {u(6), u(7)}));
+            case read_shape_filter: {
+                arity(6);
+                ccb2_shape_filter filter{};
+                const auto code = ccb2_read_shape_filter(world, h(2), &filter);
+                if (code != CCB2_OK) return result(env, code);
+                auto out = array(env, 2);
+                put_number(env, out, 0, filter.category_bits);
+                put_number(env, out, 1, filter.mask_bits);
                 return result(env, code, out);
             }
             case read_bodies: {

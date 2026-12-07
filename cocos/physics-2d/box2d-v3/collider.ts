@@ -7,10 +7,12 @@ import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import type { Box2DV3RigidBody } from './rigid-body';
 import { Box2DV3UnsupportedError } from './physics-world';
 import type { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3ShapeDesc } from './host-world';
+import type { Box2DV3ShapeDesc, Box2DV3ShapeFilter } from './host-world';
 import { projectBox2DV3Collider, projectBox2DV3WorldGeometry } from './collider-geometry';
 import type { Box2DV3ColliderGeometry } from './collider-geometry';
 import type { Box2DV3ScenePose } from './scene-sync';
+import { projectBox2DV3CollisionFilter, sameBox2DV3CollisionFilter } from './collision-filter';
+import type { Box2DV3CollisionMaskResolver } from './collision-filter';
 
 function check (condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
@@ -27,6 +29,7 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
     private releaseParent: (() => void) | undefined;
     private releasePreparation: (() => void) | undefined;
     private applied: Box2DV3ShapeDesc | undefined;
+    private appliedFilter: Box2DV3ShapeFilter | undefined;
     private scaleX = 0;
     private scaleY = 0;
     private enabled = false;
@@ -36,8 +39,8 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
     private busy = false;
 
     constructor (private readonly world: Box2DV3PhysicsWorld<W>, private readonly afterStep: (task: () => void) => void,
-        private readonly resolveBody: Box2DV3ColliderBodyResolver<W>, private readonly defaultGroupCollides: () => boolean) {
-        check(world.supportsConfiguredShapes, 'Box2D configured shapes required');
+        private readonly resolveBody: Box2DV3ColliderBodyResolver<W>, private readonly maskForGroup: Box2DV3CollisionMaskResolver) {
+        check(world.supportsConfiguredShapes && world.supportsShapeFiltering, 'Box2D configured shapes and filtering required');
     }
 
     get collider (): Collider2D { check(this.component, 'Box2D collider not initialized'); return this.component; }
@@ -68,7 +71,7 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
         this.dirty = true;
         this.schedule();
     }
-    onGroupChanged (): void { this.apply(); }
+    onGroupChanged (): void { if (!this.destroyed) this.schedule(); }
 
     private schedule (): void {
         if (this.scheduled) return;
@@ -97,15 +100,13 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
         this.body = null;
         this.parent = null;
         this.applied = undefined;
+        this.appliedFilter = undefined;
         this.dirty = true;
     }
 
     private validateSettings (parent: Box2DV3RigidBody<W> | null): void {
         const c = this.collider;
         if (c.sensor) throw new Box2DV3UnsupportedError('Collider2D sensor');
-        if (c.group !== 1 || (parent && parent.rigidBody.group !== 1) || !this.defaultGroupCollides()) {
-            throw new Box2DV3UnsupportedError('Collider2D collision filtering');
-        }
         if (parent?.rigidBody.enabledContactListener) throw new Box2DV3UnsupportedError('Collider2D contact listener');
     }
 
@@ -124,8 +125,15 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
             // Do not allocate a standalone body just because onLoad order differs.
             if (parent === undefined || (parent && (parent.isDestroyRequested || !parent.impl))) return;
             this.validateSettings(parent);
+            const filter = projectBox2DV3CollisionFilter(this.collider.group, parent?.rigidBody.group, this.maskForGroup);
             const scale = this.collider.node.worldScale;
-            if (this.shape && this.parent === parent && !this.dirty && scale.x === this.scaleX && scale.y === this.scaleY) return;
+            if (this.shape && this.parent === parent && !this.dirty && scale.x === this.scaleX && scale.y === this.scaleY) {
+                if (!sameBox2DV3CollisionFilter(this.appliedFilter, filter)) {
+                    this.world.setShapeFilter(this.shape, filter);
+                    this.appliedFilter = filter;
+                }
+                return;
+            }
             const c = this.collider;
             const desc = projectBox2DV3Collider({
                 geometry: this.geometry(), offset: c.offset, scale,
@@ -147,10 +155,20 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
                 // Preserve the previous shape on invalid descriptor/capacity.
                 // One spare slot is required; no solver step occurs between create and destroy.
                 const next = this.world.createConfiguredShape(this.body, desc);
+                try {
+                    this.world.setShapeFilter(next, filter);
+                } catch (error) {
+                    // Never intentionally publish a shape with unintended collision bits.
+                    // If the host faults, the world remains the fallback owner.
+                    try { this.world.destroyShape(next); }
+                    catch (cleanup) { throw new Error('Box2D filter initialization failed: ' + String(error) + '; cleanup failed: ' + String(cleanup)); }
+                    throw error;
+                }
                 const old = this.shape;
                 this.shape = next;
                 if (old) this.world.destroyShape(old);
                 this.applied = desc;
+                this.appliedFilter = filter;
                 this.scaleX = scale.x; this.scaleY = scale.y;
                 this.dirty = false;
             } catch (error) {

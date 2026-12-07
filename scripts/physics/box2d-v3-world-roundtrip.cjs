@@ -273,12 +273,14 @@ function registerWorldTests(makeHost) {
         const {Box2DV3PhysicsWorld}=await runtime;
         const {Box2DV3RigidBody}=await rigid;
         const geometry=url(source('physics-2d/box2d-v3/collider-geometry.ts'));
+        const filtering=url(source('physics-2d/box2d-v3/collision-filter.ts'));
         // Only engine value classes are structural fixtures; real adapter and solver run.
         const core=url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}} export class Rect {constructor(x=0,y=0,width=0,height=0){Object.assign(this,{x,y,width,height});}}');
         const {Box2DV3BoxShape,Box2DV3CircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
             .replace("from '../../core';",'from '+JSON.stringify(core)+';')
             .replace("import { Box2DV3UnsupportedError } from './physics-world';",'import { Box2DV3UnsupportedError } from '+JSON.stringify(worldUrl)+';')
-            .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')));
+            .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')
+            .replace("from './collision-filter';",'from '+JSON.stringify(filtering)+';')));
         const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const tasks=[], schedule=task=>tasks.push(task), drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:128,z:0},worldRotation:{x:0,y:0,z:0,w:1},worldScale:{x:1,y:1},
@@ -290,13 +292,25 @@ function registerWorldTests(makeHost) {
         const make=()=>({node,group:1,sensor:false,density:2,friction:.2,restitution:0,offset:{x:0,y:0}});
         const boxComp={...make(),size:{width:32,height:32}};
         const circleComp={...make(),radius:16,offset:{x:32,y:0}};
-        const box=new Box2DV3BoxShape(world,schedule,()=>parent,()=>true);
-        const circle=new Box2DV3CircleShape(world,schedule,()=>parent,()=>true);
+        const masks={1:1,2:0,[-2147483648]:-1};
+        const maskForGroup=group=>masks[group];
+        const box=new Box2DV3BoxShape(world,schedule,()=>parent,maskForGroup);
+        const circle=new Box2DV3CircleShape(world,schedule,()=>parent,maskForGroup);
         try {
             box.initialize(boxComp);circle.initialize(circleComp);box.onEnable();circle.onEnable();drain();
             assert.equal(box.impl,null);
             parent=body;body.initialize(component);body.onEnable();drain();world.syncSceneToPhysics();
             assert.ok(box.impl&&circle.impl);near(body.getMass(),2+Math.PI*.5,.02);
+            const boxIdentity=box.impl, circleIdentity=circle.impl;
+            component.group=-2147483648;world.syncSceneToPhysics();
+            assert.deepEqual(world.readShapeFilter(box.impl),{categoryBits:0x80000000,maskBits:0xffffffff});
+            assert.equal(box.impl,boxIdentity);
+            circleComp.group=2;circle.onGroupChanged();drain();
+            assert.deepEqual(world.readShapeFilter(circle.impl),{categoryBits:2,maskBits:0});
+            assert.equal(circle.impl,circleIdentity);
+            masks[2]=1;world.syncSceneToPhysics();
+            assert.deepEqual(world.readShapeFilter(circle.impl),{categoryBits:2,maskBits:1});
+            component.group=1;circleComp.group=1;world.syncSceneToPhysics();
             const old=box.impl;boxComp.size.width=64;box.apply();drain();
             assert.notEqual(box.impl,old);near(box.worldAABB.width,64,.01);
             assert.throws(()=>world.readShapeMaterial(old),/Stale/);
@@ -310,9 +324,53 @@ function registerWorldTests(makeHost) {
             parent=null;world.syncSceneToPhysics();assert.ok(box.impl&&circle.impl);
             node.worldPosition.y=200;world.syncSceneToPhysics();near(circle.worldPosition.y,200,.01);
             circleComp.sensor=true;assert.throws(()=>world.syncSceneToPhysics(),/sensor/);circleComp.sensor=false;
-            boxComp.group=2;assert.throws(()=>world.syncSceneToPhysics(),/filtering/);boxComp.group=1;
+            const standalone=box.impl;
+            boxComp.group=2;world.syncSceneToPhysics();assert.equal(box.impl,standalone);
+            assert.deepEqual(world.readShapeFilter(box.impl),{categoryBits:2,maskBits:1});
+            boxComp.group=3;assert.throws(()=>world.syncSceneToPhysics(),/one category/);
+            boxComp.group=1;world.syncSceneToPhysics();
             box.onDestroy();circle.onDestroy();drain();assert.equal(box.impl,null);assert.equal(circle.impl,null);
             world.syncSceneToPhysics();
+        }finally{world.close();}
+    });
+
+    test('native collision filtering: mutual masks, runtime changes, high bit and stable handles', async () => {
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {projectBox2DV3CollisionFilter}=await import(url(source('physics-2d/box2d-v3/collision-filter.ts')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        try {
+            assert.equal(world.supportsShapeFiltering,true);
+            world.setGravity({x:0,y:-10});
+            const ground=world.createBody('static',scene(0,-ratio));
+            const floor=world.createBox(ground,10*ratio,ratio,1);
+            const body=world.createBody('dynamic',scene(0,4*ratio));
+            const shape=world.createCircle(body,ratio/2,1);
+            const high=0x80000000;
+            const mask=group=>({2:-2147483648,[-2147483648]:2})[group];
+            assert.deepEqual(projectBox2DV3CollisionFilter(1,-2147483648,mask),{categoryBits:high,maskBits:2});
+            assert.throws(()=>projectBox2DV3CollisionFilter(2,undefined,()=>undefined),/bits/);
+            world.setShapeFilter(floor,{categoryBits:2,maskBits:0});
+            world.setShapeFilter(shape,{categoryBits:high,maskBits:2});
+            for(let i=0;i<90;i++)world.step(1/60);
+            assert.ok(world.readBody(body).position.y<-ratio,'one-sided mask must not collide');
+            world.setShapeFilter(floor,{categoryBits:2,maskBits:high});
+            world.teleport(body,{position:{x:0,y:4*ratio},angle:0});world.setVelocity(body,{x:0,y:0});
+            for(let i=0;i<180;i++)world.step(1/60);
+            near(world.readBody(body).position.y,ratio/2,ratio*.15);
+            near(world.readBody(body).velocity.y,0,ratio*.15);
+            assert.deepEqual(world.readShapeFilter(floor),{categoryBits:2,maskBits:high});
+            assert.deepEqual(world.readShapeFilter(shape),{categoryBits:high,maskBits:2});
+            world.setShapeFilter(shape,{categoryBits:high,maskBits:0});
+            world.setBodyControl(body,{property:'awake',value:true});
+            for(let i=0;i<90;i++)world.step(1/60);
+            assert.ok(world.readBody(body).position.y<-ratio,'removing mask must remove contact');
+            assert.throws(()=>world.setShapeFilter(shape,{categoryBits:3,maskBits:0}),/category/);
+            assert.throws(()=>world.setShapeFilter(shape,{categoryBits:high,maskBits:-1}),/mask/);
+            assert.throws(()=>world.readShapeFilter(body),/shape/);
+            assert.throws(()=>world.readShapeFilter({...shape}),/foreign/);
+            world.destroyShape(shape);
+            assert.throws(()=>world.readShapeFilter(shape),/Stale/);
         }finally{world.close();}
     });
 

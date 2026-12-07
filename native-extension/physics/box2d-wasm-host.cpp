@@ -121,6 +121,16 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_shape_material(ccb2_world* world, const uint
     }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_shape_filter(ccb2_world* world, const uint32_t* shape, uint32_t category, uint32_t mask) {
+    return shape ? ccb2_set_shape_filter(world, decode(shape), {category, mask}) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_shape_filter(ccb2_world* world, const uint32_t* shape, uint32_t* out) {
+    if (!shape || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_shape_filter filter{};
+    const auto code = ccb2_read_shape_filter(world, decode(shape), &filter);
+    if (code == CCB2_OK) { out[0] = filter.category_bits; out[1] = filter.mask_bits; }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

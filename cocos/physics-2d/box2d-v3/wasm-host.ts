@@ -1,4 +1,4 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial } from './host-world';
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -27,6 +27,8 @@ export interface Box2DV3WasmModule {
     _ccb2w_create_configured_shape (world: number, body: number, kind: number, hx: number, hy: number,
         cx: number, cy: number, density: number, friction: number, restitution: number, out: number): number;
     _ccb2w_read_shape_material (world: number, shape: number, out: number): number;
+    _ccb2w_set_shape_filter (world: number, shape: number, category: number, mask: number): number;
+    _ccb2w_read_shape_filter (world: number, shape: number, out: number): number;
     _ccb2w_read_bodies (world: number, handles: number, count: number, out: number): number;
 }
 
@@ -67,7 +69,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -251,6 +253,20 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             if (code !== 0) return { status: code };
             const v = this.view(out, 12);
             return { status: code, value: { density: v.getFloat32(0, true), friction: v.getFloat32(4, true), restitution: v.getFloat32(8, true) } };
+        })));
+    }
+
+    setShapeFilter (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle, filter: Box2DV3ShapeFilter): number {
+        return this.run(() => this.withHandle(shape, address => status(this.module._ccb2w_set_shape_filter(
+            this.pointer(world), address, uint32(filter.categoryBits), uint32(filter.maskBits)))));
+    }
+
+    readShapeFilter (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeFilter> {
+        return this.run(() => this.withHandle(shape, address => this.scratch(8, out => {
+            const code = status(this.module._ccb2w_read_shape_filter(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 8);
+            return { status: code, value: { categoryBits: v.getUint32(0, true), maskBits: v.getUint32(4, true) } };
         })));
     }
 

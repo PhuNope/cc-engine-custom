@@ -103,3 +103,7 @@ export type { Box2DV3ColliderGeometry, Box2DV3ColliderGeometryInput, Box2DV3Geom
 export { Box2DV3Collider, Box2DV3BoxShape, Box2DV3CircleShape } from '../box2d-v3/collider';
 export type { Box2DV3ColliderBodyResolver } from '../box2d-v3/collider';
 export { createBox2DV3ComponentPlugin } from '../box2d-v3/component-plugin';
+
+export type { Box2DV3ShapeFilter } from '../box2d-v3/host-world';
+export { projectBox2DV3CollisionFilter } from '../box2d-v3/collision-filter';
+export type { Box2DV3CollisionMaskResolver } from '../box2d-v3/collision-filter';
