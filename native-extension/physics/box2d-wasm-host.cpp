@@ -63,6 +63,15 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_shape(ccb2_world* world, const uint32_t* 
 EMSCRIPTEN_KEEPALIVE int ccb2w_set_velocity(ccb2_world* world, const uint32_t* body, float x, float y) {
     return body ? ccb2_set_velocity(world, decode(body), {x, y}) : CCB2_INVALID_ARGUMENT;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_gravity(ccb2_world* world, float x, float y) {
+    return ccb2_set_gravity(world, {x, y});
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_allow_sleep(ccb2_world* world, uint32_t enabled) {
+    return ccb2_set_allow_sleep(world, enabled);
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_transform(ccb2_world* world, const uint32_t* body, float x, float y, float angle) {
+    return body ? ccb2_set_transform(world, decode(body), {x, y}, angle) : CCB2_INVALID_ARGUMENT;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_read_bodies(ccb2_world* world, const uint32_t* words, uint32_t count, float* out) {
     if (count > max_batch || (count && (!words || !out))) return CCB2_INVALID_ARGUMENT;
     if (!count) return ccb2_read_bodies(world, nullptr, 0, nullptr);

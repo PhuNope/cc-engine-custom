@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13,
 });
 
 function words(h) {
@@ -40,6 +40,9 @@ function loadBox2DNodeHost(addonPath) {
         destroyBody: (world, body) => call(Op.destroyBody, world, ...words(body)),
         destroyShape: (world, shape) => call(Op.destroyShape, world, ...words(shape)),
         setVelocity: (world, body, velocity) => call(Op.setVelocity, world, ...words(body), velocity.x, velocity.y),
+        setGravity: (world, gravity) => call(Op.setGravity, world, gravity.x, gravity.y),
+        setAllowSleep: (world, enabled) => call(Op.setAllowSleep, world, enabled ? 1 : 0),
+        setTransform: (world, body, p, angle) => call(Op.setTransform, world, ...words(body), p.x, p.y, angle),
         readBodies: (world, bodies) => {
             assert.ok(Array.isArray(bodies) && bodies.length <= 65536, 'Invalid native read batch');
             const packed = new Uint32Array(bodies.length * 4);

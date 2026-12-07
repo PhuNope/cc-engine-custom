@@ -63,6 +63,9 @@ test('real browser loads packaged solver and runs TypeScript world', { timeout: 
             const other = b.createBody('kinematic',{x:0,y:0},0);
             b.createCircle(other,16,1);
             b.setVelocity(other,{x:32,y:0});
+            a.setAllowSleep(false);
+            a.setGravity({x:0,y:-320});
+            a.setTransform(body,{x:0,y:128},0);
             const before = a.readBodies([body])[0];
             const old = module.HEAPU8.buffer;
             const ptr = module._malloc(module.HEAPU8.byteLength);

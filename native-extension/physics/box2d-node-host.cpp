@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -167,6 +167,15 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
             case set_velocity:
                 arity(8);
                 return number(env, ccb2_set_velocity(world, h(2), {f(6), f(7)}));
+            case set_gravity:
+                arity(4);
+                return number(env, ccb2_set_gravity(world, {f(2), f(3)}));
+            case set_allow_sleep:
+                arity(3);
+                return number(env, ccb2_set_allow_sleep(world, u(2)));
+            case set_transform:
+                arity(9);
+                return number(env, ccb2_set_transform(world, h(2), {f(6), f(7)}, f(8)));
             case read_bodies: {
                 arity(3);
                 napi_typedarray_type type;

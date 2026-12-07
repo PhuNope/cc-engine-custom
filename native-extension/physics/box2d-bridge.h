@@ -64,6 +64,10 @@ ccb2_status ccb2_create_circle(ccb2_world* world, ccb2_handle body, float radius
 ccb2_status ccb2_create_box(ccb2_world* world, ccb2_handle body, float half_width, float half_height, float density, ccb2_handle* out);
 ccb2_status ccb2_destroy_shape(ccb2_world* world, ccb2_handle shape);
 ccb2_status ccb2_set_velocity(ccb2_world* world, ccb2_handle body, ccb2_vec2 velocity);
+// Additive ABI v1 controls; hosts must expose these explicitly.
+ccb2_status ccb2_set_gravity(ccb2_world* world, ccb2_vec2 gravity);
+ccb2_status ccb2_set_allow_sleep(ccb2_world* world, uint32_t enabled);
+ccb2_status ccb2_set_transform(ccb2_world* world, ccb2_handle body, ccb2_vec2 position, float angle);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

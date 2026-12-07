@@ -103,3 +103,26 @@ test('raw native host marshaling preserves statuses and rejects stale/wrong-worl
     host.destroyWorld(a);
     assert.throws(() => host.step(a, 1 / 60, 4), /closed/);
 });
+
+test('real scene controls: gravity, sleep, teleport and rotation', async () => {
+    const { Box2DV3HostWorld } = await runtime;
+    const world = new Box2DV3HostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
+    try {
+        assert.equal(world.supportsSceneControls, true);
+        const body = world.createBody('dynamic', { x: 0, y: 0 }, 0);
+        world.createCircle(body, 16, 1);
+        world.setAllowSleep(false);
+        world.setTransform(body, { x: 64, y: 128 }, Math.PI / 3);
+        const before = world.readBodies([body])[0];
+        near(before.position.x, 64, .01);
+        near(before.position.y, 128, .01);
+        near(before.angle, Math.PI / 3, .01);
+        world.setGravity({ x: 0, y: -320 });
+        for (let i = 0; i < 30; i++) world.stepFixed(1 / 60);
+        const after = world.readBodies([body])[0];
+        assert.ok(after.position.y < 120 && after.velocity.y < 0);
+        near(after.position.x, 64, .01);
+        assert.throws(() => world.setTransform({ ...body }, { x: 0, y: 0 }, 0), /foreign/);
+        world.setAllowSleep(true);
+    } finally { world.close(); }
+});

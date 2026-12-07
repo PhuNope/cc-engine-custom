@@ -227,6 +227,27 @@ ccb2_status ccb2_set_velocity(ccb2_world* world, ccb2_handle body, ccb2_vec2 vel
     return CCB2_OK;
 }
 
+ccb2_status ccb2_set_gravity(ccb2_world* world, ccb2_vec2 gravity) {
+    if (!world || !bounded(gravity, max_speed)) return CCB2_INVALID_ARGUMENT;
+    b2World_SetGravity(world->native, {gravity.x, gravity.y});
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_set_allow_sleep(ccb2_world* world, uint32_t enabled) {
+    if (!world || enabled > 1) return CCB2_INVALID_ARGUMENT;
+    b2World_EnableSleeping(world->native, enabled != 0);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_set_transform(ccb2_world* world, ccb2_handle body, ccb2_vec2 position, float angle) {
+    if (!world || !bounded(position, max_position) || !bounded(angle, 6.283186f)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, body, Kind::body);
+    if (!slot) return CCB2_INVALID_HANDLE;
+    b2Body_SetTransform(slot->body, {position.x, position.y}, b2MakeRot(angle));
+    if (b2Body_GetType(slot->body) != b2_staticBody) b2Body_SetAwake(slot->body, true);
+    return CCB2_OK;
+}
+
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
     if (!world || count > world->capacity || (count != 0 && (!bodies || !out))) return CCB2_INVALID_ARGUMENT;
     for (uint32_t i = 0; i < count; ++i) {

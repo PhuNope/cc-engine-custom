@@ -1,0 +1,102 @@
+import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
+import type { Box2DV3HostWorld, Box2DV3Vec2 } from './host-world';
+
+export interface Box2DV3ScenePose {
+    readonly position: Box2DV3Vec2;
+    readonly angle: number;
+}
+
+/** Adapter-side scene seam: world-space game units, radians. No Node or
+ * Component dependency. Dynamic bodies are solver-authoritative; static and
+ * kinematic bodies accept explicit scene edits, not a per-frame teleport. */
+export interface Box2DV3SceneBinding {
+    readonly authority: 'scene' | 'solver';
+    readPose (): Box2DV3ScenePose;
+    writePose (pose: Box2DV3ScenePose): void;
+}
+
+interface Binding {
+    readonly port: Box2DV3SceneBinding;
+    last: Box2DV3ScenePose;
+}
+
+function check (condition: unknown, message: string): asserts condition {
+    if (!condition) throw new Error(message);
+}
+function snapshot (pose: Box2DV3ScenePose): Box2DV3ScenePose {
+    check(pose && pose.position && Number.isFinite(pose.position.x) && Number.isFinite(pose.position.y)
+        && Number.isFinite(pose.angle), 'Invalid Box2D scene pose');
+    // Normalize angles before crossing the bounded native ABI.
+    const angle = Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle));
+    return Object.freeze({ position: Object.freeze({ x: pose.position.x, y: pose.position.y }), angle });
+}
+function same (a: Box2DV3ScenePose, b: Box2DV3ScenePose): boolean {
+    return a.position.x === b.position.x && a.position.y === b.position.y
+        && Math.abs(Math.atan2(Math.sin(a.angle - b.angle), Math.cos(a.angle - b.angle))) <= 1e-9;
+}
+
+/** Compose inside a future IPhysicsWorld adapter. Does not own body lifetime;
+ * detach before destroy. No duplicate simulation scheduler. */
+export class Box2DV3SceneSync<W extends object> {
+    private readonly bindings = new Map<PhysicsHandle, Binding>();
+    private busy = false;
+
+    constructor (private readonly world: Box2DV3HostWorld<W>) {
+        check(world.supportsSceneControls, 'Box2D scene controls required');
+    }
+
+    private run (fn: () => void): void {
+        check(!this.busy, 'Reentrant Box2D scene synchronization');
+        this.busy = true;
+        try { fn(); } finally { this.busy = false; }
+    }
+
+    attach (body: PhysicsHandle, port: Box2DV3SceneBinding): void {
+        this.run(() => {
+            check(!this.bindings.has(body), 'Box2D scene body already attached');
+            check(port.authority === 'scene' || port.authority === 'solver', 'Invalid Box2D scene authority');
+            this.world.readBodies([body]); // Validate body identity before keeping it.
+            const last = snapshot(port.readPose());
+            this.bindings.set(body, { port, last });
+        });
+    }
+
+    detach (body: PhysicsHandle): void {
+        this.run(() => { this.bindings.delete(body); });
+    }
+
+    clear (): void {
+        this.run(() => { this.bindings.clear(); });
+    }
+
+    syncSceneToPhysics (): void {
+        this.run(() => {
+            // Snapshot and validate every scene pose before issuing writes.
+            const changed: { body: PhysicsHandle; binding: Binding; pose: Box2DV3ScenePose }[] = [];
+            for (const [body, binding] of this.bindings) {
+                if (binding.port.authority !== 'scene') continue;
+                const pose = snapshot(binding.port.readPose());
+                if (!same(pose, binding.last)) changed.push({ body, binding, pose });
+            }
+            for (const { body, binding, pose } of changed) {
+                this.world.setTransform(body, pose.position, pose.angle);
+                binding.last = pose;
+            }
+        });
+    }
+
+    syncPhysicsToScene (): void {
+        this.run(() => {
+            const entries = Array.from(this.bindings).filter(([, binding]) => binding.port.authority === 'solver');
+            if (!entries.length) return;
+            const states = this.world.readBodies(entries.map(([body]) => body));
+            // Entire native batch is validated before any scene write.
+            for (let i = 0; i < entries.length; i++) {
+                const binding = entries[i][1];
+                const pose = snapshot(states[i]);
+                binding.port.writePose(pose);
+                binding.last = pose;
+            }
+        });
+    }
+}

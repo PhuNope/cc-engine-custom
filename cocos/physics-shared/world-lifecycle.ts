@@ -272,6 +272,11 @@ export class PhysicsWorldOwner<W extends object, R extends object> {
         }
     }
 
+    /** Execute or queue a world-level mutation under the same ownership gate. */
+    mutateWorld (mutate: (world: W) => void): void {
+        this.enqueue(() => mutate(this.world));
+    }
+
     mutateResource (handle: PhysicsHandle, mutate: (world: W, value: R) => void): void {
         this.requireMutable();
         this.handles.get(handle);

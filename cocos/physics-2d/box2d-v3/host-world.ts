@@ -32,6 +32,10 @@ export interface Box2DV3Host<W extends object> {
     destroyBody (world: W, body: Box2DV3NativeHandle): number;
     destroyShape (world: W, shape: Box2DV3NativeHandle): number;
     setVelocity (world: W, body: Box2DV3NativeHandle, velocity: Box2DV3Vec2): number;
+    /** Additive controls: older ABI v1 hosts may omit these. */
+    setGravity? (world: W, gravity: Box2DV3Vec2): number;
+    setAllowSleep? (world: W, enabled: boolean): number;
+    setTransform? (world: W, body: Box2DV3NativeHandle, p: Box2DV3Vec2, angle: number): number;
     readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
 }
 
@@ -260,6 +264,44 @@ export class Box2DV3HostWorld<W extends object> {
             this.body(handle);
             this.owner.mutateResource(handle, (world, resource) => this.call('setVelocity', () => {
                 this.status(this.host.setVelocity(world, resource.native, v), 'setVelocity');
+            }));
+        });
+    }
+
+    /** Required by the future engine scene adapter, not by older probe hosts. */
+    get supportsSceneControls (): boolean {
+        return typeof this.host.setGravity === 'function' && typeof this.host.setAllowSleep === 'function'
+            && typeof this.host.setTransform === 'function';
+    }
+
+    setGravity (gravity: Box2DV3Vec2): void {
+        this.run(() => {
+            check(this.supportsSceneControls, 'Box2D host does not support scene controls');
+            const g = this.toMeters(gravity, 1000, 'gravity');
+            this.owner.mutateWorld(world => this.call('setGravity', () => {
+                this.status(this.host.setGravity!(world, g), 'setGravity');
+            }));
+        });
+    }
+
+    setAllowSleep (enabled: boolean): void {
+        this.run(() => {
+            check(this.supportsSceneControls, 'Box2D host does not support scene controls');
+            check(typeof enabled === 'boolean', 'Invalid Box2D allowSleep');
+            this.owner.mutateWorld(world => this.call('setAllowSleep', () => {
+                this.status(this.host.setAllowSleep!(world, enabled), 'setAllowSleep');
+            }));
+        });
+    }
+
+    setTransform (handle: PhysicsHandle, position: Box2DV3Vec2, angle: number): void {
+        this.run(() => {
+            check(this.supportsSceneControls, 'Box2D host does not support scene controls');
+            const p = this.toMeters(position, 10000, 'position');
+            const a = scalar(angle, -6.283186, 6.283186, 'angle');
+            this.body(handle);
+            this.owner.mutateResource(handle, (world, resource) => this.call('setTransform', () => {
+                this.status(this.host.setTransform!(world, resource.native, p, a), 'setTransform');
             }));
         });
     }
