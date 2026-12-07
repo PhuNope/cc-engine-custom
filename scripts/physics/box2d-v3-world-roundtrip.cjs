@@ -659,6 +659,33 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('query index refresh after transform, step, category, and reused slot', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:128,solverSubsteps:4});
+        const ratio=Number(ratioSource()), v=(x,y)=>({x:x*ratio,y:y*ratio});
+        const point=(x,y,mask=0xffffffff)=>world.queryShapes({kind:'point',point:v(x,y)},mask).map(h=>h.shape);
+        try{
+            world.setGravity({x:0,y:0});
+            const body=world.createBody('dynamic',scene(0,0));
+            const shape=world.createCircle(body,ratio/2,1);
+            world.setShapeFilter(shape,{categoryBits:2,maskBits:0});
+            assert.deepEqual(point(0,0),[shape]);assert.deepEqual(point(0,0),[shape]);
+            world.teleport(body,{position:v(4,0),angle:0});
+            assert.deepEqual(point(0,0),[]);assert.deepEqual(point(4,0),[shape]);
+            world.setVelocity(body,v(6,0));
+            for(let i=0;i<10;i++)world.step(1/60);
+            assert.deepEqual(point(5,0),[shape]);assert.deepEqual(point(4,0),[]);
+            world.setShapeFilter(shape,{categoryBits:0x80000000,maskBits:0});
+            assert.deepEqual(point(5,0,2),[]);assert.deepEqual(point(5,0,-2147483648),[shape]);
+            world.setBodyControl(body,{property:'enabled',value:false});assert.deepEqual(point(5,0),[]);
+            world.setBodyControl(body,{property:'enabled',value:true});assert.deepEqual(point(5,0),[shape]);
+            world.destroyShape(shape);
+            const next=world.createCircle(body,ratio/2,1);
+            assert.deepEqual(point(5,0),[next]);assert.notEqual(next,shape);
+            world.destroyShape(next);assert.deepEqual(point(5,0),[]);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

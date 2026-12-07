@@ -180,6 +180,17 @@ typedef struct ccb2_query_hit {
 // Failure leaves rows unspecified and does not publish count.
 ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
     uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count);
+// Diagnostic query uses the same exact narrowphase as the indexed query.
+// reference_scan=1 bypasses the index; 0 uses it. Statistics are published
+// only on success. refresh_slots counts slots inspected to refresh the index.
+typedef struct ccb2_query_stats {
+    uint32_t refresh_slots;
+    uint32_t candidates;
+    uint32_t node_visits;
+} ccb2_query_stats;
+ccb2_status ccb2_query_shapes_profile(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
+    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count,
+    uint32_t reference_scan, ccb2_query_stats* stats);
 // Validates the entire handle batch before writing any output.
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out);
 

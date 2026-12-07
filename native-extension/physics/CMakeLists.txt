@@ -66,6 +66,15 @@ set_target_properties(cocos-box2d-bridge-smoke PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME box2d-bridge-native-smoke COMMAND cocos-box2d-bridge-smoke)
 set_tests_properties(box2d-bridge-native-smoke PROPERTIES TIMEOUT 30)
 
+# Query-index correctness + informational timing, native only.
+if(NOT EMSCRIPTEN)
+    add_executable(cocos-box2d-query-benchmark box2d-query-benchmark.cpp)
+    target_compile_features(cocos-box2d-query-benchmark PRIVATE cxx_std_17)
+    target_link_libraries(cocos-box2d-query-benchmark PRIVATE Cocos::Box2DBridge)
+    add_test(NAME box2d-query-index-benchmark COMMAND cocos-box2d-query-benchmark)
+    set_tests_properties(box2d-query-index-benchmark PROPERTIES TIMEOUT 60)
+endif()
+
 # Optional Linux-only Node-API integration probe. Never included in player builds.
 option(COCOS_PHYSICS_BUILD_NODE_HOST "Build test-only Box2D Node-API host" OFF)
 if(COCOS_PHYSICS_BUILD_NODE_HOST)

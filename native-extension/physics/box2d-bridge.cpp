@@ -1,5 +1,6 @@
 #include "box2d-bridge.h"
 #include <box2d/box2d.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -22,6 +23,7 @@ struct Slot {
     uint32_t children = 0;
     b2BodyId body{};
     b2ShapeId shape{};
+    int query_proxy = -1;
 };
 
 std::atomic<uint64_t> next_world{1};
@@ -69,6 +71,8 @@ struct ccb2_world {
     uint32_t event_capacity = 0;
     uint32_t event_count = 0;
     bool event_overflow = false;
+    b2DynamicTree* query_tree = nullptr;
+    bool query_dirty = true;
 };
 
 namespace {
@@ -124,6 +128,7 @@ ccb2_status create_shape(ccb2_world* world, ccb2_handle body, const b2ShapeDef& 
     b2Shape_SetUserData(native, &slot);
     slot.parent = body.slot;
     ++parent->children;
+    world->query_dirty = true;
     *out = make_handle(world, index);
     return CCB2_OK;
 }
@@ -234,6 +239,7 @@ void ccb2_destroy_world(ccb2_world** world) {
     std::unique_ptr<ccb2_world> owned(*world);
     *world = nullptr;
     // Box2D owns all underlying bodies/shapes and releases them here.
+    b2DestroyDynamicTree(owned->query_tree);
     b2DestroyWorld(owned->native);
 }
 
@@ -242,6 +248,7 @@ ccb2_status ccb2_step(ccb2_world* world, float dt, uint32_t substeps) {
         return CCB2_INVALID_ARGUMENT;
     }
     b2World_Step(world->native, dt, static_cast<int>(substeps));
+    world->query_dirty = true;
     if (world->event_capacity) capture_events(world);
     return CCB2_OK;
 }
@@ -302,6 +309,8 @@ ccb2_status ccb2_destroy_shape(ccb2_world* world, ccb2_handle shape) {
     if (!slot) return CCB2_INVALID_HANDLE;
     const auto native = slot->shape;
     --world->slots[slot->parent].children;
+    if (slot->query_proxy >= 0) b2DestroyTreeProxy(world->query_tree, slot->query_proxy);
+    world->query_dirty = true;
     release_slot(world, shape.slot);
     b2DestroyShape(native, true);
     return CCB2_OK;
@@ -332,6 +341,7 @@ ccb2_status ccb2_set_transform(ccb2_world* world, ccb2_handle body, ccb2_vec2 po
     auto* slot = lookup(world, body, Kind::body);
     if (!slot) return CCB2_INVALID_HANDLE;
     b2Body_SetTransform(slot->body, {position.x, position.y}, b2MakeRot(angle));
+    world->query_dirty = true;
     if (b2Body_GetType(slot->body) != b2_staticBody) b2Body_SetAwake(slot->body, true);
     return CCB2_OK;
 }
@@ -364,6 +374,7 @@ ccb2_status ccb2_set_body_property(ccb2_world* world, ccb2_handle body, uint32_t
     switch (property) {
         case CCB2_BODY_ENABLED:
             if (value != 0.0f) b2Body_Enable(native); else b2Body_Disable(native);
+            world->query_dirty = true;
             break;
         case CCB2_BODY_AWAKE:
             if (!b2Body_IsEnabled(native) || b2Body_GetType(native) == b2_staticBody) return CCB2_DEPENDENCY;
@@ -458,6 +469,7 @@ ccb2_status ccb2_set_body_type(ccb2_world* world, ccb2_handle body, uint32_t typ
     auto* slot = lookup(world, body, Kind::body);
     if (!slot) return CCB2_INVALID_HANDLE;
     b2Body_SetType(slot->body, to_native_type(static_cast<ccb2_body_type>(type)));
+    world->query_dirty = true;
     return CCB2_OK;
 }
 
@@ -561,6 +573,7 @@ ccb2_status ccb2_set_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_sha
     native.maskBits = static_cast<uint64_t>(filter.mask_bits);
     native.groupIndex = 0;
     b2Shape_SetFilter(slot->shape, native);
+    world->query_dirty = true;
     return CCB2_OK;
 }
 
@@ -575,49 +588,163 @@ ccb2_status ccb2_read_shape_filter(ccb2_world* world, ccb2_handle shape, ccb2_sh
     return CCB2_OK;
 }
 
-ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
-    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count) {
-    if (!world || !out || !count || !capacity || capacity > CCB2_MAX_QUERY_HITS || kind > CCB2_AABB
+} // extern C
+
+namespace {
+bool same_bounds(b2AABB a, b2AABB b) {
+    return a.lowerBound.x == b.lowerBound.x && a.lowerBound.y == b.lowerBound.y
+        && a.upperBound.x == b.upperBound.x && a.upperBound.y == b.upperBound.y;
+}
+
+bool valid_bounds(b2AABB a) {
+    return std::isfinite(a.lowerBound.x) && std::isfinite(a.lowerBound.y)
+        && std::isfinite(a.upperBound.x) && std::isfinite(a.upperBound.y)
+        && a.lowerBound.x <= a.upperBound.x && a.lowerBound.y <= a.upperBound.y;
+}
+
+bool query_enabled(const Slot& slot) {
+    return slot.kind == Kind::shape && b2Shape_IsValid(slot.shape)
+        && b2Body_IsEnabled(b2Shape_GetBody(slot.shape));
+}
+
+// A separate category-only tree, not the solver's bilateral collision filter.
+// Refresh lazily after mutations or step; unchanged proxies are not moved.
+// Uses public shape bounds (same bounds as the reference AABB query).
+ccb2_status refresh_query_tree(ccb2_world* world, ccb2_query_stats& stats) {
+    if (!world->query_dirty) return CCB2_OK;
+    if (!world->query_tree) world->query_tree = b2CreateDynamicTree(16);
+    if (!world->query_tree) return CCB2_CAPACITY;
+    for (uint32_t i = 0; i < world->capacity; ++i) {
+        ++stats.refresh_slots;
+        auto& slot = world->slots[i];
+        if (!query_enabled(slot)) {
+            if (slot.query_proxy >= 0) {
+                b2DestroyTreeProxy(world->query_tree, slot.query_proxy);
+                slot.query_proxy = -1;
+            }
+            continue;
+        }
+        const auto bounds = b2Shape_GetBounds(slot.shape);
+        if (!valid_bounds(bounds)) return CCB2_SOLVER_FAILURE;
+        const auto category = b2Shape_GetFilter(slot.shape).categoryBits;
+        if (slot.query_proxy < 0) {
+            slot.query_proxy = b2CreateTreeProxy(world->query_tree, bounds, category, i);
+        } else {
+            if (!same_bounds(bounds, b2DynamicTree_GetProxyBounds(world->query_tree, slot.query_proxy))) {
+                b2DynamicTree_MoveProxy(world->query_tree, slot.query_proxy, bounds);
+            }
+            if (category != b2DynamicTree_GetCategoryBits(world->query_tree, slot.query_proxy)) {
+                b2DynamicTree_SetCategoryBits(world->query_tree, slot.query_proxy, category);
+            }
+        }
+    }
+    world->query_dirty = false;
+    return CCB2_OK;
+}
+
+struct Query {
+    ccb2_world* world;
+    uint32_t kind;
+    ccb2_vec2 a, b;
+    uint32_t mask;
+    ccb2_query_hit* out;
+    uint32_t capacity;
+    uint32_t size = 0;
+    ccb2_status status = CCB2_OK;
+    ccb2_query_stats stats{};
+};
+
+bool evaluate_query_candidate(Query& q, uint32_t i) {
+    ++q.stats.candidates;
+    const auto& slot = q.world->slots[i];
+    if (!query_enabled(slot) || !(b2Shape_GetFilter(slot.shape).categoryBits & static_cast<uint64_t>(q.mask))) return true;
+    const auto shape = slot.shape;
+    ccb2_query_hit hit{};
+    hit.shape = make_handle(q.world, i);
+    if (q.kind == CCB2_RAY) {
+        if (b2Shape_TestPoint(shape, {q.a.x, q.a.y})) return true;
+        const auto result = b2Shape_CastRay(shape, {q.a.x, q.a.y}, {q.b.x - q.a.x, q.b.y - q.a.y});
+        if (!result.hit || result.fraction <= 0) return true;
+        hit.point = {static_cast<float>(result.point.x), static_cast<float>(result.point.y)};
+        hit.normal = {result.normal.x, result.normal.y};
+        hit.fraction = result.fraction;
+        const float n2 = hit.normal.x * hit.normal.x + hit.normal.y * hit.normal.y;
+        if (!std::isfinite(hit.point.x) || !std::isfinite(hit.point.y) || !std::isfinite(n2)
+            || std::abs(n2 - 1.0f) > 0.01f || !std::isfinite(hit.fraction) || hit.fraction > 1) {
+            q.status = CCB2_SOLVER_FAILURE;
+            return false;
+        }
+    } else if (q.kind == CCB2_POINT) {
+        if (!b2Shape_TestPoint(shape, {q.a.x, q.a.y})) return true;
+    } else {
+        const auto bounds = b2Shape_GetBounds(shape);
+        if (bounds.upperBound.x < q.a.x || bounds.upperBound.y < q.a.y
+            || bounds.lowerBound.x > q.b.x || bounds.lowerBound.y > q.b.y) return true;
+    }
+    if (q.size == q.capacity) {
+        q.status = CCB2_CAPACITY;
+        return false;
+    }
+    q.out[q.size++] = hit;
+    return true;
+}
+
+bool query_tree_candidate(int proxy, uint64_t user, void* context) {
+    auto& q = *static_cast<Query*>(context);
+    if (user >= q.world->capacity || q.world->slots[user].query_proxy != proxy) {
+        q.status = CCB2_SOLVER_FAILURE;
+        return false;
+    }
+    return evaluate_query_candidate(q, static_cast<uint32_t>(user));
+}
+float query_tree_ray(const b2RayCastInput* input, int proxy, uint64_t user, void* context) {
+    return query_tree_candidate(proxy, user, context) ? input->maxFraction : 0.0f;
+}
+}
+
+extern "C" {
+ccb2_status ccb2_query_shapes_profile(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
+    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count,
+    uint32_t reference_scan, ccb2_query_stats* stats) {
+    if (!world || !out || !count || !stats || reference_scan > 1 || !capacity
+        || capacity > CCB2_MAX_QUERY_HITS || kind > CCB2_AABB
         || !bounded(a, max_position) || !bounded(b, max_position)) return CCB2_INVALID_ARGUMENT;
     if (kind == CCB2_AABB && (a.x > b.x || a.y > b.y)) return CCB2_INVALID_ARGUMENT;
     if (kind == CCB2_POINT && (b.x != 0 || b.y != 0)) return CCB2_INVALID_ARGUMENT;
-    uint32_t size = 0;
-    if (!mask || (kind == CCB2_RAY && a.x == b.x && a.y == b.y)) {
-        *count = 0;
-        return CCB2_OK;
-    }
-    // Native shape scan intentionally ignores maskBits (legacy Cocos query
-    // semantics). World query filters could hide shapes with maskBits=0.
-    for (uint32_t i = 0; i < world->capacity; ++i) {
-        const auto& slot = world->slots[i];
-        if (slot.kind != Kind::shape || !b2Shape_IsValid(slot.shape)) continue;
-        const auto shape = slot.shape;
-        if (!b2Body_IsEnabled(b2Shape_GetBody(shape))
-            || !(b2Shape_GetFilter(shape).categoryBits & static_cast<uint64_t>(mask))) continue;
-        ccb2_query_hit hit{};
-        hit.shape = make_handle(world, i);
-        if (kind == CCB2_RAY) {
-            if (b2Shape_TestPoint(shape, {a.x, a.y})) continue;
-            const auto result = b2Shape_CastRay(shape, {a.x, a.y}, {b.x - a.x, b.y - a.y});
-            if (!result.hit || result.fraction <= 0) continue;
-            hit.point = {static_cast<float>(result.point.x), static_cast<float>(result.point.y)};
-            hit.normal = {result.normal.x, result.normal.y};
-            hit.fraction = result.fraction;
-            const float n2 = hit.normal.x * hit.normal.x + hit.normal.y * hit.normal.y;
-            if (!std::isfinite(hit.point.x) || !std::isfinite(hit.point.y) || !std::isfinite(n2)
-                || std::abs(n2 - 1.0f) > 0.01f || !std::isfinite(hit.fraction) || hit.fraction > 1) return CCB2_SOLVER_FAILURE;
-        } else if (kind == CCB2_POINT) {
-            if (!b2Shape_TestPoint(shape, {a.x, a.y})) continue;
+    Query q{world, kind, a, b, mask, out, capacity};
+    if (mask && !(kind == CCB2_RAY && a.x == b.x && a.y == b.y)) {
+        if (reference_scan) {
+            for (uint32_t i = 0; i < world->capacity; ++i) {
+                if (!evaluate_query_candidate(q, i)) break;
+            }
         } else {
-            const auto bounds = b2Shape_GetBounds(shape);
-            if (bounds.upperBound.x < a.x || bounds.upperBound.y < a.y
-                || bounds.lowerBound.x > b.x || bounds.lowerBound.y > b.y) continue;
+            const auto code = refresh_query_tree(world, q.stats);
+            if (code != CCB2_OK) return code;
+            b2TreeStats traversal{};
+            if (kind == CCB2_RAY) {
+                const b2RayCastInput input{{a.x, a.y}, {b.x-a.x, b.y-a.y}, 1.0f};
+                traversal = b2DynamicTree_CastRay(world->query_tree, &input, mask, query_tree_ray, &q);
+            } else {
+                const b2AABB bounds{{a.x, a.y}, kind == CCB2_POINT ? b2Vec2{a.x,a.y} : b2Vec2{b.x,b.y}};
+                traversal = b2DynamicTree_OverlapAABB(world->query_tree, bounds, mask, query_tree_candidate, &q);
+            }
+            q.stats.node_visits = static_cast<uint32_t>(traversal.nodeVisits);
         }
-        if (size == capacity) return CCB2_CAPACITY;
-        out[size++] = hit;
     }
-    *count = size;
+    if (q.status != CCB2_OK) return q.status;
+    // Preserve the original slot order (including equal-fraction tie order).
+    std::sort(out, out + q.size, [](const ccb2_query_hit& x, const ccb2_query_hit& y) {
+        return x.shape.slot < y.shape.slot;
+    });
+    *count = q.size;
+    *stats = q.stats;
     return CCB2_OK;
+}
+
+ccb2_status ccb2_query_shapes(ccb2_world* world, uint32_t kind, ccb2_vec2 a, ccb2_vec2 b,
+    uint32_t mask, ccb2_query_hit* out, uint32_t capacity, uint32_t* count) {
+    ccb2_query_stats stats{};
+    return ccb2_query_shapes_profile(world, kind, a, b, mask, out, capacity, count, 0, &stats);
 }
 
 ccb2_status ccb2_read_bodies(ccb2_world* world, const ccb2_handle* bodies, uint32_t count, ccb2_body_state* out) {
