@@ -14,7 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
-enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld, wheel, mouse };
+enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld, wheel, mouse, relative };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -27,6 +27,9 @@ struct Slot {
     b2ShapeId shape{};
     b2JointId joint{};
     JointKind joint_kind = JointKind::none;
+    ccb2_relative_settings relative{};
+    uint32_t relative_prev = no_slot;
+    uint32_t relative_next = no_slot;
     int query_proxy = -1;
     uint32_t live_shape_index = no_slot;
 };
@@ -78,6 +81,8 @@ struct ccb2_world {
     // never enter this array, disabled shapes remain for future reactivation.
     std::unique_ptr<uint32_t[]> live_shapes;
     uint32_t live_shape_count = 0;
+    // Intrusive list: visit only live relative joints during preparation.
+    uint32_t relative_head = no_slot;
     std::unique_ptr<ccb2_step_event[]> events;
     std::unique_ptr<ccb2_contact_manifold[]> manifolds;
     uint32_t event_capacity = 0;
@@ -107,6 +112,11 @@ uint32_t take_slot(ccb2_world* world, Kind kind) {
 void release_slot(ccb2_world* world, uint32_t index) {
     auto& slot = world->slots[index];
     const auto generation = slot.generation;
+    if (slot.joint_kind == JointKind::relative) {
+        if (slot.relative_prev == no_slot) world->relative_head = slot.relative_next;
+        else world->slots[slot.relative_prev].relative_next = slot.relative_next;
+        if (slot.relative_next != no_slot) world->slots[slot.relative_next].relative_prev = slot.relative_prev;
+    }
     slot = Slot{};
     // Never wrap: a saturated slot remains permanently unavailable.
     if (generation == std::numeric_limits<uint32_t>::max()) {
@@ -235,6 +245,45 @@ void capture_events(ccb2_world* world) {
 }
 }
 
+// Convert legacy correctionFactor to a bounded velocity bias once per
+// outer physics tick. The native motor solves impulses, not transforms.
+static ccb2_status prepare_relative_joints(ccb2_world* world, float dt) {
+    for (uint32_t index = world->relative_head; index != no_slot; index = world->slots[index].relative_next) {
+        const auto& slot = world->slots[index];
+        const auto a = world->slots[slot.parent].body;
+        const auto b = world->slots[slot.second_parent].body;
+        if (!b2Joint_IsValid(slot.joint) || !b2Body_IsValid(a) || !b2Body_IsValid(b)) return CCB2_SOLVER_FAILURE;
+        if (!b2Body_IsEnabled(a) || !b2Body_IsEnabled(b)
+            || (b2Body_GetType(a) != b2_dynamicBody && b2Body_GetType(b) != b2_dynamicBody)) continue;
+        const auto& s = slot.relative;
+        const auto target = b2Body_GetWorldPoint(a, {s.linear_offset.x, s.linear_offset.y});
+        const auto position = b2Body_GetPosition(b);
+        const auto qa = b2Body_GetRotation(a), qb = b2Body_GetRotation(b);
+        const double angle_error = std::atan2(qa.c * qb.s - qa.s * qb.c, qa.c * qb.c + qa.s * qb.s) - s.angular_offset;
+        const double gain = static_cast<double>(s.correction_factor) / dt;
+        double vx = (target.x - position.x) * gain, vy = (target.y - position.y) * gain;
+        double omega = -std::atan2(std::sin(angle_error), std::cos(angle_error)) * gain;
+        const double speed = std::hypot(vx, vy);
+        if (!std::isfinite(speed) || !std::isfinite(omega)) return CCB2_SOLVER_FAILURE;
+        if (speed > max_speed) { vx *= max_speed / speed; vy *= max_speed / speed; }
+        if (omega > max_speed) omega = max_speed;
+        if (omega < -max_speed) omega = -max_speed;
+        const b2Vec2 velocity{s.max_force > 0 ? static_cast<float>(vx) : 0.0f,
+            s.max_force > 0 ? static_cast<float>(vy) : 0.0f};
+        const float angular = s.max_torque > 0 ? static_cast<float>(omega) : 0.0f;
+        const auto previous = b2MotorJoint_GetLinearVelocity(slot.joint);
+        const auto previous_angular = b2MotorJoint_GetAngularVelocity(slot.joint);
+        // Avoid waking settled islands for rounding noise.
+        if (std::abs(previous.x - velocity.x) > 0.0001f || std::abs(previous.y - velocity.y) > 0.0001f
+            || std::abs(previous_angular - angular) > 0.0001f) {
+            b2MotorJoint_SetLinearVelocity(slot.joint, velocity);
+            b2MotorJoint_SetAngularVelocity(slot.joint, angular);
+            b2Joint_WakeBodies(slot.joint);
+        }
+    }
+    return CCB2_OK;
+}
+
 extern "C" {
 uint32_t ccb2_abi_version(void) { return CCB2_ABI_VERSION; }
 
@@ -274,6 +323,8 @@ ccb2_status ccb2_step(ccb2_world* world, float dt, uint32_t substeps) {
     if (!world || !std::isfinite(dt) || dt < 0.001f || dt > 0.25f || substeps == 0 || substeps > 16) {
         return CCB2_INVALID_ARGUMENT;
     }
+    const auto prepared = prepare_relative_joints(world, dt);
+    if (prepared != CCB2_OK) return prepared;
     b2World_Step(world->native, dt, static_cast<int>(substeps));
     world->query_dirty = true;
     if (world->event_capacity) capture_events(world);
@@ -1301,6 +1352,107 @@ ccb2_status ccb2_read_mouse_state(ccb2_world* world, ccb2_handle joint, ccb2_mou
     };
     if (!mouse_settings_valid(&state.settings) || !bounded(state.local_grab_point, max_extent)
         || !std::isfinite(force.x) || !std::isfinite(force.y)) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
+}
+
+static bool relative_settings_valid(const ccb2_relative_settings* s) {
+    constexpr float pi = 3.14159265358979323846f;
+    return s && bounded(s->linear_offset, max_position) && bounded(s->angular_offset, pi)
+        && std::isfinite(s->max_force) && s->max_force >= 0 && s->max_force <= 1000000.0f
+        && std::isfinite(s->max_torque) && s->max_torque >= 0 && s->max_torque <= 1000000.0f
+        && std::isfinite(s->correction_factor) && s->correction_factor >= 0 && s->correction_factor <= 1;
+}
+
+static b2JointId create_relative_motor(ccb2_world* world, b2BodyId a, b2BodyId b,
+    bool collide, const ccb2_relative_settings& s) {
+    auto def = b2DefaultMotorJointDef();
+    def.base.bodyIdA = a;
+    def.base.bodyIdB = b;
+    // RelativeJoint2D targets origins, not inherited Joint2D anchors.
+    def.base.localFrameA.p = {0, 0};
+    def.base.localFrameB.p = {0, 0};
+    def.base.localFrameA.q = b2MakeRot(0);
+    def.base.localFrameB.q = b2MakeRot(0);
+    def.base.collideConnected = collide;
+    def.linearVelocity = {0, 0};
+    def.angularVelocity = 0;
+    def.maxVelocityForce = s.max_force;
+    def.maxVelocityTorque = s.max_torque;
+    def.linearHertz = 0;
+    def.angularHertz = 0;
+    def.maxSpringForce = 0;
+    def.maxSpringTorque = 0;
+    return b2CreateMotorJoint(world->native, &def);
+}
+
+ccb2_status ccb2_create_relative_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_relative_joint_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || desc->collide_connected > 1 || !relative_settings_valid(&desc->settings))
+        return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+    const auto native = create_relative_motor(world, a->body, b->body, desc->collide_connected != 0, desc->settings);
+    const auto code = publish_joint(world, body_a, body_b, native, JointKind::relative, out);
+    if (code == CCB2_OK) {
+        auto& slot = world->slots[out->slot];
+        slot.relative = desc->settings;
+        slot.relative_next = world->relative_head;
+        if (world->relative_head != no_slot) world->slots[world->relative_head].relative_prev = out->slot;
+        world->relative_head = out->slot;
+        b2Joint_WakeBodies(native);
+    }
+    return code;
+}
+
+ccb2_status ccb2_set_relative_settings(ccb2_world* world, ccb2_handle joint, const ccb2_relative_settings* settings) {
+    if (!world || !relative_settings_valid(settings)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::relative) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto a = world->slots[slot->parent].body, b = world->slots[slot->second_parent].body;
+    if (!b2Body_IsValid(a) || !b2Body_IsValid(b)) return CCB2_SOLVER_FAILURE;
+    if (!b2Body_IsEnabled(a) || !b2Body_IsEnabled(b)
+        || (b2Body_GetType(a) != b2_dynamicBody && b2Body_GetType(b) != b2_dynamicBody)) return CCB2_DEPENDENCY;
+    // Disabled velocity channels skip solving but can retain warm-start
+    // impulses. Replace private motor on disable, retaining public handle.
+    if ((slot->relative.max_force > 0 && settings->max_force == 0)
+        || (slot->relative.max_torque > 0 && settings->max_torque == 0)) {
+        const auto replacement = create_relative_motor(world, a, b,
+            b2Joint_GetCollideConnected(slot->joint), *settings);
+        if (!b2Joint_IsValid(replacement)) return CCB2_SOLVER_FAILURE;
+        b2DestroyJoint(slot->joint);
+        slot->joint = replacement;
+    } else {
+        b2MotorJoint_SetMaxVelocityForce(slot->joint, settings->max_force);
+        b2MotorJoint_SetMaxVelocityTorque(slot->joint, settings->max_torque);
+    }
+    slot->relative = *settings;
+    b2Joint_WakeBodies(slot->joint);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_relative_state(ccb2_world* world, ccb2_handle joint, ccb2_relative_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::relative) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto a = world->slots[slot->parent].body, b = world->slots[slot->second_parent].body;
+    if (!b2Body_IsValid(a) || !b2Body_IsValid(b)) return CCB2_SOLVER_FAILURE;
+    const auto qa = b2Body_GetRotation(a), qb = b2Body_GetRotation(b);
+    const auto offset = b2Body_GetLocalPoint(a, b2Body_GetPosition(b));
+    const auto force = b2Joint_GetConstraintForce(slot->joint);
+    const float torque = b2Joint_GetConstraintTorque(slot->joint);
+    auto settings = slot->relative;
+    settings.max_force = b2MotorJoint_GetMaxVelocityForce(slot->joint);
+    settings.max_torque = b2MotorJoint_GetMaxVelocityTorque(slot->joint);
+    const ccb2_relative_state state{settings, {offset.x, offset.y},
+        std::atan2(qa.c * qb.s - qa.s * qb.c, qa.c * qb.c + qa.s * qb.s), {force.x, force.y}, torque};
+    if (!relative_settings_valid(&settings) || !std::isfinite(offset.x) || !std::isfinite(offset.y)
+        || !std::isfinite(state.current_angular_offset) || !std::isfinite(force.x)
+        || !std::isfinite(force.y) || !std::isfinite(torque)) return CCB2_SOLVER_FAILURE;
     *out = state;
     return CCB2_OK;
 }

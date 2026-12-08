@@ -349,6 +349,31 @@ ccb2_status ccb2_create_mouse_joint(ccb2_world* world, ccb2_handle body_a, ccb2_
     const ccb2_mouse_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_set_mouse_settings(ccb2_world* world, ccb2_handle joint, const ccb2_mouse_settings* settings);
 ccb2_status ccb2_read_mouse_state(ccb2_world* world, ccb2_handle joint, ccb2_mouse_state* out);
+// Relative pose: body B origin in A's local frame, meters/radians.
+// Force N, torque N*m, correction [0,1]. Zero correction damps relative
+// velocity without correcting pose; zero force/torque disables its channel.
+typedef struct ccb2_relative_settings {
+    ccb2_vec2 linear_offset;
+    float angular_offset;
+    float max_force;
+    float max_torque;
+    float correction_factor;
+} ccb2_relative_settings;
+typedef struct ccb2_relative_joint_desc {
+    ccb2_relative_settings settings;
+    uint32_t collide_connected;
+} ccb2_relative_joint_desc;
+typedef struct ccb2_relative_state {
+    ccb2_relative_settings settings;
+    ccb2_vec2 current_linear_offset;
+    float current_angular_offset;
+    ccb2_vec2 current_force;
+    float current_torque;
+} ccb2_relative_state;
+ccb2_status ccb2_create_relative_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_relative_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_set_relative_settings(ccb2_world* world, ccb2_handle joint, const ccb2_relative_settings* settings);
+ccb2_status ccb2_read_relative_state(ccb2_world* world, ccb2_handle joint, ccb2_relative_state* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);
