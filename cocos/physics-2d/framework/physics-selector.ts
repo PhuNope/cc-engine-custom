@@ -107,6 +107,23 @@ export function selectPhysics2DBackend (id: string): void {
     
 }
 
+/** Commit an explicit startup plugin synchronously after asynchronous preparation. */
+export function registerAndSelectPhysics2DBackend (plugin: Physics2DBackendPlugin): void {
+    if (selector.physicsWorld || plugins.selected) {
+        throw new Error('Physics2D backend already selected or world initialized');
+    }
+    registerPhysics2DBackend(plugin);
+    selectPhysics2DBackend(plugin.id);
+}
+
+/** @engineInternal A configured plugin is mandatory; never use a legacy fallback. */
+export function requirePhysics2DStartupBackend (requested: unknown): void {
+    if (requested === null || requested === undefined) return;
+    if (typeof requested !== 'string' || !requested || plugins.selected?.id !== requested || selector.id !== requested) {
+        throw new Error('Configured Physics2D backend was not explicitly prepared: ' + String(requested));
+    }
+}
+
 export function listPhysics2DBackends (): readonly Physics2DBackendPlugin[] { return plugins.list(); }
 
 export function getPhysics2DOperation (operation: Physics2DOperation): PhysicsOperationDiagnostic {

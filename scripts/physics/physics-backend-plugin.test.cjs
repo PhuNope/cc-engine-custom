@@ -122,3 +122,19 @@ test('legacy operation guard leaves existing queries intact; explicit 2D claims 
     assert.throws(()=>p.requirePhysics2DOperation('testAABB'),/undeclared/);
     assert.equal(p.checkPhysics2DOperation('softBody'),false);
 });
+
+test('configured 2D startup rejects missing or wrong plugin without legacy fallback',async()=>{
+    const p=await selector('2d');
+    p.selector.register('box2d',{PhysicsWorld:World});
+    p.requirePhysics2DStartupBackend(null);
+    assert.throws(()=>p.requirePhysics2DStartupBackend('studio.external'),/not explicitly prepared/);
+    assert.throws(()=>p.requirePhysics2DStartupBackend('box2d'),/not explicitly prepared/);
+    assert.throws(()=>p.requirePhysics2DStartupBackend(false),/not explicitly prepared/);
+    assert.equal(p.selector.id,'box2d');
+    p.registerAndSelectPhysics2DBackend(plugin());
+    p.requirePhysics2DStartupBackend('studio.external');
+    assert.throws(()=>p.registerAndSelectPhysics2DBackend(plugin('studio.other')),/already selected/);
+    assert.equal(p.listPhysics2DBackends().length,1);
+    assert.throws(()=>p.requirePhysics2DStartupBackend('studio.other'),/not explicitly prepared/);
+    assert.ok(p.createPhysicsWorld() instanceof World);
+});

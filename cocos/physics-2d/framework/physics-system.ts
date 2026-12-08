@@ -24,7 +24,7 @@
 
 import { BUILD, EDITOR_NOT_IN_PREVIEW, LOAD_BOX2D_MANUALLY } from 'internal:constants';
 import { System, Vec2, IVec2Like, Rect, Eventify, Enum, settings, cclegacy, SettingsCategory, SystemPriority } from '../../core';
-import { createPhysicsWorld, selector, IPhysicsSelector, requirePhysics2DOperation } from './physics-selector';
+import { createPhysicsWorld, selector, IPhysicsSelector, requirePhysics2DOperation, requirePhysics2DStartupBackend } from './physics-selector';
 
 import { DelayEvent } from './physics-internal-types';
 import { ICollisionMatrix } from '../../physics/framework/physics-config';
@@ -230,6 +230,7 @@ export class PhysicsSystem2D extends Eventify(System) {
 
     private constructor () {
         super();
+        requirePhysics2DStartupBackend(settings.querySettings(SettingsCategory.PHYSICS, 'backend2D'));
 
         const gravity = settings.querySettings(SettingsCategory.PHYSICS, 'gravity');
         if (gravity) {

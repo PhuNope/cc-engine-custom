@@ -106,3 +106,13 @@ test('transport cancellation and timeout abort request without fallback',async()
         async()=>{calls++;return new Response(null,{status:404});},webcrypto.subtle),/HTTP response/);
     assert.equal(calls,1);
 });
+
+test('startup settings validate resource bounds and reject executable/transport policy fields',async()=>{
+    const {parseBox2DWasmStartupSettings}=await import(url(source('startup-config.ts')));
+    const valid={baseUrl:'https://example.test/solver/',expectedManifestSha256:'a'.repeat(64),capacity:48,solverSubsteps:4};
+    const config=parseBox2DWasmStartupSettings(valid);
+    assert.equal(config.capacity,48);assert.ok(Object.isFrozen(config));
+    for(const bad of [null,{...valid,capacity:0},{...valid,capacity:65537},{...valid,solverSubsteps:17},
+        {...valid,timeoutMs:120001},{...valid,expectedManifestSha256:'invalid'},{...valid,allowLoopbackHttp:true},
+        {...valid,factory:'remote.mjs'}])assert.throws(()=>parseBox2DWasmStartupSettings(bad));
+});

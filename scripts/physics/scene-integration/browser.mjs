@@ -158,10 +158,30 @@ async function run(){
     try{await cc.loadBox2DWasmHost({...input,wasm:tampered},factory,crypto.subtle);}
     catch(error){rejected=error instanceof Error&&error.message==='Physics WASM integrity mismatch';}
     check(rejected&&factoryCalls===0,'Runtime loader rejects tampered WASM before factory');
-    const host=await cc.loadBox2DWasmHost(input,factory,crypto.subtle);
-    check(factoryCalls===1&&host.abiVersion()===1,'Runtime loader verified package and initialized real host');
-    const plugin=cc.createBox2DComponentPlugin(host,{capacity:48,solverSubsteps:4});
-    cc.registerPhysics2DBackend(plugin);cc.selectPhysics2DBackend(plugin.id);
+    const startupConfig={baseUrl:new URL('/solver/',location.href).href,
+        expectedManifestSha256:config.manifestSha256,capacity:48,solverSubsteps:4};
+    await cc.settings.init('',{physics:{backend2D:cc.BOX2D_COMPONENT_BACKEND_ID,box2DWasm:startupConfig}});
+    let missing=false;
+    try{cc.PhysicsSystem2D.constructAndRegister();}catch(error){
+        missing=error instanceof Error&&error.message.includes('not explicitly prepared');
+    }
+    check(missing&&cc.selector.physicsWorld===null,'Configured backend without provider fails before world creation');
+    const count=cc.listPhysics2DBackends().length;
+    cc.installBox2DWasmStartup({factory,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
+    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',{...startupConfig,expectedManifestSha256:'0'.repeat(64)});
+    let badDigest=false;
+    try{await cc.game.onPreSubsystemInitDelegate.dispatch();}catch(error){
+        badDigest=error instanceof Error&&error.message==='Physics manifest integrity mismatch';
+    }
+    check(badDigest&&factoryCalls===0&&cc.listPhysics2DBackends().length===count&&cc.selector.physicsWorld===null,
+        'Failed settings startup leaves registry and world unchanged');
+    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',startupConfig);
+    // Drive the real awaited Game delegate without initializing renderer.
+    await Promise.all([cc.game.onPreSubsystemInitDelegate.dispatch(),cc.game.onPreSubsystemInitDelegate.dispatch()]);
+    check(factoryCalls===1&&cc.listPhysics2DBackends().length===count+1&&cc.selector.id===cc.BOX2D_COMPONENT_BACKEND_ID,
+        'Runtime loader verified package and initialized real host');
+    await cc.game.onPreSubsystemInitDelegate.dispatch();
+    check(factoryCalls===1&&cc.selector.physicsWorld===null,'Startup delegate coalesces and does not create world');
     check(cc.selector.physicsWorld===null,'Explicit backend selected before world initialization');
     cc.PhysicsSystem2D.constructAndRegister();
     system=cc.PhysicsSystem2D.instance;world=system.physicsWorld;

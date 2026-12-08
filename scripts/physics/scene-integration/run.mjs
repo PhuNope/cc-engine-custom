@@ -105,7 +105,8 @@ try {
         &&result.checks.includes('Scene teardown releases all 48 resource slots'),'Incomplete scene and asset qualification');
     assert.ok(result.checks.includes('Runtime loader verified package and initialized real host'),'Missing runtime loader qualification');
     assert.ok(result.checks.includes('Runtime bounded package transport completed'),'Missing transport qualification');
-    assert.equal(wasmRequests,1,'Expected exactly one bounded WASM fetch, no factory refetch');
+    assert.ok(result.checks.includes('Startup delegate coalesces and does not create world'),'Missing settings startup qualification');
+    assert.equal(wasmRequests,2,'Expected two explicit bounded WASM fetches (tamper probe and startup), no factory refetch');
 }finally{
     clearTimeout(deadline);
     if(browser){stop('SIGTERM');await new Promise(ok=>setTimeout(ok,300));stop('SIGKILL');}
