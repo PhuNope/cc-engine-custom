@@ -74,6 +74,10 @@ export interface Box2DV3Host<W extends object> {
         desc: Box2DV3WeldJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     setWeldTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3WeldTuning): number;
     readWeldTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WeldTuning>;
+    createWheelJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3WheelJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    setWheelSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3WheelSettings): number;
+    readWheelState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WheelState>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -175,6 +179,28 @@ export interface Box2DV3WeldTuning {
 }
 export interface Box2DV3WeldJointDesc extends Box2DV3JointAnchors, Box2DV3WeldTuning {}
 
+/** World anchors and travel limits are game units; native host uses meters.
+ * Frequency is Hz (zero disables suspension spring), motor speed rad/s,
+ * torque N*m, and damping dimensionless at both boundaries. */
+export interface Box2DV3WheelSettings {
+    readonly frequency: number;
+    readonly dampingRatio: number;
+    readonly enableLimit: boolean;
+    readonly lowerTranslation: number;
+    readonly upperTranslation: number;
+    readonly enableMotor: boolean;
+    readonly motorSpeed: number;
+    readonly maxMotorTorque: number;
+}
+export interface Box2DV3WheelJointDesc extends Box2DV3JointAnchors, Box2DV3WheelSettings {
+    readonly localAxisAngle: number;
+}
+export interface Box2DV3WheelState extends Box2DV3WheelSettings {
+    readonly springEnabled: boolean;
+    readonly currentAngularSpeed: number;
+    readonly currentMotorTorque: number;
+}
+
 export interface Box2DV3SpringTuning {
     readonly frequency: number;
     readonly dampingRatio: number;
@@ -267,7 +293,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld';
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel';
     readonly native: Box2DV3NativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -666,6 +692,70 @@ export class Box2DV3HostWorld<W extends object> {
                 result = this.call('readWeldTuning', () => {
                     const value = this.value(this.host.readWeldTuning!(world, resource.native), 'readWeldTuning');
                     return Object.freeze(this.weldTuning(value));
+                });
+            });
+            return result!;
+        });
+    }
+
+    get supportsWheelJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createWheelJoint === 'function'
+            && typeof this.host.setWheelSettings === 'function' && typeof this.host.readWheelState === 'function';
+    }
+
+    private wheelSettings (s: Box2DV3WheelSettings, unitsPerMeter: number): Box2DV3WheelSettings {
+        check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D wheel flags');
+        const lowerTranslation = scalar(s.lowerTranslation / unitsPerMeter, -1000, 1000, 'wheel lower translation');
+        const upperTranslation = scalar(s.upperTranslation / unitsPerMeter, -1000, 1000, 'wheel upper translation');
+        check(s.lowerTranslation <= s.upperTranslation, 'Invalid Box2D wheel translation order');
+        return { frequency: scalar(s.frequency, 0, 1000, 'wheel frequency'),
+            dampingRatio: scalar(s.dampingRatio, 0, 10, 'wheel damping ratio'),
+            enableLimit: s.enableLimit, lowerTranslation, upperTranslation, enableMotor: s.enableMotor,
+            motorSpeed: scalar(s.motorSpeed, -1000, 1000, 'wheel motor speed'),
+            maxMotorTorque: scalar(s.maxMotorTorque, 0, 1000000, 'wheel motor torque') };
+    }
+
+    createWheelJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3WheelJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsWheelJoints, 'Box2D host does not support wheel joints');
+            const native = { ...this.jointAnchors(desc), ...this.wheelSettings(desc, this.scale),
+                localAxisAngle: scalar(desc.localAxisAngle, -Math.PI, Math.PI, 'wheel local axis angle') };
+            return this.createJointResource(bodyA, bodyB, 'wheel', 'createWheelJoint',
+                (world, a, b) => this.host.createWheelJoint!(world, a, b, native));
+        });
+    }
+
+    private requireWheel (joint: PhysicsHandle): void {
+        check(this.supportsWheelJoints, 'Box2D host does not support wheel joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'wheel', 'Expected Box2D wheel joint handle');
+        });
+    }
+
+    setWheelSettings (joint: PhysicsHandle, settings: Box2DV3WheelSettings): void {
+        this.run(() => {
+            this.requireWheel(joint);
+            const value = this.wheelSettings(settings, this.scale);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setWheelSettings', () => {
+                this.status(this.host.setWheelSettings!(world, resource.native, value), 'setWheelSettings');
+            }));
+        });
+    }
+
+    readWheelState (joint: PhysicsHandle): Box2DV3WheelState {
+        return this.run(() => {
+            this.requireWheel(joint);
+            let result: Box2DV3WheelState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readWheelState', () => {
+                    const state = this.value(this.host.readWheelState!(world, resource.native), 'readWheelState');
+                    const settings = this.wheelSettings(state, 1);
+                    check(typeof state.springEnabled === 'boolean' && state.springEnabled === (settings.frequency > 0)
+                        && Number.isFinite(state.currentAngularSpeed) && Number.isFinite(state.currentMotorTorque),
+                        'Invalid Box2D wheel state');
+                    return Object.freeze({ ...settings, lowerTranslation: settings.lowerTranslation * this.scale,
+                        upperTranslation: settings.upperTranslation * this.scale, springEnabled: state.springEnabled,
+                        currentAngularSpeed: state.currentAngularSpeed, currentMotorTorque: state.currentMotorTorque });
                 });
             });
             return result!;

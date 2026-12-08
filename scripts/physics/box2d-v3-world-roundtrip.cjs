@@ -1246,6 +1246,99 @@ function registerWorldTests(makeHost) {
         }finally{independent.close();}
     });
 
+    test('wheel transport preserves suspension, travel and rotational motor units',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},localAxisAngle:Math.PI/2,collideConnected:false,
+            frequency:1,dampingRatio:.8,enableLimit:false,lowerTranslation:-.75*ratio,upperTranslation:.75*ratio,
+            enableMotor:true,motorSpeed:2,maxMotorTorque:10};
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            assert.equal(world.supportsWheelJoints,true);
+            const a=world.createBody('static',scene(0,0)),b=world.createBody('dynamic',scene(0,0));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setGravity({x:5,y:-10});
+            assert.throws(()=>world.createWheelJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createWheelJoint(a,b,{...desc,localAxisAngle:NaN}),/axis angle/);
+            assert.throws(()=>world.createWheelJoint(a,b,{...desc,lowerTranslation:ratio}),/translation order/);
+            const joint=world.createWheelJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.readDistanceJoint(joint),/distance joint/);
+            assert.throws(()=>world.readSpringTuning(joint),/spring joint/);
+            assert.throws(()=>world.readRevoluteState(joint),/revolute joint/);
+            assert.throws(()=>world.readPrismaticState(joint),/prismatic joint/);
+            assert.throws(()=>world.readWeldTuning(joint),/weld joint/);
+            ticks(180);
+            let pose=world.readBody(b);
+            near(pose.position.x,0,.05*ratio);
+            assert.ok(pose.position.y<-.1*ratio&&pose.position.y>-.5*ratio);
+            const initial=world.readWheelState(joint);
+            assert.ok(Object.isFrozen(initial));
+            assert.equal(initial.springEnabled,true);assert.equal(initial.enableLimit,false);assert.equal(initial.enableMotor,true);
+            near(initial.frequency,1,.001);near(initial.dampingRatio,.8,.001);
+            near(initial.lowerTranslation,-.75*ratio,.001*ratio);near(initial.upperTranslation,.75*ratio,.001*ratio);
+            near(initial.motorSpeed,2,.001);near(initial.currentAngularSpeed,2,.1);
+            assert.ok(Math.abs(initial.currentMotorTorque)<=10.1);
+            assert.throws(()=>world.setWheelSettings(joint,{...desc,frequency:2,lowerTranslation:ratio}),/translation order/);
+            assert.throws(()=>world.setWheelSettings(joint,{...desc,maxMotorTorque:-1}),/motor torque/);
+            near(world.readWheelState(joint).frequency,1,.001);
+            world.setWheelSettings(joint,{...desc,frequency:2,motorSpeed:-2,maxMotorTorque:5});ticks(180);
+            pose=world.readBody(b);near(pose.position.x,0,.05*ratio);
+            assert.ok(pose.position.y<-.02*ratio&&pose.position.y>-.12*ratio);
+            const reverse=world.readWheelState(joint);
+            near(reverse.currentAngularSpeed,-2,.1);near(reverse.maxMotorTorque,5,.001);
+            assert.ok(Math.abs(reverse.currentMotorTorque)<=5.1);
+            world.setWheelSettings(joint,{...desc,frequency:0,enableLimit:true,enableMotor:false});ticks(180);
+            near(world.readBody(b).position.y,-.75*ratio,.05*ratio);
+            const free=world.readWheelState(joint);
+            assert.equal(free.springEnabled,false);assert.equal(free.enableLimit,true);assert.equal(free.enableMotor,false);
+            near(free.currentMotorTorque,0,.001);
+            world.setWheelSettings(joint,{...desc,frequency:2,enableMotor:false});ticks(180);
+            assert.equal(world.readWheelState(joint).springEnabled,true);
+            assert.equal(world.readWheelState(joint).enableLimit,false);
+            const recovered=world.readBody(b).position.y;
+            assert.ok(recovered<-.02*ratio&&recovered>-.12*ratio);
+            world.destroyShape(shape);assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);assert.throws(()=>world.readWheelState(joint),/Stale/);
+            const rope=world.createRopeJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:ratio,collideConnected:false});
+            assert.throws(()=>world.readWheelState(rope),/wheel joint/);
+            assert.throws(()=>world.setWheelSettings(rope,desc),/wheel joint/);
+            world.destroyJoint(rope);world.destroyBody(a);world.destroyBody(b);
+            const c=world.createBody('static',scene(0,0)),d=world.createBody('dynamic',scene(0,0));
+            world.createWheelJoint(c,d,desc);
+        }finally{world.close();}
+    });
+
+    test('wheel capability is optional and independent of other joint types',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const facade=omitted=>new Proxy({},{get(_target,key){
+            if(omitted.includes(key))return undefined;
+            const value=Reflect.get(host,key,host);
+            return typeof value==='function'?value.bind(host):value;
+        }});
+        const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},localAxisAngle:0,collideConnected:false,
+            frequency:0,dampingRatio:0,enableLimit:false,lowerTranslation:0,upperTranslation:0,
+            enableMotor:false,motorSpeed:0,maxMotorTorque:0};
+        const missing=new Box2DV3PhysicsWorld(facade(['readWheelState']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(missing.supportsWheelJoints,false);assert.equal(missing.supportsWeldJoints,true);
+            const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
+            assert.throws(()=>missing.createWheelJoint(a,b,desc),/does not support wheel joints/);
+        }finally{missing.close();}
+        const independent=new Box2DV3PhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint','createWeldJoint']),
+            {capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(independent.supportsDistanceJoints,false);assert.equal(independent.supportsWeldJoints,false);
+            assert.equal(independent.supportsPrismaticJoints,false);assert.equal(independent.supportsRevoluteJoints,false);
+            assert.equal(independent.supportsWheelJoints,true);
+            const a=independent.createBody('static',scene(0,0)),b=independent.createBody('dynamic',scene(0,0));
+            const joint=independent.createWheelJoint(a,b,desc);
+            assert.equal(independent.readWheelState(joint).springEnabled,false);
+        }finally{independent.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

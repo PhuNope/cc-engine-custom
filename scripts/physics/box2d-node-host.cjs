@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38, createPrismaticJoint: 39, setPrismaticSettings: 40, readPrismaticState: 41, createWeldJoint: 42, setWeldTuning: 43, readWeldTuning: 44,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38, createPrismaticJoint: 39, setPrismaticSettings: 40, readPrismaticState: 41, createWeldJoint: 42, setWeldTuning: 43, readWeldTuning: 44, createWheelJoint: 45, setWheelSettings: 46, readWheelState: 47,
 });
 
 function words(h) {
@@ -123,6 +123,20 @@ function loadBox2DNodeHost(addonPath) {
         readWeldTuning: (world, joint) => unpack(call(Op.readWeldTuning, world, ...words(joint)), v => {
             assert.equal(v.length,4);
             return {linearFrequency:v[0],linearDampingRatio:v[1],angularFrequency:v[2],angularDampingRatio:v[3]};
+        }),
+        createWheelJoint: (world, a, b, d) => unpack(call(Op.createWheelJoint, world, ...words(a), ...words(b),
+            d.localAnchorA.x, d.localAnchorA.y, d.localAnchorB.x, d.localAnchorB.y, d.localAxisAngle, d.collideConnected ? 1 : 0,
+            d.frequency, d.dampingRatio, d.enableLimit ? 1 : 0, d.lowerTranslation, d.upperTranslation,
+            d.enableMotor ? 1 : 0, d.motorSpeed, d.maxMotorTorque), handle),
+        setWheelSettings: (world, joint, s) => call(Op.setWheelSettings, world, ...words(joint),
+            s.frequency, s.dampingRatio, s.enableLimit ? 1 : 0, s.lowerTranslation, s.upperTranslation,
+            s.enableMotor ? 1 : 0, s.motorSpeed, s.maxMotorTorque),
+        readWheelState: (world, joint) => unpack(call(Op.readWheelState, world, ...words(joint)), v => {
+            assert.equal(v.length,11);
+            for(const i of [2,5,8]) assert.ok(v[i]===0||v[i]===1);
+            return {frequency:v[0],dampingRatio:v[1],enableLimit:v[2]===1,lowerTranslation:v[3],upperTranslation:v[4],
+                enableMotor:v[5]===1,motorSpeed:v[6],maxMotorTorque:v[7],springEnabled:v[8]===1,
+                currentAngularSpeed:v[9],currentMotorTorque:v[10]};
         }),
         destroyJoint: (world, joint) => call(Op.destroyJoint, world, ...words(joint)),
         setDistanceJointLength: (world, joint, length) => call(Op.setDistanceJointLength, world, ...words(joint), length),

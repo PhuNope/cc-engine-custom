@@ -131,3 +131,4 @@ export type { Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3Prisma
 export { Box2DV3SliderJoint } from '../box2d-v3/slider-joint';
 export type { Box2DV3WeldJointDesc, Box2DV3WeldTuning } from '../box2d-v3/host-world';
 export { Box2DV3FixedJoint } from '../box2d-v3/fixed-joint';
+export type { Box2DV3WheelJointDesc, Box2DV3WheelSettings, Box2DV3WheelState } from '../box2d-v3/host-world';

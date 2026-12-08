@@ -89,13 +89,13 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state, create_weld_joint, set_weld_tuning, read_weld_tuning
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state, create_weld_joint, set_weld_tuning, read_weld_tuning, create_wheel_joint, set_wheel_settings, read_wheel_state
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
     try {
-        napi_value args[23]{};
-        size_t argc = 23;
+        napi_value args[25]{};
+        size_t argc = 25;
         checked(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
         require(argc >= 1, "Missing Box2D host operation");
         const uint32_t op = read_uint(env, args[0]);
@@ -401,6 +401,31 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                 put_number(env, out, 1, tuning.linear_damping_ratio);
                 put_number(env, out, 2, tuning.angular_frequency);
                 put_number(env, out, 3, tuning.angular_damping_ratio);
+                return result(env, code, out);
+            }
+            case create_wheel_joint: {
+                arity(24);
+                const ccb2_wheel_joint_desc desc{{f(10), f(11)}, {f(12), f(13)}, f(14), u(15),
+                    {f(16), f(17), u(18), f(19), f(20), u(21), f(22), f(23)}};
+                const auto code = ccb2_create_wheel_joint(world, h(2), h(6), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case set_wheel_settings: {
+                arity(14);
+                const ccb2_wheel_settings settings{f(6), f(7), u(8), f(9), f(10), u(11), f(12), f(13)};
+                return number(env, ccb2_set_wheel_settings(world, h(2), &settings));
+            }
+            case read_wheel_state: {
+                arity(6);
+                ccb2_wheel_state state{};
+                const auto code = ccb2_read_wheel_state(world, h(2), &state);
+                if (code != CCB2_OK) return result(env, code);
+                const auto& s = state.settings;
+                const double values[] = {s.frequency, s.damping_ratio, static_cast<double>(s.enable_limit),
+                    s.lower_translation, s.upper_translation, static_cast<double>(s.enable_motor), s.motor_speed,
+                    s.max_motor_torque, static_cast<double>(state.spring_enabled), state.current_angular_speed, state.current_motor_torque};
+                auto out = array(env, 11);
+                for (uint32_t i = 0; i < 11; ++i) put_number(env, out, i, values[i]);
                 return result(env, code, out);
             }
             case destroy_joint:
