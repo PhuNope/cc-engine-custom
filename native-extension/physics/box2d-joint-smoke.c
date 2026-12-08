@@ -277,6 +277,75 @@ int main(void) {
     OK(ccb2_destroy_body(world,pa));
     OK(ccb2_destroy_body(world,pb));
     ccb2_destroy_world(&world);
-    puts("Distance, rope, spring, revolute and prismatic joint native ownership and constraint passed");
+    // Weld supports independent linear and angular springs. Test a centered
+    // gravity load first to isolate the linear spring from the angular one.
+    OK(ccb2_create_world((ccb2_vec2){0,-10}, 5, &world));
+    const ccb2_handle wa=make_body(world,CCB2_STATIC,0,0);
+    const ccb2_handle wb=make_body(world,CCB2_DYNAMIC,0,0);
+    OK(ccb2_create_circle(world,wb,.25f,1,&shape));
+    ccb2_weld_joint_desc weld={{0,0},{0,0},0,{1,.8f,0,.5f}};
+    ccb2_weld_tuning wt={0};
+    out=sentinel;
+    REQUIRE(ccb2_create_weld_joint(world,wa,wa,&weld,&out)==CCB2_INVALID_ARGUMENT);
+    REQUIRE(ccb2_create_weld_joint(world,wa,shape,&weld,&out)==CCB2_INVALID_HANDLE);
+    weld.tuning.angular_frequency=NAN;
+    REQUIRE(ccb2_create_weld_joint(world,wa,wb,&weld,&out)==CCB2_INVALID_ARGUMENT);
+    weld.tuning.angular_frequency=0;
+    REQUIRE(out.world==sentinel.world && out.slot==sentinel.slot && out.generation==sentinel.generation);
+    OK(ccb2_create_weld_joint(world,wa,wb,&weld,&joint));
+    REQUIRE(ccb2_destroy_body(world,wa)==CCB2_DEPENDENCY);
+    REQUIRE(ccb2_read_distance_joint(world,joint,&state)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_read_spring_tuning(world,joint,&tuning)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_read_revolute_state(world,joint,&hs)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_read_prismatic_state(world,joint,&ps)==CCB2_INVALID_HANDLE);
+    settle(world);
+    OK(ccb2_read_bodies(world,&wb,1,&pose));
+    REQUIRE(pose.position.y<-.1f && pose.position.y>-.5f);
+    OK(ccb2_read_weld_tuning(world,joint,&wt));
+    REQUIRE(fabsf(wt.linear_frequency-1)<.001f && fabsf(wt.linear_damping_ratio-.8f)<.001f);
+    REQUIRE(wt.angular_frequency==0 && fabsf(wt.angular_damping_ratio-.5f)<.001f);
+    ccb2_weld_tuning invalid_weld={0,.5f,2,-1};
+    REQUIRE(ccb2_set_weld_tuning(world,joint,&invalid_weld)==CCB2_INVALID_ARGUMENT);
+    OK(ccb2_read_weld_tuning(world,joint,&wt));
+    REQUIRE(fabsf(wt.linear_frequency-1)<.001f && wt.angular_frequency==0);
+    const ccb2_weld_tuning rigid_weld={0,.5f,0,.5f};
+    OK(ccb2_set_weld_tuning(world,joint,&rigid_weld));
+    settle(world);
+    OK(ccb2_read_bodies(world,&wb,1,&pose));
+    REQUIRE(fabsf(pose.position.y)<.05f);
+    OK(ccb2_destroy_shape(world,shape));
+    REQUIRE(ccb2_destroy_body(world,wb)==CCB2_DEPENDENCY);
+    OK(ccb2_destroy_joint(world,joint));
+    REQUIRE(ccb2_read_weld_tuning(world,joint,&wt)==CCB2_INVALID_HANDLE);
+    OK(ccb2_create_distance_joint(world,wa,wb,&spring_desc,&next));
+    REQUIRE(next.slot==joint.slot && next.generation!=joint.generation);
+    REQUIRE(ccb2_set_weld_tuning(world,next,&rigid_weld)==CCB2_INVALID_HANDLE);
+    REQUIRE(ccb2_read_weld_tuning(world,next,&wt)==CCB2_INVALID_HANDLE);
+    OK(ccb2_destroy_joint(world,next));
+    OK(ccb2_destroy_body(world,wa)); OK(ccb2_destroy_body(world,wb));
+    ccb2_destroy_world(&world);
+
+    // Off-center anchor under gravity creates torque. With rigid linear
+    // constraint, angular softness alone permits a visible deflection.
+    OK(ccb2_create_world((ccb2_vec2){0,-10}, 4, &world));
+    const ccb2_handle xa=make_body(world,CCB2_STATIC,0,0);
+    const ccb2_handle xb=make_body(world,CCB2_DYNAMIC,.5f,0);
+    OK(ccb2_create_circle(world,xb,.25f,1,&shape));
+    const ccb2_weld_joint_desc soft_weld={{0,0},{-.5f,0},0,{0,.5f,1,.8f}};
+    OK(ccb2_create_weld_joint(world,xa,xb,&soft_weld,&joint));
+    settle(world);
+    OK(ccb2_read_bodies(world,&xb,1,&pose));
+    REQUIRE(pose.sine<-.05f);
+    REQUIRE(fabsf(pose.position.x-.5f*pose.cosine)<.05f);
+    REQUIRE(fabsf(pose.position.y-.5f*pose.sine)<.05f);
+    OK(ccb2_set_weld_tuning(world,joint,&rigid_weld));
+    settle(world);
+    OK(ccb2_read_bodies(world,&xb,1,&pose));
+    REQUIRE(fabsf(pose.sine)<.05f && pose.cosine>.99f);
+    REQUIRE(fabsf(pose.position.x-.5f)<.05f && fabsf(pose.position.y)<.05f);
+    OK(ccb2_read_weld_tuning(world,joint,&wt));
+    REQUIRE(wt.linear_frequency==0 && wt.angular_frequency==0);
+    ccb2_destroy_world(&world); // live weld is owned by the world
+    puts("Distance, rope, spring, revolute, prismatic and weld joint native ownership and constraint passed");
     return 0;
 }

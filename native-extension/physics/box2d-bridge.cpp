@@ -14,7 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
-enum class JointKind { none, distance, rope, spring, revolute, prismatic };
+enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -1034,6 +1034,72 @@ ccb2_status ccb2_read_prismatic_state(ccb2_world* world, ccb2_handle joint, ccb2
     if (!prismatic_settings_valid(&state.settings) || !std::isfinite(state.current_translation)
         || !std::isfinite(state.current_speed) || !std::isfinite(state.current_motor_force)) return CCB2_SOLVER_FAILURE;
     *out = state;
+    return CCB2_OK;
+}
+
+static bool weld_tuning_valid(const ccb2_weld_tuning* tuning) {
+    return tuning && std::isfinite(tuning->linear_frequency)
+        && tuning->linear_frequency >= 0 && tuning->linear_frequency <= 1000
+        && std::isfinite(tuning->angular_frequency)
+        && tuning->angular_frequency >= 0 && tuning->angular_frequency <= 1000
+        && std::isfinite(tuning->linear_damping_ratio)
+        && tuning->linear_damping_ratio >= 0 && tuning->linear_damping_ratio <= 10
+        && std::isfinite(tuning->angular_damping_ratio)
+        && tuning->angular_damping_ratio >= 0 && tuning->angular_damping_ratio <= 10;
+}
+
+ccb2_status ccb2_create_weld_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_weld_joint_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
+        || !bounded(desc->local_anchor_b, max_extent) || desc->collide_connected > 1
+        || !weld_tuning_valid(&desc->tuning)) return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+
+    auto def = b2DefaultWeldJointDef();
+    def.base.bodyIdA = a->body;
+    def.base.bodyIdB = b->body;
+    def.base.localFrameA.p = {desc->local_anchor_a.x, desc->local_anchor_a.y};
+    def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
+    // Cocos legacy referenceAngle is zero, not the initial relative angle.
+    def.base.localFrameA.q = b2MakeRot(0.0f);
+    def.base.localFrameB.q = b2MakeRot(0.0f);
+    def.base.collideConnected = desc->collide_connected != 0;
+    def.linearHertz = desc->tuning.linear_frequency;
+    def.linearDampingRatio = desc->tuning.linear_damping_ratio;
+    def.angularHertz = desc->tuning.angular_frequency;
+    def.angularDampingRatio = desc->tuning.angular_damping_ratio;
+    return publish_joint(world, body_a, body_b, b2CreateWeldJoint(world->native, &def), JointKind::weld, out);
+}
+
+ccb2_status ccb2_set_weld_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_weld_tuning* tuning) {
+    if (!world || !weld_tuning_valid(tuning)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::weld) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    // Validate all four values before mutating the solver.
+    b2WeldJoint_SetLinearHertz(native, tuning->linear_frequency);
+    b2WeldJoint_SetLinearDampingRatio(native, tuning->linear_damping_ratio);
+    b2WeldJoint_SetAngularHertz(native, tuning->angular_frequency);
+    b2WeldJoint_SetAngularDampingRatio(native, tuning->angular_damping_ratio);
+    b2Joint_WakeBodies(native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_weld_tuning(ccb2_world* world, ccb2_handle joint, ccb2_weld_tuning* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::weld) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    const ccb2_weld_tuning tuning{b2WeldJoint_GetLinearHertz(native),
+        b2WeldJoint_GetLinearDampingRatio(native), b2WeldJoint_GetAngularHertz(native),
+        b2WeldJoint_GetAngularDampingRatio(native)};
+    if (!weld_tuning_valid(&tuning)) return CCB2_SOLVER_FAILURE;
+    *out = tuning;
     return CCB2_OK;
 }
 

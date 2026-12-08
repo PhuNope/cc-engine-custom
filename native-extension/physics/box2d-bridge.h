@@ -277,6 +277,24 @@ ccb2_status ccb2_create_prismatic_joint(ccb2_world* world, ccb2_handle body_a, c
     const ccb2_prismatic_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_set_prismatic_settings(ccb2_world* world, ccb2_handle joint, const ccb2_prismatic_settings* settings);
 ccb2_status ccb2_read_prismatic_state(ccb2_world* world, ccb2_handle joint, ccb2_prismatic_state* out);
+// Weld constraint: anchors in meters, independent linear and angular
+// frequency (Hz) and damping ratio. Zero frequency selects rigid mode.
+typedef struct ccb2_weld_tuning {
+    float linear_frequency;
+    float linear_damping_ratio;
+    float angular_frequency;
+    float angular_damping_ratio;
+} ccb2_weld_tuning;
+typedef struct ccb2_weld_joint_desc {
+    ccb2_vec2 local_anchor_a;
+    ccb2_vec2 local_anchor_b;
+    uint32_t collide_connected;
+    ccb2_weld_tuning tuning;
+} ccb2_weld_joint_desc;
+ccb2_status ccb2_create_weld_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_weld_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_set_weld_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_weld_tuning* tuning);
+ccb2_status ccb2_read_weld_tuning(ccb2_world* world, ccb2_handle joint, ccb2_weld_tuning* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);
