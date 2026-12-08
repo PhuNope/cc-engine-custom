@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: da5060079b2776f02fbe69e9447844679146c15d
+          ref: 436761d9436499cdfa65d108be6ad34775ea0bfd
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -141,6 +141,7 @@ jobs:
           output="$RUNNER_TEMP/cocos-physics-player-project/build/web"
           test -f "$output/physics-player-bootstrap.mjs"
           test -f "$output/physics-settings.json"
+          test -f "$output/scenes/current.cocos.scene"
           echo "COCOS_PHYSICS_EDITOR_OUTPUT=$output" >> "$GITHUB_ENV"
       - name: Actual Editor export and Engine physics interoperability
         env:

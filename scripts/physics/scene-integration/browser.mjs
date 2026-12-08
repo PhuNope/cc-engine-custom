@@ -134,6 +134,45 @@ async function qualifyAssets(ratio,step){
     requireNoEngineErrors('Serialized assets teardown');
     check(true,'Serialized assets and both prefab policies qualified');
 }
+async function qualifyEditorScene(ratio,step){
+    const asset=await readAsset('editor-physics.scene',cc.SceneAsset);
+    scene=asset.scene;
+    check(scene.name==='PhysicsPlayerExport','Actual Rust-exported scene identity');
+    const pair=inspectPair(scene,'Rust SceneAsset');
+    const box=pair.anchor.node.getComponent(cc.BoxCollider2D);
+    check(box&&box.impl===null&&box.size.width===12&&box.size.height===24
+        &&near(box.density,1.5,1e-7)&&near(box.friction,.3,1e-7)&&near(box.restitution,.2,1e-7),
+        'Rust SceneAsset restores BoxCollider2D size and material before activation');
+    scene._load();
+    cc.director._nodeActivator.activateNode(scene,true);
+    cc.director._compScheduler.startPhase();
+    requireNoEngineErrors('Rust scene activation');
+    const resources=inspectLivePair(pair,'Rust SceneAsset',ratio);
+    const boxResource=captureResource(box,'Rust static box');
+    const material=world.readShapeMaterial(boxResource.handle);
+    check(near(material.density,1.5,1e-6)&&near(material.friction,.3,1e-6)&&near(material.restitution,.2,1e-6),
+        'Rust BoxCollider2D material reaches native solver');
+    check(new Set([...resources,boxResource].map(resource=>resource.handle)).size===5,
+        'Rust scene owns five distinct native handles');
+    check(system.testPoint(new cc.Vec2(5,10)).includes(box)
+        &&!system.testPoint(new cc.Vec2(7,10)).includes(box)
+        &&!system.testPoint(new cc.Vec2(5,13)).includes(box),
+        'Rust BoxCollider2D serialized width and height reach native query geometry');
+    check(system.testPoint(new cc.Vec2(66,0)).includes(pair.collider)
+        &&!system.testPoint(new cc.Vec2(75,0)).includes(pair.collider),
+        'Rust CircleCollider2D serialized radius and offset reach native query geometry');
+    const before=pair.body.node.worldPosition.x;
+    step(2);
+    const after=pair.body.node.worldPosition.x;
+    check(Number.isFinite(after)&&Math.abs(after-before)>1e-5,'Actual Rust scene solver step moves Node');
+    scene.destroy();cc.CCObject._deferredDestroy();scene=null;
+    verifyPairDestroyed(resources);
+    checkDestroyed(boxResource);
+    checkStale(()=>world.readShapeFilter(boxResource.handle),'shape','Rust static box handle rejected after destruction');
+    asset.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Rust scene teardown');
+    check(true,'Actual Rust-exported Physics SceneAsset qualified');
+}
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
@@ -368,6 +407,7 @@ async function run(){
     for(const resource of sceneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
     for(const resource of sceneShapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' handle rejected');
     await qualifyAssets(ratio,step);
+    if(config.editorBootstrap)await qualifyEditorScene(ratio,step);
     const reused=[];
     for(let i=0;i<48;i++)reused.push(world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}}));
     check(new Set(reused).size===48,'Scene teardown releases all 48 resource slots');

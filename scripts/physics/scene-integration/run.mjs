@@ -34,6 +34,16 @@ if(editorOutput){
         assert.ok(info.isFile()&&info.size>0&&info.size<=65536,'Invalid Editor output '+name);
         editorFiles.set(name,await readFile(file));
     }
+    const scenePath=resolve(editorOutput,'scenes/current.cocos.scene');
+    const sceneInfo=await stat(scenePath);
+    assert.ok(sceneInfo.isFile()&&sceneInfo.size>0&&sceneInfo.size<=1024*1024,'Invalid Editor native scene output');
+    const sceneBytes=await readFile(scenePath);
+    const table=JSON.parse(sceneBytes.toString('utf8'));
+    assert.ok(Array.isArray(table)&&table[0]?.__type__==='cc.SceneAsset','Expected actual Editor SceneAsset object table');
+    for(const [type,count] of [['cc.RigidBody2D',2],['cc.BoxCollider2D',1],['cc.CircleCollider2D',1],['cc.SpringJoint2D',1]]){
+        assert.equal(table.filter(record=>record?.__type__===type).length,count,'Editor scene component count: '+type);
+    }
+    editorFiles.set('fixtures/editor-physics.scene',sceneBytes);
     const exportedSettings=JSON.parse(editorFiles.get('physics-settings.json').toString('utf8'));
     assert.deepEqual(exportedSettings,{physics:{backend2D:'cocos.box2d-v3-components',box2DWasm:{
         baseUrl:'./physics/',expectedManifestSha256:digest,capacity:48,solverSubsteps:4,timeoutMs:30000,
@@ -44,7 +54,7 @@ if(editorOutput){
 }
 const temp = await mkdtemp(resolve(tmpdir(), 'cocos-physics-scene-'));
 const out = resolve(temp,'engine');
-let server, browser, deadline, stderr = '', wasmRequests = 0, editorWasmRequests = 0, bootstrapRequests = 0;
+let server, browser, deadline, stderr = '', wasmRequests = 0, editorWasmRequests = 0, bootstrapRequests = 0, editorSceneRequests = 0;
 
 function inside(root, name) {
     const file = resolve(root, name), rel = relative(root, file);
@@ -94,7 +104,8 @@ try {
             const editorFile=editorFiles.get(url.pathname.slice(1));
             if(editorFile){
                 if(url.pathname==='/physics-player-bootstrap.mjs')bootstrapRequests++;
-                res.setHeader('Content-Type',mime[extname(url.pathname)]);res.end(editorFile);return;
+                if(url.pathname==='/fixtures/editor-physics.scene')editorSceneRequests++;
+                res.setHeader('Content-Type',mime[extname(url.pathname)]||'application/json');res.end(editorFile);return;
             }
             const prefix=url.pathname.startsWith('/solver/')?'/solver/':
                 editorOutput&&url.pathname.startsWith('/physics/')?'/physics/':null;
@@ -142,6 +153,8 @@ try {
     if(editorOutput){
         assert.ok(result.checks.includes('Actual Editor bootstrap prepared Engine settings'),'Missing actual Editor bootstrap qualification');
         assert.ok(result.checks.includes('Actual Editor package simulation qualified'),'Missing actual Editor runtime qualification');
+        assert.ok(result.checks.includes('Actual Rust-exported Physics SceneAsset qualified'),'Missing actual Rust scene qualification');
+        assert.equal(editorSceneRequests,1,'Expected exactly one actual Editor scene request');
         assert.equal(bootstrapRequests,1,'Expected exactly one published Editor bootstrap import');
         assert.equal(editorWasmRequests,1,'Expected one WASM fetch from Editor package URL');
     }
