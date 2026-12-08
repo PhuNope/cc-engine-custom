@@ -14,7 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
-enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld, wheel };
+enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld, wheel, mouse };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -1186,6 +1186,121 @@ ccb2_status ccb2_read_wheel_state(ccb2_world* world, ccb2_handle joint, ccb2_whe
     if (!wheel_settings_valid(&state.settings)
         || (state.spring_enabled != (state.settings.frequency > 0 ? 1u : 0u))
         || !std::isfinite(state.current_angular_speed) || !std::isfinite(state.current_motor_torque)) return CCB2_SOLVER_FAILURE;
+    *out = state;
+    return CCB2_OK;
+}
+
+static bool mouse_settings_valid(const ccb2_mouse_settings* settings) {
+    return settings && bounded(settings->target, max_position)
+        && std::isfinite(settings->frequency) && settings->frequency >= 0 && settings->frequency <= 1000
+        && std::isfinite(settings->damping_ratio) && settings->damping_ratio >= 0 && settings->damping_ratio <= 10
+        && std::isfinite(settings->max_force) && settings->max_force >= 0 && settings->max_force <= 1000000.0f;
+}
+
+static bool mouse_body_types_valid(b2BodyId a, b2BodyId b) {
+    return b2Body_GetType(a) == b2_staticBody && b2Body_GetType(b) == b2_dynamicBody;
+}
+
+static b2JointId create_mouse_motor(ccb2_world* world, b2BodyId a, b2BodyId b,
+    b2Transform frame_a, b2Transform frame_b, bool collide, const ccb2_mouse_settings& settings) {
+    // The pinned solver replaces its old mouse joint with a motor joint.
+    // Use only its force-limited linear position spring; never constrain
+    // angular motion or add a second velocity-motor force budget.
+    auto def = b2DefaultMotorJointDef();
+    def.base.bodyIdA = a;
+    def.base.bodyIdB = b;
+    def.base.localFrameA = frame_a;
+    def.base.localFrameB = frame_b;
+    def.base.collideConnected = collide;
+    def.linearVelocity = {0, 0};
+    def.maxVelocityForce = 0;
+    def.angularVelocity = 0;
+    def.maxVelocityTorque = 0;
+    def.linearHertz = settings.frequency;
+    def.linearDampingRatio = settings.damping_ratio;
+    def.maxSpringForce = settings.max_force;
+    def.angularHertz = 0;
+    def.angularDampingRatio = 0;
+    def.maxSpringTorque = 0;
+    return b2CreateMotorJoint(world->native, &def);
+}
+
+ccb2_status ccb2_create_mouse_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_mouse_joint_desc* desc, ccb2_handle* out) {
+    if (!world || !desc || !out || desc->collide_connected > 1 || !mouse_settings_valid(&desc->settings))
+        return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+    if (!mouse_body_types_valid(a->body, b->body)) return CCB2_DEPENDENCY;
+    const auto& target = desc->settings.target;
+    const auto local_a = b2Body_GetLocalPoint(a->body, {target.x, target.y});
+    const auto local_b = b2Body_GetLocalPoint(b->body, {target.x, target.y});
+    if (!bounded(ccb2_vec2{local_a.x, local_a.y}, 3 * max_position)
+        || !bounded(ccb2_vec2{local_b.x, local_b.y}, max_extent)) return CCB2_INVALID_ARGUMENT;
+    const b2Transform frame_a{local_a, b2MakeRot(0.0f)};
+    const b2Transform frame_b{local_b, b2MakeRot(0.0f)};
+    const auto native = create_mouse_motor(world, a->body, b->body, frame_a, frame_b,
+        desc->collide_connected != 0, desc->settings);
+    return publish_joint(world, body_a, body_b, native, JointKind::mouse, out);
+}
+
+ccb2_status ccb2_set_mouse_settings(ccb2_world* world, ccb2_handle joint, const ccb2_mouse_settings* settings) {
+    if (!world || !mouse_settings_valid(settings)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::mouse) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto a = world->slots[slot->parent].body;
+    const auto b = world->slots[slot->second_parent].body;
+    if (!b2Body_IsValid(a) || !b2Body_IsValid(b)) return CCB2_SOLVER_FAILURE;
+    if (!mouse_body_types_valid(a, b) || !b2Body_IsEnabled(a) || !b2Body_IsEnabled(b)) return CCB2_DEPENDENCY;
+    auto frame_a = b2Joint_GetLocalFrameA(slot->joint);
+    frame_a.p = b2Body_GetLocalPoint(a, {settings->target.x, settings->target.y});
+    if (!bounded(ccb2_vec2{frame_a.p.x, frame_a.p.y}, 3 * max_position)) return CCB2_INVALID_ARGUMENT;
+
+    const bool active = b2MotorJoint_GetLinearHertz(slot->joint) > 0
+        && b2MotorJoint_GetMaxSpringForce(slot->joint) > 0;
+    const bool next_active = settings->frequency > 0 && settings->max_force > 0;
+    if (active && !next_active) {
+        // In this pinned solver a disabled spring skips its solve but the
+        // warm-start path can still apply the previous impulse. Replace only
+        // the private native joint on disable, preserving the bridge handle,
+        // grab point, collision flag and both ownership counters.
+        const auto replacement = create_mouse_motor(world, a, b, frame_a,
+            b2Joint_GetLocalFrameB(slot->joint), b2Joint_GetCollideConnected(slot->joint), *settings);
+        if (!b2Joint_IsValid(replacement)) return CCB2_SOLVER_FAILURE;
+        b2DestroyJoint(slot->joint);
+        slot->joint = replacement;
+    } else {
+        b2Joint_SetLocalFrameA(slot->joint, frame_a);
+        b2MotorJoint_SetLinearHertz(slot->joint, settings->frequency);
+        b2MotorJoint_SetLinearDampingRatio(slot->joint, settings->damping_ratio);
+        b2MotorJoint_SetMaxSpringForce(slot->joint, settings->max_force);
+    }
+    b2Joint_WakeBodies(slot->joint);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_mouse_state(ccb2_world* world, ccb2_handle joint, ccb2_mouse_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::mouse) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto a = world->slots[slot->parent].body;
+    if (!b2Body_IsValid(a)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    const auto target = b2Body_GetWorldPoint(a, b2Joint_GetLocalFrameA(native).p);
+    const auto grab = b2Joint_GetLocalFrameB(native).p;
+    const auto force = b2Joint_GetConstraintForce(native);
+    const ccb2_mouse_state state{
+        {{static_cast<float>(target.x), static_cast<float>(target.y)},
+            b2MotorJoint_GetLinearHertz(native), b2MotorJoint_GetLinearDampingRatio(native),
+            b2MotorJoint_GetMaxSpringForce(native)},
+        {grab.x, grab.y}, {force.x, force.y}
+    };
+    if (!mouse_settings_valid(&state.settings) || !bounded(state.local_grab_point, max_extent)
+        || !std::isfinite(force.x) || !std::isfinite(force.y)) return CCB2_SOLVER_FAILURE;
     *out = state;
     return CCB2_OK;
 }

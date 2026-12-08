@@ -325,6 +325,30 @@ ccb2_status ccb2_create_wheel_joint(ccb2_world* world, ccb2_handle body_a, ccb2_
     const ccb2_wheel_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_set_wheel_settings(ccb2_world* world, ccb2_handle joint, const ccb2_wheel_settings* settings);
 ccb2_status ccb2_read_wheel_state(ccb2_world* world, ccb2_handle joint, ccb2_wheel_state* out);
+// Mouse constraint: world-space target in meters, frequency in Hz, damping
+// dimensionless, max force in N. Body A is a stationary static reference;
+// body B is dynamic. Creation captures the target in body B's local frame.
+// Updates move only the reference frame, not either body's transform.
+// Zero frequency or force disables the spring.
+typedef struct ccb2_mouse_settings {
+    ccb2_vec2 target;
+    float frequency;
+    float damping_ratio;
+    float max_force;
+} ccb2_mouse_settings;
+typedef struct ccb2_mouse_joint_desc {
+    ccb2_mouse_settings settings;
+    uint32_t collide_connected;
+} ccb2_mouse_joint_desc;
+typedef struct ccb2_mouse_state {
+    ccb2_mouse_settings settings;
+    ccb2_vec2 local_grab_point;
+    ccb2_vec2 current_force;
+} ccb2_mouse_state;
+ccb2_status ccb2_create_mouse_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_mouse_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_set_mouse_settings(ccb2_world* world, ccb2_handle joint, const ccb2_mouse_settings* settings);
+ccb2_status ccb2_read_mouse_state(ccb2_world* world, ccb2_handle joint, ccb2_mouse_state* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);
