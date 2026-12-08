@@ -357,6 +357,32 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_wheel_state(ccb2_world* world, const uint32_
     }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_mouse_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float x, float y, float frequency, float damping, float force, uint32_t collide, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_mouse_joint_desc desc{{{x, y}, frequency, damping, force}, collide};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_mouse_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_mouse_settings(ccb2_world* world, const uint32_t* joint,
+    float x, float y, float frequency, float damping, float force) {
+    const ccb2_mouse_settings settings{{x, y}, frequency, damping, force};
+    return joint ? ccb2_set_mouse_settings(world, decode(joint), &settings) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_mouse_state(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_mouse_state state{};
+    const auto code = ccb2_read_mouse_state(world, decode(joint), &state);
+    if (code == CCB2_OK) {
+        const auto& s = state.settings;
+        out[0] = s.target.x; out[1] = s.target.y; out[2] = s.frequency; out[3] = s.damping_ratio; out[4] = s.max_force;
+        out[5] = state.local_grab_point.x; out[6] = state.local_grab_point.y;
+        out[7] = state.current_force.x; out[8] = state.current_force.y;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }

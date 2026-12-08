@@ -7,7 +7,7 @@ import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DHostWorld } from './host-world';
-import type { Physics2DHost, Physics2DBodyType, Physics2DBodyState, Physics2DBodyControl, Physics2DBodyProperties, Physics2DBodyAction, Physics2DBodyQuery, Physics2DVec2, Physics2DShapeDesc, Physics2DShapeMaterial, Physics2DShapeFilter, Physics2DStepEvent, Physics2DQuery, Physics2DQueryHit, Physics2DDistanceJointDesc, Physics2DDistanceJointState, Physics2DSpringJointDesc, Physics2DSpringTuning, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState, Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState, Physics2DWeldJointDesc, Physics2DWeldTuning, Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState } from './host-world';
+import type { Physics2DHost, Physics2DBodyType, Physics2DBodyState, Physics2DBodyControl, Physics2DBodyProperties, Physics2DBodyAction, Physics2DBodyQuery, Physics2DVec2, Physics2DShapeDesc, Physics2DShapeMaterial, Physics2DShapeFilter, Physics2DStepEvent, Physics2DQuery, Physics2DQueryHit, Physics2DDistanceJointDesc, Physics2DDistanceJointState, Physics2DSpringJointDesc, Physics2DSpringTuning, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState, Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState, Physics2DWeldJointDesc, Physics2DWeldTuning, Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState } from './host-world';
 import { Physics2DSceneSync } from './scene-sync';
 import type { Physics2DSceneBinding, Physics2DScenePose } from './scene-sync';
 import { Physics2DContactDispatcher } from './contact-events';
@@ -401,6 +401,26 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
         return this.run(() => {
             check(this.joints.has(joint), 'Stale or foreign Box2D joint');
             return this.hostWorld.readWheelState(joint);
+        });
+    }
+
+    get supportsMouseJoints (): boolean { return this.hostWorld.supportsMouseJoints; }
+
+    createMouseJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DMouseJointDesc): PhysicsHandle {
+        return this.createJointResource(bodyA, bodyB, () => this.hostWorld.createMouseJoint(bodyA, bodyB, desc));
+    }
+
+    setMouseSettings (joint: PhysicsHandle, settings: Physics2DMouseSettings): void {
+        this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            this.hostWorld.setMouseSettings(joint, settings);
+        });
+    }
+
+    readMouseState (joint: PhysicsHandle): Physics2DMouseState {
+        return this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            return this.hostWorld.readMouseState(joint);
         });
     }
 

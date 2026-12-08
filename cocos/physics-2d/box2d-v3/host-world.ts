@@ -1,8 +1,8 @@
 import { PhysicsWorldOwner } from '../../physics-shared/world-lifecycle';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 
-import type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
-export type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
+import type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
+export type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
 
 function validateShapeFilter (filter: Physics2DShapeFilter): Physics2DShapeFilter {
     const { categoryBits, maskBits } = filter;
@@ -26,7 +26,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel';
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel' | 'mouse';
     readonly native: Physics2DNativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -489,6 +489,91 @@ export class Box2DHostWorld<W extends object> {
                     return Object.freeze({ ...settings, lowerTranslation: settings.lowerTranslation * this.scale,
                         upperTranslation: settings.upperTranslation * this.scale, springEnabled: state.springEnabled,
                         currentAngularSpeed: state.currentAngularSpeed, currentMotorTorque: state.currentMotorTorque });
+                });
+            });
+            return result!;
+        });
+    }
+
+    get supportsMouseJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createMouseJoint === 'function'
+            && typeof this.host.setMouseSettings === 'function' && typeof this.host.readMouseState === 'function';
+    }
+
+    private mouseSettings (s: Physics2DMouseSettings, unitsPerMeter: number): Physics2DMouseSettings {
+        check(s && s.target, 'Missing Box2D mouse target');
+        return { target: { x: scalar(s.target.x / unitsPerMeter, -10000, 10000, 'mouse target x'),
+            y: scalar(s.target.y / unitsPerMeter, -10000, 10000, 'mouse target y') },
+            frequency: scalar(s.frequency, 0, 1000, 'mouse frequency'),
+            dampingRatio: scalar(s.dampingRatio, 0, 10, 'mouse damping ratio'),
+            maxForce: scalar(s.maxForce, 0, 1000000, 'mouse max force') };
+    }
+
+    private requireMouseEndpoints (a: BodyResource, b: BodyResource): void {
+        check(a !== b, 'Box2D joint requires distinct bodies');
+        check(a.type === 'static' && b.type === 'dynamic' && a.enabled && b.enabled, 'Box2D mouse joint body dependency');
+    }
+
+    createMouseJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DMouseJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsMouseJoints, 'Box2D host does not support mouse joints');
+            check(desc && typeof desc.collideConnected === 'boolean', 'Invalid Box2D mouse collision flag');
+            const native = { ...this.mouseSettings(desc, this.scale), collideConnected: desc.collideConnected };
+            this.requireMouseEndpoints(this.body(bodyA), this.body(bodyB));
+            let grab!: Physics2DVec2;
+            // Preflight the local grab extent using the mandatory body read
+            // contract. A rejected user target must not fault the host world.
+            this.owner.readResource(bodyB, (world, resource) => this.call('readBodies', () => {
+                const states = this.value(this.host.readBodies(world, [resource.native]), 'readBodies');
+                check(Array.isArray(states) && states.length === 1, 'Invalid Box2D mouse body state');
+                const state = states[0];
+                check(state && state.position && Number.isFinite(state.position.x) && Number.isFinite(state.position.y)
+                    && Number.isFinite(state.cosine) && Number.isFinite(state.sine), 'Invalid Box2D mouse body state');
+                const dx = native.target.x - state.position.x, dy = native.target.y - state.position.y;
+                // Use the actual solver rotation; validate outside host call below.
+                grab = { x: state.cosine * dx + state.sine * dy, y: -state.sine * dx + state.cosine * dy };
+            }));
+            scalar(grab.x, -100, 100, 'mouse local grab x');
+            scalar(grab.y, -100, 100, 'mouse local grab y');
+            return this.createJointResource(bodyA, bodyB, 'mouse', 'createMouseJoint',
+                (world, a, b) => this.host.createMouseJoint!(world, a, b, native));
+        });
+    }
+
+    private requireMouse (joint: PhysicsHandle, updating: boolean): void {
+        check(this.supportsMouseJoints, 'Box2D host does not support mouse joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'mouse', 'Expected Box2D mouse joint handle');
+            if (updating) this.requireMouseEndpoints(resource.a, resource.b);
+        });
+    }
+
+    setMouseSettings (joint: PhysicsHandle, settings: Physics2DMouseSettings): void {
+        this.run(() => {
+            this.requireMouse(joint, true);
+            const value = this.mouseSettings(settings, this.scale);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setMouseSettings', () => {
+                this.status(this.host.setMouseSettings!(world, resource.native, value), 'setMouseSettings');
+            }));
+        });
+    }
+
+    readMouseState (joint: PhysicsHandle): Physics2DMouseState {
+        return this.run(() => {
+            this.requireMouse(joint, false);
+            let result: Physics2DMouseState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readMouseState', () => {
+                    const state = this.value(this.host.readMouseState!(world, resource.native), 'readMouseState');
+                    const settings = this.mouseSettings(state, 1);
+                    check(state.localGrabPoint && state.currentForce && Number.isFinite(state.currentForce.x)
+                        && Number.isFinite(state.currentForce.y), 'Invalid Box2D mouse state');
+                    const localGrabPoint = this.fromMeters({
+                        x: scalar(state.localGrabPoint.x, -100, 100, 'mouse local grab x'),
+                        y: scalar(state.localGrabPoint.y, -100, 100, 'mouse local grab y'),
+                    });
+                    return Object.freeze({ ...settings, target: this.fromMeters(settings.target), localGrabPoint,
+                        currentForce: Object.freeze({ x: state.currentForce.x, y: state.currentForce.y }) });
                 });
             });
             return result!;

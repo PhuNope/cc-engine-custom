@@ -1404,6 +1404,99 @@ function registerWorldTests(makeHost) {
         }finally{independent.close();}
     });
 
+    test('mouse transport captures local grab, follows world target and caps SI force',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={target:{x:.2*ratio,y:0},frequency:3,dampingRatio:.8,maxForce:20,collideConnected:false};
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        const force=s=>Math.hypot(s.currentForce.x,s.currentForce.y);
+        try{
+            assert.equal(world.supportsMouseJoints,true);
+            const a=world.createBody('static',scene(ratio,-ratio,Math.PI/2)),b=world.createBody('dynamic',scene(0,0));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setGravity({x:0,y:0});
+            assert.throws(()=>world.createMouseJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createMouseJoint(b,a,desc),/dependency/);
+            assert.throws(()=>world.createMouseJoint(a,b,{...desc,target:{x:NaN,y:0}}),/mouse target/);
+            assert.throws(()=>world.createMouseJoint(a,b,{...desc,target:{x:1000*ratio,y:0}}),/local grab/);
+            const joint=world.createMouseJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.readDistanceJoint(joint),/distance joint/);
+            assert.throws(()=>world.readSpringTuning(joint),/spring joint/);
+            assert.throws(()=>world.readRevoluteState(joint),/revolute joint/);
+            assert.throws(()=>world.readPrismaticState(joint),/prismatic joint/);
+            assert.throws(()=>world.readWeldTuning(joint),/weld joint/);
+            assert.throws(()=>world.readWheelState(joint),/wheel joint/);
+            const initial=world.readMouseState(joint);
+            assert.ok(Object.isFrozen(initial)&&Object.isFrozen(initial.target)&&Object.isFrozen(initial.localGrabPoint)
+                &&Object.isFrozen(initial.currentForce));
+            near(initial.target.x,.2*ratio,.001*ratio);near(initial.target.y,0,.001*ratio);
+            near(initial.localGrabPoint.x,.2*ratio,.001*ratio);near(initial.localGrabPoint.y,0,.001*ratio);
+            const pull={...desc,target:{x:2.2*ratio,y:0},maxForce:.5};
+            world.setMouseSettings(joint,pull);
+            near(world.readBody(b).position.x,0,.001*ratio);
+            ticks(1);
+            const loaded=world.readMouseState(joint);
+            assert.ok(force(loaded)>.1&&force(loaded)<=.51);
+            near(loaded.maxForce,.5,.001);
+            assert.throws(()=>world.setMouseSettings(joint,{...pull,target:{x:-2*ratio,y:0},dampingRatio:-1}),/mouse damping/);
+            near(world.readMouseState(joint).target.x,2.2*ratio,.001*ratio);
+            world.setMouseSettings(joint,{...pull,maxForce:20});ticks(180);
+            near(world.readBody(b).position.x,2*ratio,.05*ratio);near(world.readBody(b).position.y,0,.05*ratio);
+            world.setMouseSettings(joint,{...desc,target:{x:-1.8*ratio,y:0}});ticks(180);
+            near(world.readBody(b).position.x,-2*ratio,.05*ratio);
+            near(world.readMouseState(joint).localGrabPoint.x,.2*ratio,.001*ratio);
+            const release={...desc,target:{x:4*ratio,y:0},maxForce:1};
+            world.setMouseSettings(joint,release);ticks(1);
+            world.setMouseSettings(joint,{...release,frequency:0});
+            world.setVelocity(b,{x:0,y:0});
+            const released=world.readBody(b).position.x;ticks(180);
+            near(world.readBody(b).position.x,released,.01*ratio);
+            near(force(world.readMouseState(joint)),0,.001);
+            world.setMouseSettings(joint,desc);ticks(180);
+            near(world.readBody(b).position.x,0,.05*ratio);
+            world.setBodyControl(b,{property:'enabled',value:false});
+            assert.throws(()=>world.setMouseSettings(joint,desc),/dependency/);
+            world.setBodyControl(b,{property:'enabled',value:true});
+            world.setMouseSettings(joint,desc);
+            world.destroyShape(shape);assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);assert.throws(()=>world.readMouseState(joint),/Stale/);
+            const rope=world.createRopeJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:ratio,collideConnected:false});
+            assert.throws(()=>world.readMouseState(rope),/mouse joint/);
+            assert.throws(()=>world.setMouseSettings(rope,desc),/mouse joint/);
+            world.destroyJoint(rope);world.destroyBody(a);world.destroyBody(b);
+            const c=world.createBody('static',scene(0,0)),d=world.createBody('dynamic',scene(0,0));
+            world.createMouseJoint(c,d,desc);
+        }finally{world.close();}
+    });
+
+    test('mouse capability is optional and independent of other joints',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const facade=omitted=>new Proxy({},{get(_target,key){
+            if(omitted.includes(key))return undefined;
+            const value=Reflect.get(host,key,host);
+            return typeof value==='function'?value.bind(host):value;
+        }});
+        const desc={target:{x:0,y:0},frequency:3,dampingRatio:.8,maxForce:20,collideConnected:false};
+        const missing=new Box2DPhysicsWorld(facade(['readMouseState']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(missing.supportsMouseJoints,false);assert.equal(missing.supportsWheelJoints,true);
+            const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
+            assert.throws(()=>missing.createMouseJoint(a,b,desc),/does not support mouse joints/);
+        }finally{missing.close();}
+        const independent=new Box2DPhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint',
+            'createWeldJoint','createWheelJoint']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(independent.supportsDistanceJoints,false);assert.equal(independent.supportsWheelJoints,false);
+            assert.equal(independent.supportsMouseJoints,true);
+            const a=independent.createBody('static',scene(0,0)),b=independent.createBody('dynamic',scene(0,0));
+            const joint=independent.createMouseJoint(a,b,desc);
+            near(independent.readMouseState(joint).maxForce,20,.001);
+        }finally{independent.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DWorldPlugin,Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();

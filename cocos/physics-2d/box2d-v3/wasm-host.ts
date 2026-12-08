@@ -1,4 +1,4 @@
-import type { Physics2DHost, Physics2DHostResult, Physics2DNativeHandle, Physics2DNativeState, Physics2DVec2, Physics2DNativeShapeDesc, Physics2DShapeMaterial, Physics2DShapeFilter, Physics2DNativeStepEvent, Physics2DNativeQueryHit, Physics2DDistanceJointDesc, Physics2DDistanceJointState, Physics2DSpringJointDesc, Physics2DSpringTuning, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState, Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState, Physics2DWeldJointDesc, Physics2DWeldTuning, Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState } from './host-world';
+import type { Physics2DHost, Physics2DHostResult, Physics2DNativeHandle, Physics2DNativeState, Physics2DVec2, Physics2DNativeShapeDesc, Physics2DShapeMaterial, Physics2DShapeFilter, Physics2DNativeStepEvent, Physics2DNativeQueryHit, Physics2DDistanceJointDesc, Physics2DDistanceJointState, Physics2DSpringJointDesc, Physics2DSpringTuning, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState, Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState, Physics2DWeldJointDesc, Physics2DWeldTuning, Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -66,6 +66,11 @@ export interface Box2DWasmModule {
     _ccb2w_set_wheel_settings (world: number, joint: number, frequency: number, damping: number, limit: number,
         lower: number, upper: number, motor: number, speed: number, torque: number): number;
     _ccb2w_read_wheel_state (world: number, joint: number, out: number): number;
+    _ccb2w_create_mouse_joint (world: number, a: number, b: number, x: number, y: number,
+        frequency: number, damping: number, force: number, collide: number, out: number): number;
+    _ccb2w_set_mouse_settings (world: number, joint: number, x: number, y: number,
+        frequency: number, damping: number, force: number): number;
+    _ccb2w_read_mouse_state (world: number, joint: number, out: number): number;
     _ccb2w_destroy_joint (world: number, joint: number): number;
     _ccb2w_set_distance_joint_length (world: number, joint: number, length: number): number;
     _ccb2w_read_distance_joint (world: number, joint: number, out: number): number;
@@ -109,7 +114,7 @@ export class Box2DWasmHost implements Physics2DHost<Box2DWasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning', '_ccb2w_create_revolute_joint', '_ccb2w_set_revolute_settings', '_ccb2w_read_revolute_state', '_ccb2w_create_prismatic_joint', '_ccb2w_set_prismatic_settings', '_ccb2w_read_prismatic_state', '_ccb2w_create_weld_joint', '_ccb2w_set_weld_tuning', '_ccb2w_read_weld_tuning', '_ccb2w_create_wheel_joint', '_ccb2w_set_wheel_settings', '_ccb2w_read_wheel_state'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning', '_ccb2w_create_revolute_joint', '_ccb2w_set_revolute_settings', '_ccb2w_read_revolute_state', '_ccb2w_create_prismatic_joint', '_ccb2w_set_prismatic_settings', '_ccb2w_read_prismatic_state', '_ccb2w_create_weld_joint', '_ccb2w_set_weld_tuning', '_ccb2w_read_weld_tuning', '_ccb2w_create_wheel_joint', '_ccb2w_set_wheel_settings', '_ccb2w_read_wheel_state', '_ccb2w_create_mouse_joint', '_ccb2w_set_mouse_settings', '_ccb2w_read_mouse_state'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -541,6 +546,32 @@ export class Box2DWasmHost implements Physics2DHost<Box2DWasmContext> {
                 enableLimit: flag(8), lowerTranslation: v.getFloat32(12, true), upperTranslation: v.getFloat32(16, true),
                 enableMotor: flag(20), motorSpeed: v.getFloat32(24, true), maxMotorTorque: v.getFloat32(28, true),
                 springEnabled: flag(32), currentAngularSpeed: v.getFloat32(36, true), currentMotorTorque: v.getFloat32(40, true) } };
+        })));
+    }
+
+    createMouseJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        d: Physics2DMouseJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
+        return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
+            this.module._ccb2w_create_mouse_joint(this.pointer(world), pa, pb,
+                finite(d.target.x), finite(d.target.y), finite(d.frequency), finite(d.dampingRatio),
+                finite(d.maxForce), d.collideConnected ? 1 : 0, out)))));
+    }
+
+    setMouseSettings (world: Box2DWasmContext, joint: Physics2DNativeHandle, s: Physics2DMouseSettings): number {
+        return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_mouse_settings(
+            this.pointer(world), address, finite(s.target.x), finite(s.target.y), finite(s.frequency),
+            finite(s.dampingRatio), finite(s.maxForce)))));
+    }
+
+    readMouseState (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DMouseState> {
+        return this.run(() => this.withHandle(joint, address => this.scratch(36, out => {
+            const code = status(this.module._ccb2w_read_mouse_state(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 36);
+            return { status: code, value: { target: { x: v.getFloat32(0, true), y: v.getFloat32(4, true) },
+                frequency: v.getFloat32(8, true), dampingRatio: v.getFloat32(12, true), maxForce: v.getFloat32(16, true),
+                localGrabPoint: { x: v.getFloat32(20, true), y: v.getFloat32(24, true) },
+                currentForce: { x: v.getFloat32(28, true), y: v.getFloat32(32, true) } } };
         })));
     }
 

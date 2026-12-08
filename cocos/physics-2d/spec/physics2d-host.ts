@@ -80,6 +80,10 @@ export interface Physics2DHost<W extends object> {
         desc: Physics2DWheelJointDesc): Physics2DHostResult<Physics2DNativeHandle>;
     setWheelSettings? (world: W, joint: Physics2DNativeHandle, settings: Physics2DWheelSettings): number;
     readWheelState? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DWheelState>;
+    createMouseJoint? (world: W, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        desc: Physics2DMouseJointDesc): Physics2DHostResult<Physics2DNativeHandle>;
+    setMouseSettings? (world: W, joint: Physics2DNativeHandle, settings: Physics2DMouseSettings): number;
+    readMouseState? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DMouseState>;
     destroyJoint? (world: W, joint: Physics2DNativeHandle): number;
     setDistanceJointLength? (world: W, joint: Physics2DNativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DDistanceJointState>;
@@ -201,6 +205,25 @@ export interface Physics2DWheelState extends Physics2DWheelSettings {
     readonly springEnabled: boolean;
     readonly currentAngularSpeed: number;
     readonly currentMotorTorque: number;
+}
+
+/** Mouse target and local grab point use game units in the World API and
+ * meters at the host boundary. Frequency Hz, damping dimensionless, force N.
+ * Zero frequency or force disables the spring. A is a stationary static
+ * reference, B a dynamic body; capture the local grab point at creation. */
+export interface Physics2DMouseSettings {
+    readonly target: Physics2DVec2;
+    readonly frequency: number;
+    readonly dampingRatio: number;
+    readonly maxForce: number;
+}
+export interface Physics2DMouseJointDesc extends Physics2DMouseSettings {
+    readonly collideConnected: boolean;
+}
+export interface Physics2DMouseState extends Physics2DMouseSettings {
+    readonly localGrabPoint: Physics2DVec2;
+    /** Last-step solver force, not a newly computed force after a settings update. */
+    readonly currentForce: Physics2DVec2;
 }
 
 export interface Physics2DSpringTuning {

@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38, createPrismaticJoint: 39, setPrismaticSettings: 40, readPrismaticState: 41, createWeldJoint: 42, setWeldTuning: 43, readWeldTuning: 44, createWheelJoint: 45, setWheelSettings: 46, readWheelState: 47,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38, createPrismaticJoint: 39, setPrismaticSettings: 40, readPrismaticState: 41, createWeldJoint: 42, setWeldTuning: 43, readWeldTuning: 44, createWheelJoint: 45, setWheelSettings: 46, readWheelState: 47, createMouseJoint: 48, setMouseSettings: 49, readMouseState: 50,
 });
 
 function words(h) {
@@ -137,6 +137,15 @@ function loadBox2DNodeHost(addonPath) {
             return {frequency:v[0],dampingRatio:v[1],enableLimit:v[2]===1,lowerTranslation:v[3],upperTranslation:v[4],
                 enableMotor:v[5]===1,motorSpeed:v[6],maxMotorTorque:v[7],springEnabled:v[8]===1,
                 currentAngularSpeed:v[9],currentMotorTorque:v[10]};
+        }),
+        createMouseJoint: (world, a, b, d) => unpack(call(Op.createMouseJoint, world, ...words(a), ...words(b),
+            d.target.x, d.target.y, d.frequency, d.dampingRatio, d.maxForce, d.collideConnected ? 1 : 0), handle),
+        setMouseSettings: (world, joint, s) => call(Op.setMouseSettings, world, ...words(joint),
+            s.target.x, s.target.y, s.frequency, s.dampingRatio, s.maxForce),
+        readMouseState: (world, joint) => unpack(call(Op.readMouseState, world, ...words(joint)), v => {
+            assert.equal(v.length,9);
+            return {target:{x:v[0],y:v[1]},frequency:v[2],dampingRatio:v[3],maxForce:v[4],
+                localGrabPoint:{x:v[5],y:v[6]},currentForce:{x:v[7],y:v[8]}};
         }),
         destroyJoint: (world, joint) => call(Op.destroyJoint, world, ...words(joint)),
         setDistanceJointLength: (world, joint, length) => call(Op.setDistanceJointLength, world, ...words(joint), length),
