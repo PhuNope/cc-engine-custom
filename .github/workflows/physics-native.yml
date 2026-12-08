@@ -54,7 +54,7 @@ jobs:
 
   wasm-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -111,3 +111,14 @@ jobs:
           COCOS_BOX2D_WASM_MANIFEST_SHA256="$(node scripts/physics/package-box2d-wasm.cjs .physics-wasm-build .physics-prepared "$COCOS_BOX2D_WASM_PACKAGE")"
           export COCOS_BOX2D_WASM_MANIFEST_SHA256
           node --test scripts/physics/box2d-v3-browser.test.cjs
+          echo "COCOS_TEST_CHROME=$COCOS_TEST_CHROME" >> "$GITHUB_ENV"
+          echo "COCOS_BOX2D_WASM_PACKAGE=$COCOS_BOX2D_WASM_PACKAGE" >> "$GITHUB_ENV"
+          echo "COCOS_BOX2D_WASM_MANIFEST_SHA256=$COCOS_BOX2D_WASM_MANIFEST_SHA256" >> "$GITHUB_ENV"
+      - name: Install locked Engine build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Generate Engine debug info
+        run: npm run build:debug-infos
+      - name: Actual Engine scene graph and physics qualification
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: node scripts/physics/scene-integration/run.mjs

@@ -1,0 +1,100 @@
+// Qualification against the actual ccbuild ESM engine, not the isolated
+// Component harness. A fresh browser process owns the engine singleton.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve, relative, isAbsolute, extname, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const engine = resolve(here, '../../..');
+const require = createRequire(resolve(engine, 'package.json'));
+const { verifyPackage } = require(resolve(here, '../package-box2d-wasm.cjs'));
+const chrome = process.env.COCOS_TEST_CHROME;
+const packageRoot = process.env.COCOS_BOX2D_WASM_PACKAGE;
+const digest = process.env.COCOS_BOX2D_WASM_MANIFEST_SHA256;
+assert.ok(chrome && packageRoot && digest, 'Explicit Chrome, solver package and trusted manifest digest required');
+const { files } = verifyPackage(packageRoot, digest);
+const temp = await mkdtemp(resolve(tmpdir(), 'cocos-physics-scene-'));
+const out = resolve(temp,'engine');
+let server, browser, deadline, stderr = '', wasmRequests = 0;
+
+function inside(root, name) {
+    const file = resolve(root, name), rel = relative(root, file);
+    if (rel === '..' || rel.startsWith('..'+sep) || isAbsolute(rel)) throw Error('Path outside engine root');
+    return file;
+}
+const mime = { '.js':'text/javascript', '.mjs':'text/javascript', '.json':'application/json',
+    '.wasm':'application/wasm', '.html':'text/html' };
+function stop(signal) {
+    if (!browser?.pid) return;
+    try { if(process.platform!=='win32') process.kill(-browser.pid,signal); else browser.kill(signal); }
+    catch(e) { if(e.code!=='ESRCH') throw e; }
+}
+try {
+    const { buildEngine } = require('@cocos/ccbuild');
+    // The framework feature exports the opt-in backend but does not import
+    // a legacy solver. Keep the same browser build profile as editor smoke.
+    const build = await buildEngine({ engine, out, moduleFormat:'esm', mode:'BUILD', platform:'HTML5',
+        features:['base','2d','ui','gfx-webgl','legacy-pipeline','physics-2d-framework'],
+        split:false, compress:false, sourceMap:false });
+    if(build.hasCriticalWarns) throw Error('Engine build reported critical warnings');
+    const entry=build.exports?.cc||'cc.js';
+    await stat(inside(out,entry));
+    const engineURL=name=>'/engine/'+name.replace(/^\.\//,'');
+    const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([k,v])=>[k,engineURL(v)]));
+    const config=JSON.stringify({ entry:engineURL(entry) });
+    const html='<!doctype html><meta charset="utf-8"><body>Running actual engine physics scene test'
+        +'<script type="importmap">'+JSON.stringify({imports:aliases}).replace(/</g,'\\u003c')+'</script>'
+        +'<script type="module" src="/browser.mjs"></script>';
+    let receive, reject;
+    const resultPromise=new Promise((ok,fail)=>{receive=ok;reject=fail;});
+    server=createServer(async(req,res)=>{
+        try {
+            const url=new URL(req.url,'http://127.0.0.1');
+            if(req.method==='POST'&&url.pathname==='/result'){
+                let size=0,body='';
+                for await(const chunk of req){size+=chunk.length;if(size>128*1024)throw Error('Result too large');body+=chunk.toString();}
+                const result=JSON.parse(body);res.end('ok');receive(result);return;
+            }
+            if(req.method!=='GET'){res.writeHead(405).end();return;}
+            res.setHeader('Cache-Control','no-store');
+            if(url.pathname==='/'){res.setHeader('Content-Type','text/html');res.end(html);return;}
+            if(url.pathname==='/config.json'){res.setHeader('Content-Type','application/json');res.end(config);return;}
+            if(url.pathname.startsWith('/solver/')){
+                const name=url.pathname.slice(8), bytes=files.get(name);
+                if(!bytes){res.writeHead(404).end();return;}
+                if(name.endsWith('.wasm'))wasmRequests++;
+                res.setHeader('Content-Type',mime[extname(name)]||'text/plain');res.end(bytes);return;
+            }
+            const file=url.pathname==='/browser.mjs'?resolve(here,'browser.mjs'):
+                url.pathname.startsWith('/engine/')?inside(out,decodeURIComponent(url.pathname.slice(8))):null;
+            if(!file||!(await stat(file)).isFile()){res.writeHead(404).end();return;}
+            res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');
+            const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
+        }catch(error){res.writeHead(404).end(String(error));}
+    });
+    await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+    browser=spawn(chrome,['--headless','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check',
+        ...(process.env.COCOS_CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox']:[]),
+        '--user-data-dir='+resolve(temp,'profile'),'http://127.0.0.1:'+server.address().port+'/'],
+        {stdio:['ignore','ignore','pipe'],detached:process.platform!=='win32'});
+    browser.stderr.on('data',d=>{stderr=(stderr+d.toString()).slice(-16000);});
+    browser.once('error',reject);
+    browser.once('exit',code=>reject(Error('Chromium exited before result: '+code+'\n'+stderr)));
+    deadline=setTimeout(()=>reject(Error('Scene qualification timed out (120s)\n'+stderr)),120000);
+    const result=await resultPromise;
+    console.log(JSON.stringify(result,null,2));
+    assert.equal(result.status,'pass',result.error||'Scene qualification failed');
+    assert.ok(Array.isArray(result.checks)&&result.checks.length>=18,'Incomplete scene qualification');
+    assert.ok(wasmRequests>=1,'Actual packaged WASM binary was not requested');
+}finally{
+    clearTimeout(deadline);
+    if(browser){stop('SIGTERM');await new Promise(ok=>setTimeout(ok,300));stop('SIGKILL');}
+    if(server){server.closeAllConnections?.();await new Promise(ok=>server.close(ok));}
+    await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}
