@@ -7,7 +7,7 @@ import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import { Box2DV3HostWorld } from './host-world';
-import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState } from './host-world';
+import type { Box2DV3Host, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2, Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3StepEvent, Box2DV3Query, Box2DV3QueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState, Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState } from './host-world';
 import { Box2DV3SceneSync } from './scene-sync';
 import type { Box2DV3SceneBinding, Box2DV3ScenePose } from './scene-sync';
 import { Box2DV3ContactDispatcher } from './contact-events';
@@ -341,6 +341,26 @@ export class Box2DV3PhysicsWorld<W extends object> implements IPhysicsWorld {
         return this.run(() => {
             check(this.joints.has(joint), 'Stale or foreign Box2D joint');
             return this.hostWorld.readRevoluteState(joint);
+        });
+    }
+
+    get supportsPrismaticJoints (): boolean { return this.hostWorld.supportsPrismaticJoints; }
+
+    createPrismaticJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3PrismaticJointDesc): PhysicsHandle {
+        return this.createJointResource(bodyA, bodyB, () => this.hostWorld.createPrismaticJoint(bodyA, bodyB, desc));
+    }
+
+    setPrismaticSettings (joint: PhysicsHandle, settings: Box2DV3PrismaticSettings): void {
+        this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            this.hostWorld.setPrismaticSettings(joint, settings);
+        });
+    }
+
+    readPrismaticState (joint: PhysicsHandle): Box2DV3PrismaticState {
+        return this.run(() => {
+            check(this.joints.has(joint), 'Stale or foreign Box2D joint');
+            return this.hostWorld.readPrismaticState(joint);
         });
     }
 

@@ -66,6 +66,10 @@ export interface Box2DV3Host<W extends object> {
         desc: Box2DV3RevoluteJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     setRevoluteSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3RevoluteSettings): number;
     readRevoluteState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3RevoluteState>;
+    createPrismaticJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3PrismaticJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    setPrismaticSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3PrismaticSettings): number;
+    readPrismaticState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3PrismaticState>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -138,6 +142,25 @@ export interface Box2DV3RevoluteState extends Box2DV3RevoluteSettings {
     readonly currentAngle: number;
     readonly currentSpeed: number;
     readonly currentMotorTorque: number;
+}
+/** World API: anchors and translations in game units; native host: meters.
+ * Local axis is radians, motor/current speed m/s and force N at both boundaries,
+ * matching the legacy SliderJoint2D motor units. */
+export interface Box2DV3PrismaticSettings {
+    readonly enableLimit: boolean;
+    readonly lowerTranslation: number;
+    readonly upperTranslation: number;
+    readonly enableMotor: boolean;
+    readonly motorSpeed: number;
+    readonly maxMotorForce: number;
+}
+export interface Box2DV3PrismaticJointDesc extends Box2DV3JointAnchors, Box2DV3PrismaticSettings {
+    readonly localAxisAngle: number;
+}
+export interface Box2DV3PrismaticState extends Box2DV3PrismaticSettings {
+    readonly currentTranslation: number;
+    readonly currentSpeed: number;
+    readonly currentMotorForce: number;
 }
 export interface Box2DV3SpringTuning {
     readonly frequency: number;
@@ -231,7 +254,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute';
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic';
     readonly native: Box2DV3NativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -521,6 +544,68 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
+    get supportsPrismaticJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createPrismaticJoint === 'function'
+            && typeof this.host.setPrismaticSettings === 'function' && typeof this.host.readPrismaticState === 'function';
+    }
+
+    private prismaticSettings (s: Box2DV3PrismaticSettings, unitsPerMeter: number): Box2DV3PrismaticSettings {
+        check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D prismatic flags');
+        const lowerTranslation = scalar(s.lowerTranslation / unitsPerMeter, -1000, 1000, 'prismatic lower translation');
+        const upperTranslation = scalar(s.upperTranslation / unitsPerMeter, -1000, 1000, 'prismatic upper translation');
+        check(s.lowerTranslation <= s.upperTranslation, 'Invalid Box2D prismatic translation order');
+        return { enableLimit: s.enableLimit, lowerTranslation, upperTranslation, enableMotor: s.enableMotor,
+            motorSpeed: scalar(s.motorSpeed, -1000, 1000, 'prismatic motor speed'),
+            maxMotorForce: scalar(s.maxMotorForce, 0, 1000000, 'prismatic motor force') };
+    }
+
+    createPrismaticJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3PrismaticJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsPrismaticJoints, 'Box2D host does not support prismatic joints');
+            const native = { ...this.jointAnchors(desc), ...this.prismaticSettings(desc, this.scale),
+                localAxisAngle: scalar(desc.localAxisAngle, -Math.PI, Math.PI, 'prismatic local axis angle') };
+            return this.createJointResource(bodyA, bodyB, 'prismatic', 'createPrismaticJoint',
+                (world, a, b) => this.host.createPrismaticJoint!(world, a, b, native));
+        });
+    }
+
+    private requirePrismatic (joint: PhysicsHandle): void {
+        check(this.supportsPrismaticJoints, 'Box2D host does not support prismatic joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'prismatic', 'Expected Box2D prismatic joint handle');
+        });
+    }
+
+    setPrismaticSettings (joint: PhysicsHandle, settings: Box2DV3PrismaticSettings): void {
+        this.run(() => {
+            this.requirePrismatic(joint);
+            const value = this.prismaticSettings(settings, this.scale);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setPrismaticSettings', () => {
+                this.status(this.host.setPrismaticSettings!(world, resource.native, value), 'setPrismaticSettings');
+            }));
+        });
+    }
+
+    readPrismaticState (joint: PhysicsHandle): Box2DV3PrismaticState {
+        return this.run(() => {
+            this.requirePrismatic(joint);
+            let result: Box2DV3PrismaticState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readPrismaticState', () => {
+                    const state = this.value(this.host.readPrismaticState!(world, resource.native), 'readPrismaticState');
+                    const settings = this.prismaticSettings(state, 1);
+                    const currentTranslation = state.currentTranslation * this.scale;
+                    check(Number.isFinite(currentTranslation) && Number.isFinite(state.currentSpeed)
+                        && Number.isFinite(state.currentMotorForce), 'Invalid Box2D prismatic state');
+                    return Object.freeze({ ...settings, lowerTranslation: settings.lowerTranslation * this.scale,
+                        upperTranslation: settings.upperTranslation * this.scale, currentTranslation,
+                        currentSpeed: state.currentSpeed, currentMotorForce: state.currentMotorForce });
+                });
+            });
+            return result!;
+        });
+    }
+
     private requireSpring (joint: PhysicsHandle): void {
         check(this.supportsSpringJoints, 'Box2D host does not support spring joints');
         this.owner.readResource(joint, (_, resource) => {
@@ -560,7 +645,7 @@ export class Box2DV3HostWorld<W extends object> {
     private requireDistance (joint: PhysicsHandle): void {
         check(this.supportsDistanceJoints, 'Box2D host does not support distance joints');
         this.owner.readResource(joint, (_, resource) => {
-            check(resource.kind === 'joint' && resource.jointKind !== 'revolute', 'Expected Box2D distance joint handle');
+            check(resource.kind === 'joint' && (resource.jointKind === 'rigid' || resource.jointKind === 'rope' || resource.jointKind === 'spring'), 'Expected Box2D distance joint handle');
         });
     }
 

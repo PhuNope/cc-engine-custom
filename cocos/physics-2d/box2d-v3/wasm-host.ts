@@ -1,4 +1,4 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState } from './host-world';
+import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState, Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
@@ -50,6 +50,11 @@ export interface Box2DV3WasmModule {
     _ccb2w_set_revolute_settings (world: number, joint: number, limit: number, lower: number, upper: number,
         motor: number, speed: number, torque: number): number;
     _ccb2w_read_revolute_state (world: number, joint: number, out: number): number;
+    _ccb2w_create_prismatic_joint (world: number, a: number, b: number, ax: number, ay: number, bx: number, by: number,
+        axis: number, collide: number, limit: number, lower: number, upper: number, motor: number, speed: number, force: number, out: number): number;
+    _ccb2w_set_prismatic_settings (world: number, joint: number, limit: number, lower: number, upper: number,
+        motor: number, speed: number, force: number): number;
+    _ccb2w_read_prismatic_state (world: number, joint: number, out: number): number;
     _ccb2w_destroy_joint (world: number, joint: number): number;
     _ccb2w_set_distance_joint_length (world: number, joint: number, length: number): number;
     _ccb2w_read_distance_joint (world: number, joint: number, out: number): number;
@@ -93,7 +98,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
-            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning', '_ccb2w_create_revolute_joint', '_ccb2w_set_revolute_settings', '_ccb2w_read_revolute_state'];
+            '_ccb2w_set_body_property', '_ccb2w_read_body_properties', '_ccb2w_apply_body_action', '_ccb2w_query_body_vector', '_ccb2w_set_body_type', '_ccb2w_create_configured_shape', '_ccb2w_read_shape_material', '_ccb2w_set_shape_filter', '_ccb2w_read_shape_filter', '_ccb2w_create_sensor_shape', '_ccb2w_enable_step_events', '_ccb2w_step_event_count', '_ccb2w_read_step_events', '_ccb2w_read_step_manifolds', '_ccb2w_query_shapes', '_ccb2w_create_distance_joint', '_ccb2w_destroy_joint', '_ccb2w_set_distance_joint_length', '_ccb2w_read_distance_joint', '_ccb2w_create_rope_joint', '_ccb2w_create_spring_joint', '_ccb2w_set_spring_tuning', '_ccb2w_read_spring_tuning', '_ccb2w_create_revolute_joint', '_ccb2w_set_revolute_settings', '_ccb2w_read_revolute_state', '_ccb2w_create_prismatic_joint', '_ccb2w_set_prismatic_settings', '_ccb2w_read_prismatic_state'];
         for (const key of functions) check(typeof module[key] === 'function', 'Missing Box2D WASM export: ' + key);
         this.view(0, 0);
         check(!modules.has(module), 'Box2D WASM module already has a host');
@@ -434,6 +439,38 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 upperAngle: v.getFloat32(8, true), enableMotor: flag(12), motorSpeed: v.getFloat32(16, true),
                 maxMotorTorque: v.getFloat32(20, true), currentAngle: v.getFloat32(24, true),
                 currentSpeed: v.getFloat32(28, true), currentMotorTorque: v.getFloat32(32, true) } };
+        })));
+    }
+
+    createPrismaticJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        d: Box2DV3PrismaticJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+        return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
+            this.module._ccb2w_create_prismatic_joint(this.pointer(world), pa, pb,
+                finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
+                finite(d.localAxisAngle), d.collideConnected ? 1 : 0, d.enableLimit ? 1 : 0, finite(d.lowerTranslation), finite(d.upperTranslation),
+                d.enableMotor ? 1 : 0, finite(d.motorSpeed), finite(d.maxMotorForce), out)))));
+    }
+
+    setPrismaticSettings (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, s: Box2DV3PrismaticSettings): number {
+        return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_prismatic_settings(
+            this.pointer(world), address, s.enableLimit ? 1 : 0, finite(s.lowerTranslation), finite(s.upperTranslation),
+            s.enableMotor ? 1 : 0, finite(s.motorSpeed), finite(s.maxMotorForce)))));
+    }
+
+    readPrismaticState (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3PrismaticState> {
+        return this.run(() => this.withHandle(joint, address => this.scratch(36, out => {
+            const code = status(this.module._ccb2w_read_prismatic_state(this.pointer(world), address, out));
+            if (code !== 0) return { status: code };
+            const v = this.view(out, 36);
+            const flag = (offset: number): boolean => {
+                const value = v.getFloat32(offset, true);
+                check(value === 0 || value === 1, 'Invalid Box2D WASM prismatic flag');
+                return value === 1;
+            };
+            return { status: code, value: { enableLimit: flag(0), lowerTranslation: v.getFloat32(4, true),
+                upperTranslation: v.getFloat32(8, true), enableMotor: flag(12), motorSpeed: v.getFloat32(16, true),
+                maxMotorForce: v.getFloat32(20, true), currentTranslation: v.getFloat32(24, true),
+                currentSpeed: v.getFloat32(28, true), currentMotorForce: v.getFloat32(32, true) } };
         })));
     }
 

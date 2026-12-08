@@ -945,6 +945,82 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('prismatic transport, game-unit translation and native motor units', async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:ratio/2,y:0},localAxisAngle:Math.PI/2,
+            collideConnected:false,enableLimit:false,lowerTranslation:-.75*ratio,upperTranslation:1.5*ratio,
+            enableMotor:true,motorSpeed:2,maxMotorForce:20};
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            assert.equal(world.supportsPrismaticJoints,true);
+            const a=world.createBody('static',scene(0,0));
+            const b=world.createBody('dynamic',scene(-ratio/2,0));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setGravity({x:5,y:0});
+            assert.throws(()=>world.createPrismaticJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createPrismaticJoint(a,b,{...desc,localAxisAngle:NaN}),/axis angle/);
+            assert.throws(()=>world.createPrismaticJoint(a,b,{...desc,lowerTranslation:2*ratio}),/translation order/);
+            const joint=world.createPrismaticJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.readDistanceJoint(joint),/distance joint/);
+            assert.throws(()=>world.setDistanceJointLength(joint,ratio),/distance joint/);
+            assert.throws(()=>world.readRevoluteState(joint),/revolute joint/);
+            assert.throws(()=>world.readSpringTuning(joint),/spring joint/);
+            ticks(30);
+            const initial=world.readPrismaticState(joint);
+            assert.ok(Object.isFrozen(initial));
+            near(initial.lowerTranslation,-.75*ratio,.001*ratio);
+            near(initial.upperTranslation,1.5*ratio,.001*ratio);
+            near(initial.motorSpeed,2,.001);near(initial.currentSpeed,2,.1);
+            assert.ok(initial.currentTranslation>.7*ratio&&initial.currentTranslation<1.1*ratio);
+            near(world.readBody(b).position.x,-ratio/2,.05*ratio);
+            near(world.readBody(b).angle,0,.05);
+            assert.throws(()=>world.setPrismaticSettings(joint,{...desc,lowerTranslation:2*ratio,motorSpeed:-2}),/translation order/);
+            assert.throws(()=>world.setPrismaticSettings(joint,{...desc,maxMotorForce:-1}),/motor force/);
+            near(world.readPrismaticState(joint).motorSpeed,2,.001);
+            world.setPrismaticSettings(joint,{...desc,enableLimit:true});ticks(180);
+            near(world.readPrismaticState(joint).currentTranslation,1.5*ratio,.05*ratio);
+            world.setPrismaticSettings(joint,{...desc,enableLimit:true,motorSpeed:-2,maxMotorForce:10});ticks(180);
+            const reversed=world.readPrismaticState(joint);
+            near(reversed.currentTranslation,-.75*ratio,.05*ratio);
+            near(reversed.maxMotorForce,10,.001);assert.ok(Math.abs(reversed.currentMotorForce)<=10.1);
+            world.setPrismaticSettings(joint,{...desc,enableMotor:false});
+            assert.equal(world.readPrismaticState(joint).enableMotor,false);
+            assert.equal(world.readPrismaticState(joint).enableLimit,false);
+            world.destroyShape(shape);assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);
+            assert.throws(()=>world.readPrismaticState(joint),/Stale/);
+            const next=world.createRopeJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:2*ratio,collideConnected:false});
+            assert.throws(()=>world.readPrismaticState(next),/prismatic joint/);
+            assert.throws(()=>world.setPrismaticSettings(next,desc),/prismatic joint/);
+            world.destroyJoint(next);world.destroyBody(a);world.destroyBody(b);
+            const c=world.createBody('static',scene(0,0)),d=world.createBody('dynamic',scene(0,0));
+            world.createPrismaticJoint(c,d,desc); // live joint on close
+        }finally{world.close();}
+    });
+
+    test('prismatic capability is optional and requires all host operations',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const limited=new Proxy(host,{get(target,key){
+            if(key==='readPrismaticState')return undefined;
+            const value=Reflect.get(target,key,target);
+            return typeof value==='function'?value.bind(target):value;
+        }});
+        const world=new Box2DV3PhysicsWorld(limited,{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(world.supportsPrismaticJoints,false);
+            assert.equal(world.supportsRevoluteJoints,true);
+            const a=world.createBody('static',scene(0,0)),b=world.createBody('dynamic',scene(0,0));
+            assert.throws(()=>world.createPrismaticJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},
+                localAxisAngle:0,collideConnected:false,enableLimit:false,lowerTranslation:0,upperTranslation:0,
+                enableMotor:false,motorSpeed:0,maxMotorForce:0}),/does not support prismatic joints/);
+            world.destroyBody(a);world.destroyBody(b);
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

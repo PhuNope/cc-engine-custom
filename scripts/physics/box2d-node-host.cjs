@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const Op = Object.freeze({
     abi: 0, createWorld: 1, destroyWorld: 2, step: 3, createBody: 4,
     createCircle: 5, createBox: 6, destroyBody: 7, destroyShape: 8,
-    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38,
+    setVelocity: 9, readBodies: 10, setGravity: 11, setAllowSleep: 12, setTransform: 13, setBodyProperty: 14, readBodyProperties: 15, applyBodyAction: 16, queryBodyVector: 17, setBodyType: 18, createConfiguredShape: 19, readShapeMaterial: 20, setShapeFilter: 21, readShapeFilter: 22, createSensorShape: 23, enableStepEvents: 24, readStepEvents: 25, readStepManifolds: 26, queryShapes: 27, createDistanceJoint: 28, destroyJoint: 29, setDistanceJointLength: 30, readDistanceJoint: 31, createRopeJoint: 32, createSpringJoint: 33, setSpringTuning: 34, readSpringTuning: 35, createRevoluteJoint: 36, setRevoluteSettings: 37, readRevoluteState: 38, createPrismaticJoint: 39, setPrismaticSettings: 40, readPrismaticState: 41,
 });
 
 function words(h) {
@@ -103,6 +103,17 @@ function loadBox2DNodeHost(addonPath) {
             assert.ok((v[0]===0||v[0]===1)&&(v[3]===0||v[3]===1));
             return {enableLimit:v[0]===1,lowerAngle:v[1],upperAngle:v[2],enableMotor:v[3]===1,
                 motorSpeed:v[4],maxMotorTorque:v[5],currentAngle:v[6],currentSpeed:v[7],currentMotorTorque:v[8]};
+        }),
+        createPrismaticJoint: (world, a, b, d) => unpack(call(Op.createPrismaticJoint, world, ...words(a), ...words(b),
+            d.localAnchorA.x, d.localAnchorA.y, d.localAnchorB.x, d.localAnchorB.y, d.localAxisAngle, d.collideConnected ? 1 : 0,
+            d.enableLimit ? 1 : 0, d.lowerTranslation, d.upperTranslation, d.enableMotor ? 1 : 0, d.motorSpeed, d.maxMotorForce), handle),
+        setPrismaticSettings: (world, joint, s) => call(Op.setPrismaticSettings, world, ...words(joint),
+            s.enableLimit ? 1 : 0, s.lowerTranslation, s.upperTranslation, s.enableMotor ? 1 : 0, s.motorSpeed, s.maxMotorForce),
+        readPrismaticState: (world, joint) => unpack(call(Op.readPrismaticState, world, ...words(joint)), v => {
+            assert.equal(v.length,9);
+            assert.ok((v[0]===0||v[0]===1)&&(v[3]===0||v[3]===1));
+            return {enableLimit:v[0]===1,lowerTranslation:v[1],upperTranslation:v[2],enableMotor:v[3]===1,
+                motorSpeed:v[4],maxMotorForce:v[5],currentTranslation:v[6],currentSpeed:v[7],currentMotorForce:v[8]};
         }),
         destroyJoint: (world, joint) => call(Op.destroyJoint, world, ...words(joint)),
         setDistanceJointLength: (world, joint, length) => call(Op.setDistanceJointLength, world, ...words(joint), length),

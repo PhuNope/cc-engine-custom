@@ -89,13 +89,13 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
     try {
-        napi_value args[22]{};
-        size_t argc = 22;
+        napi_value args[23]{};
+        size_t argc = 23;
         checked(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
         require(argc >= 1, "Missing Box2D host operation");
         const uint32_t op = read_uint(env, args[0]);
@@ -350,6 +350,31 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                 const double values[] = {static_cast<double>(s.enable_limit), s.lower_angle, s.upper_angle,
                     static_cast<double>(s.enable_motor), s.motor_speed, s.max_motor_torque,
                     state.current_angle, state.current_speed, state.current_motor_torque};
+                auto out = array(env, 9);
+                for (uint32_t i = 0; i < 9; ++i) put_number(env, out, i, values[i]);
+                return result(env, code, out);
+            }
+            case create_prismatic_joint: {
+                arity(22);
+                const ccb2_prismatic_joint_desc desc{{f(10), f(11)}, {f(12), f(13)}, f(14), u(15),
+                    {u(16), f(17), f(18), u(19), f(20), f(21)}};
+                const auto code = ccb2_create_prismatic_joint(world, h(2), h(6), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case set_prismatic_settings: {
+                arity(12);
+                const ccb2_prismatic_settings settings{u(6), f(7), f(8), u(9), f(10), f(11)};
+                return number(env, ccb2_set_prismatic_settings(world, h(2), &settings));
+            }
+            case read_prismatic_state: {
+                arity(6);
+                ccb2_prismatic_state state{};
+                const auto code = ccb2_read_prismatic_state(world, h(2), &state);
+                if (code != CCB2_OK) return result(env, code);
+                const auto& s = state.settings;
+                const double values[] = {static_cast<double>(s.enable_limit), s.lower_translation, s.upper_translation,
+                    static_cast<double>(s.enable_motor), s.motor_speed, s.max_motor_force,
+                    state.current_translation, state.current_speed, state.current_motor_force};
                 auto out = array(env, 9);
                 for (uint32_t i = 0; i < 9; ++i) put_number(env, out, i, values[i]);
                 return result(env, code, out);

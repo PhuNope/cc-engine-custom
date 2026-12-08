@@ -275,6 +275,33 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_revolute_state(ccb2_world* world, const uint
     }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_prismatic_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float ax, float ay, float bx, float by, float axis, uint32_t collide, uint32_t limit, float lower, float upper,
+    uint32_t motor, float speed, float force, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_prismatic_joint_desc desc{{ax, ay}, {bx, by}, axis, collide, {limit, lower, upper, motor, speed, force}};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_prismatic_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_prismatic_settings(ccb2_world* world, const uint32_t* joint,
+    uint32_t limit, float lower, float upper, uint32_t motor, float speed, float force) {
+    const ccb2_prismatic_settings settings{limit, lower, upper, motor, speed, force};
+    return joint ? ccb2_set_prismatic_settings(world, decode(joint), &settings) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_prismatic_state(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_prismatic_state state{};
+    const auto code = ccb2_read_prismatic_state(world, decode(joint), &state);
+    if (code == CCB2_OK) {
+        const auto& s = state.settings;
+        out[0] = static_cast<float>(s.enable_limit); out[1] = s.lower_translation; out[2] = s.upper_translation;
+        out[3] = static_cast<float>(s.enable_motor); out[4] = s.motor_speed; out[5] = s.max_motor_force;
+        out[6] = state.current_translation; out[7] = state.current_speed; out[8] = state.current_motor_force;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }
