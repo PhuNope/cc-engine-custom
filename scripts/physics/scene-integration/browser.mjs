@@ -173,6 +173,127 @@ async function qualifyEditorScene(ratio,step){
     requireNoEngineErrors('Rust scene teardown');
     check(true,'Actual Rust-exported Physics SceneAsset qualified');
 }
+// Read native parameters, not merely the Component getter backing fields.
+const jointProbes=[
+    ['Distance','readDistanceJoint',{restLength:64}],
+    ['Spring','readSpringTuning',{frequency:4,dampingRatio:.6}],
+    ['Fixed','readWeldTuning',{linearFrequency:0,angularFrequency:3,angularDampingRatio:.4}],
+    ['Hinge','readRevoluteState',{enableLimit:true,lowerAngle:-Math.PI/6,upperAngle:Math.PI/4,
+        enableMotor:true,motorSpeed:Math.PI/2,maxMotorTorque:7}],
+    ['Slider','readPrismaticState',{enableLimit:true,lowerTranslation:-32,upperTranslation:64,
+        enableMotor:true,motorSpeed:1.5,maxMotorForce:12}],
+    ['Wheel','readWheelState',{enableMotor:true,motorSpeed:Math.PI/3,maxMotorTorque:9,frequency:6,dampingRatio:.5}],
+    ['Relative','readRelativeState',{linearOffset:{x:-64,y:-576},angularOffset:Math.PI/12,maxForce:40,maxTorque:8,correctionFactor:.5}],
+];
+function assertNativeFields(actual,expected,label){
+    for(const [key,value] of Object.entries(expected)){
+        if(value!==null&&typeof value==='object')assertNativeFields(actual[key],value,label+'.'+key);
+        else check(typeof value==='number'?near(actual[key],value,.001):actual[key]===value,
+            label+'.'+key+' native value (expected '+value+', actual '+actual[key]+')');
+    }
+}
+function inspectJointPrefab(root,label){
+    const anchor=root.getChildByName('Anchor')?.getComponent(cc.RigidBody2D);
+    check(anchor&&anchor.type===cc.ERigidBody2DType.Static&&anchor.impl===null,label+' static anchor');
+    const entries=jointProbes.map(([name,read,expected],index)=>{
+        const node=root.getChildByName(name),body=node?.getComponent(cc.RigidBody2D);
+        const shape=node?.getComponent(cc.CircleCollider2D),joint=node?.getComponent(cc[name+'Joint2D']);
+        check(body&&shape&&joint&&body.type===cc.ERigidBody2DType.Dynamic
+            &&body.gravityScale===0&&shape.radius===8&&joint.connectedBody===anchor
+            &&node.position.x===64&&node.position.y===index*96
+            &&joint.connectedAnchor.x===(index<2?0:64)&&joint.connectedAnchor.y===index*96
+            &&[body,shape,joint].every(c=>c.impl===null),label+' '+name+' serialized identity and anchors');
+        return {name,body,shape,joint,read,expected};
+    });
+    const mouseNode=root.getChildByName('Mouse'),mouse=mouseNode?.getComponent(cc.MouseJoint2D);
+    check(mouse&&mouse.impl===null&&mouse.connectedBody===null&&!mouseNode.getComponent(cc.RigidBody2D)
+        &&mouse.frequency===7&&near(mouse.dampingRatio,.45,1e-7)&&mouse.maxForce===20,label+' Mouse serialized tuning and no local body');
+    return {root,anchor,entries,mouse,label};
+}
+function captureJointPrefab(pair){
+    const bodies=[captureResource(pair.anchor,pair.label+' anchor')];
+    const shapes=[],joints=[];
+    for(const entry of pair.entries){
+        bodies.push(captureResource(entry.body,pair.label+' '+entry.name+' body'));
+        shapes.push(captureResource(entry.shape,pair.label+' '+entry.name+' shape'));
+        const joint=captureResource(entry.joint,pair.label+' '+entry.name+' joint');
+        assertNativeFields(world[entry.read](joint.handle),entry.expected,joint.label);
+        joints.push({...joint,read:entry.read});
+    }
+    const mouseAdapter=pair.mouse.impl;
+    check(mouseAdapter&&mouseAdapter.impl===null,pair.label+' Mouse waits for pointer capture');
+    const handles=[...bodies,...shapes,...joints].map(resource=>resource.handle);
+    check(new Set(handles).size===22,pair.label+' owns 22 distinct persistent handles');
+    return {bodies,shapes,joints,handles,mouse:{component:pair.mouse,adapter:mouseAdapter,label:pair.label+' Mouse'}};
+}
+function verifyJointPrefabDestroyed(resources){
+    for(const resource of [...resources.bodies,...resources.shapes,...resources.joints,resources.mouse])checkDestroyed(resource);
+    for(const resource of resources.bodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' stale');
+    for(const resource of resources.shapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' stale');
+    for(const resource of resources.joints)checkStale(()=>world[resource.read](resource.handle),'joint',resource.label+' stale');
+}
+async function qualifyEditorJoints(step){
+    const prefab=await readAsset('editor-joints.prefab',cc.Prefab);
+    prefab.onLoaded();
+    const template=inspectJointPrefab(prefab.data,'Rust joint template');
+    scene=new cc.Scene('Rust all-Joint Prefab qualification');
+    const pairs=[];
+    for(const [i,policy] of [cc.Prefab.OptimizationPolicy.SINGLE_INSTANCE,cc.Prefab.OptimizationPolicy.MULTI_INSTANCE].entries()){
+        prefab.optimizationPolicy=policy;
+        const pair=inspectJointPrefab(cc.instantiate(prefab),'Rust joint instance '+i);
+        check(pair.anchor!==template.anchor&&pair.mouse!==template.mouse
+            &&pair.entries.every((entry,j)=>entry.body!==template.entries[j].body&&entry.joint!==template.entries[j].joint
+                &&entry.shape!==template.entries[j].shape),pair.label+' independent of template');
+        pair.root.setPosition(i*1024,0,0);
+        pair.root.parent=scene;
+        pair.root.active=true;
+        pairs.push(pair);
+    }
+    check(pairs[0].anchor!==pairs[1].anchor&&pairs[0].entries.every((entry,i)=>
+        entry.joint!==pairs[1].entries[i].joint&&entry.joint.connectedBody===pairs[0].anchor
+        &&pairs[1].entries[i].joint.connectedBody===pairs[1].anchor),'Rust Prefab policies isolate joint endpoints');
+    scene._load();cc.director._nodeActivator.activateNode(scene,true);cc.director._compScheduler.startPhase();
+    requireNoEngineErrors('Rust joint prefab activation');
+    const [first,second]=pairs.map(captureJointPrefab);
+    check(new Set([...first.handles,...second.handles]).size===44,'Both Rust Prefabs own 44 independent persistent handles');
+    const springA=pairs[0].entries[1].joint;
+    springA.frequency=9;
+    check(near(world.readSpringTuning(first.joints[1].handle).frequency,9,1e-6)
+        &&near(world.readSpringTuning(second.joints[1].handle).frequency,4,1e-6)
+        &&template.entries[1].joint.frequency===4,'Rust Prefab spring tuning isolated across instances and template');
+    // Use synthetic UI-plane input at the existing Input event target,
+    // not a substitute mouse adapter or a direct host joint constructor.
+    // Disable the other global mouse listener while testing one capture.
+    pairs[1].mouse.enabled=false;
+    const mouse=pairs[0].mouse,body=pairs[0].entries[0].body;
+    const point=new cc.Vec2(body.node.worldPosition.x,body.node.worldPosition.y);
+    const emit=(type,p)=>cc.input._eventTarget.emit(type,{windowId:0,simulate:false,getID:()=>91,getUILocation:()=>p});
+    emit(cc.Input.EventType.TOUCH_START,point);
+    const mouseHandle=mouse.impl.impl;
+    check(mouseHandle&&mouse.connectedBody===body,'Rust MouseJoint captures actual dynamic body');
+    const mass=world.readBodyProperties(first.bodies[1].handle).mass;
+    assertNativeFields(world.readMouseState(mouseHandle),{frequency:7,dampingRatio:.45,maxForce:20*mass,
+        target:{x:point.x,y:point.y}},'Rust Mouse native settings');
+    const target=new cc.Vec2(point.x+16,point.y+8);
+    emit(cc.Input.EventType.TOUCH_MOVE,target);
+    assertNativeFields(world.readMouseState(mouseHandle),{target:{x:target.x,y:target.y}},'Rust Mouse moved target');
+    step(2);
+    emit(cc.Input.EventType.TOUCH_END,target);
+    check(mouse.impl.impl===null&&mouse.connectedBody===null,'Rust Mouse releases capture and restores serialized reference');
+    checkStale(()=>world.readMouseState(mouseHandle),'joint','Rust Mouse transient handle stale');
+    pairs[1].mouse.enabled=true;
+    requireNoEngineErrors('Rust joint prefab step');
+    pairs[0].root.destroy();cc.CCObject._deferredDestroy();
+    verifyJointPrefabDestroyed(first);
+    for(const resource of second.joints)check(!!world[resource.read](resource.handle),resource.label+' remains live after other instance destruction');
+    scene.destroy();cc.CCObject._deferredDestroy();scene=null;
+    verifyJointPrefabDestroyed(second);
+    check(template.anchor.impl===null&&template.mouse.impl===null&&template.entries.every(entry=>
+        entry.body.impl===null&&entry.shape.impl===null&&entry.joint.impl===null),'Rust all-Joint template never owns native handles');
+    prefab.data.destroy();prefab.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Rust joint prefab teardown');
+    check(true,'Actual Rust-exported all-Joint Prefab qualified');
+}
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
@@ -407,7 +528,7 @@ async function run(){
     for(const resource of sceneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
     for(const resource of sceneShapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' handle rejected');
     await qualifyAssets(ratio,step);
-    if(config.editorBootstrap)await qualifyEditorScene(ratio,step);
+    if(config.editorBootstrap){await qualifyEditorScene(ratio,step);await qualifyEditorJoints(step);}
     const reused=[];
     for(let i=0;i<48;i++)reused.push(world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}}));
     check(new Set(reused).size===48,'Scene teardown releases all 48 resource slots');
