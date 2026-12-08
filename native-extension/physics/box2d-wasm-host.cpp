@@ -302,6 +302,32 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_prismatic_state(ccb2_world* world, const uin
     }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_weld_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float ax, float ay, float bx, float by, uint32_t collide, float linear_frequency, float linear_damping,
+    float angular_frequency, float angular_damping, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_weld_joint_desc desc{{ax, ay}, {bx, by}, collide,
+        {linear_frequency, linear_damping, angular_frequency, angular_damping}};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_weld_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_weld_tuning(ccb2_world* world, const uint32_t* joint,
+    float linear_frequency, float linear_damping, float angular_frequency, float angular_damping) {
+    const ccb2_weld_tuning tuning{linear_frequency, linear_damping, angular_frequency, angular_damping};
+    return joint ? ccb2_set_weld_tuning(world, decode(joint), &tuning) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_weld_tuning(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_weld_tuning tuning{};
+    const auto code = ccb2_read_weld_tuning(world, decode(joint), &tuning);
+    if (code == CCB2_OK) {
+        out[0] = tuning.linear_frequency; out[1] = tuning.linear_damping_ratio;
+        out[2] = tuning.angular_frequency; out[3] = tuning.angular_damping_ratio;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }

@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state, create_weld_joint, set_weld_tuning, read_weld_tuning
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -377,6 +377,30 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                     state.current_translation, state.current_speed, state.current_motor_force};
                 auto out = array(env, 9);
                 for (uint32_t i = 0; i < 9; ++i) put_number(env, out, i, values[i]);
+                return result(env, code, out);
+            }
+            case create_weld_joint: {
+                arity(19);
+                const ccb2_weld_joint_desc desc{{f(10), f(11)}, {f(12), f(13)}, u(14),
+                    {f(15), f(16), f(17), f(18)}};
+                const auto code = ccb2_create_weld_joint(world, h(2), h(6), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case set_weld_tuning: {
+                arity(10);
+                const ccb2_weld_tuning tuning{f(6), f(7), f(8), f(9)};
+                return number(env, ccb2_set_weld_tuning(world, h(2), &tuning));
+            }
+            case read_weld_tuning: {
+                arity(6);
+                ccb2_weld_tuning tuning{};
+                const auto code = ccb2_read_weld_tuning(world, h(2), &tuning);
+                if (code != CCB2_OK) return result(env, code);
+                auto out = array(env, 4);
+                put_number(env, out, 0, tuning.linear_frequency);
+                put_number(env, out, 1, tuning.linear_damping_ratio);
+                put_number(env, out, 2, tuning.angular_frequency);
+                put_number(env, out, 3, tuning.angular_damping_ratio);
                 return result(env, code, out);
             }
             case destroy_joint:

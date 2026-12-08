@@ -70,6 +70,10 @@ export interface Box2DV3Host<W extends object> {
         desc: Box2DV3PrismaticJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
     setPrismaticSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3PrismaticSettings): number;
     readPrismaticState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3PrismaticState>;
+    createWeldJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
+        desc: Box2DV3WeldJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
+    setWeldTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3WeldTuning): number;
+    readWeldTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WeldTuning>;
     destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
     setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
@@ -162,6 +166,15 @@ export interface Box2DV3PrismaticState extends Box2DV3PrismaticSettings {
     readonly currentSpeed: number;
     readonly currentMotorForce: number;
 }
+/** Independent linear/angular frequency in Hz (zero = rigid) and dimensionless damping. */
+export interface Box2DV3WeldTuning {
+    readonly linearFrequency: number;
+    readonly linearDampingRatio: number;
+    readonly angularFrequency: number;
+    readonly angularDampingRatio: number;
+}
+export interface Box2DV3WeldJointDesc extends Box2DV3JointAnchors, Box2DV3WeldTuning {}
+
 export interface Box2DV3SpringTuning {
     readonly frequency: number;
     readonly dampingRatio: number;
@@ -254,7 +267,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic';
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld';
     readonly native: Box2DV3NativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -600,6 +613,59 @@ export class Box2DV3HostWorld<W extends object> {
                     return Object.freeze({ ...settings, lowerTranslation: settings.lowerTranslation * this.scale,
                         upperTranslation: settings.upperTranslation * this.scale, currentTranslation,
                         currentSpeed: state.currentSpeed, currentMotorForce: state.currentMotorForce });
+                });
+            });
+            return result!;
+        });
+    }
+
+    get supportsWeldJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createWeldJoint === 'function'
+            && typeof this.host.setWeldTuning === 'function' && typeof this.host.readWeldTuning === 'function';
+    }
+
+    private weldTuning (tuning: Box2DV3WeldTuning): Box2DV3WeldTuning {
+        check(tuning, 'Missing Box2D weld tuning');
+        return { linearFrequency: scalar(tuning.linearFrequency, 0, 1000, 'weld linear frequency'),
+            linearDampingRatio: scalar(tuning.linearDampingRatio, 0, 10, 'weld linear damping ratio'),
+            angularFrequency: scalar(tuning.angularFrequency, 0, 1000, 'weld angular frequency'),
+            angularDampingRatio: scalar(tuning.angularDampingRatio, 0, 10, 'weld angular damping ratio') };
+    }
+
+    createWeldJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3WeldJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsWeldJoints, 'Box2D host does not support weld joints');
+            const native = { ...this.jointAnchors(desc), ...this.weldTuning(desc) };
+            return this.createJointResource(bodyA, bodyB, 'weld', 'createWeldJoint',
+                (world, a, b) => this.host.createWeldJoint!(world, a, b, native));
+        });
+    }
+
+    private requireWeld (joint: PhysicsHandle): void {
+        check(this.supportsWeldJoints, 'Box2D host does not support weld joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'weld', 'Expected Box2D weld joint handle');
+        });
+    }
+
+    setWeldTuning (joint: PhysicsHandle, tuning: Box2DV3WeldTuning): void {
+        this.run(() => {
+            this.requireWeld(joint);
+            const value = this.weldTuning(tuning);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setWeldTuning', () => {
+                this.status(this.host.setWeldTuning!(world, resource.native, value), 'setWeldTuning');
+            }));
+        });
+    }
+
+    readWeldTuning (joint: PhysicsHandle): Box2DV3WeldTuning {
+        return this.run(() => {
+            this.requireWeld(joint);
+            let result: Box2DV3WeldTuning | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readWeldTuning', () => {
+                    const value = this.value(this.host.readWeldTuning!(world, resource.native), 'readWeldTuning');
+                    return Object.freeze(this.weldTuning(value));
                 });
             });
             return result!;

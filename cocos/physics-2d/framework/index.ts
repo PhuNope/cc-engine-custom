@@ -129,3 +129,4 @@ export { Box2DV3HingeJoint } from '../box2d-v3/hinge-joint';
 export type { Box2DV3JointAnchors, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState } from '../box2d-v3/host-world';
 export type { Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState } from '../box2d-v3/host-world';
 export { Box2DV3SliderJoint } from '../box2d-v3/slider-joint';
+export type { Box2DV3WeldJointDesc, Box2DV3WeldTuning } from '../box2d-v3/host-world';

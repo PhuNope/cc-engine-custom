@@ -1084,6 +1084,91 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('weld transport preserves independent linear and angular tuning',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},collideConnected:false,
+            linearFrequency:1,linearDampingRatio:.8,angularFrequency:0,angularDampingRatio:.5};
+        const rigidTuning={linearFrequency:0,linearDampingRatio:.5,angularFrequency:0,angularDampingRatio:.5};
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            assert.equal(world.supportsWeldJoints,true);
+            const a=world.createBody('static',scene(0,0)),b=world.createBody('dynamic',scene(0,0));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setGravity({x:0,y:-10});
+            assert.throws(()=>world.createWeldJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createWeldJoint(a,b,{...desc,angularFrequency:NaN}),/angular frequency/);
+            const joint=world.createWeldJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.readDistanceJoint(joint),/distance joint/);
+            assert.throws(()=>world.readSpringTuning(joint),/spring joint/);
+            assert.throws(()=>world.readRevoluteState(joint),/revolute joint/);
+            assert.throws(()=>world.readPrismaticState(joint),/prismatic joint/);
+            ticks(180);
+            const y=world.readBody(b).position.y;
+            assert.ok(y<-.1*ratio&&y>-.5*ratio);
+            const tuning=world.readWeldTuning(joint);
+            assert.ok(Object.isFrozen(tuning));
+            near(tuning.linearFrequency,1,.001);near(tuning.linearDampingRatio,.8,.001);
+            near(tuning.angularFrequency,0,.001);near(tuning.angularDampingRatio,.5,.001);
+            assert.throws(()=>world.setWeldTuning(joint,{...rigidTuning,angularDampingRatio:-1}),/angular damping/);
+            near(world.readWeldTuning(joint).linearFrequency,1,.001);
+            world.setWeldTuning(joint,rigidTuning);ticks(180);
+            near(world.readBody(b).position.y,0,.05*ratio);
+            world.destroyShape(shape);assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);assert.throws(()=>world.readWeldTuning(joint),/Stale/);
+            const rope=world.createRopeJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:ratio,collideConnected:false});
+            assert.throws(()=>world.readWeldTuning(rope),/weld joint/);
+            assert.throws(()=>world.setWeldTuning(rope,rigidTuning),/weld joint/);
+            world.destroyJoint(rope);world.destroyBody(a);world.destroyBody(b);
+            const c=world.createBody('static',scene(0,0)),d=world.createBody('dynamic',scene(ratio/2,0));
+            world.createCircle(d,ratio/4,1);
+            const angular=world.createWeldJoint(c,d,{...desc,localAnchorB:{x:-ratio/2,y:0},
+                linearFrequency:0,angularFrequency:1,angularDampingRatio:.8});
+            ticks(180);
+            const pose=world.readBody(d);
+            assert.ok(Math.sin(pose.angle)<-.05);
+            near(pose.position.x,ratio/2*Math.cos(pose.angle),.05*ratio);
+            near(pose.position.y,ratio/2*Math.sin(pose.angle),.05*ratio);
+            world.setWeldTuning(angular,rigidTuning);ticks(180);
+            near(world.readBody(d).angle,0,.05);
+            near(world.readBody(d).position.x,ratio/2,.05*ratio);
+            near(world.readBody(d).position.y,0,.05*ratio);
+            // Close with a live weld and shape to exercise child-first ownership.
+        }finally{world.close();}
+    });
+
+    test('weld capability is independent and requires all host operations',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const facade=omitted=>new Proxy({},{get(_target,key){
+            if(omitted.includes(key))return undefined;
+            const value=Reflect.get(host,key,host);
+            return typeof value==='function'?value.bind(host):value;
+        }});
+        const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},collideConnected:false,
+            linearFrequency:0,linearDampingRatio:.5,angularFrequency:0,angularDampingRatio:.5};
+        const missing=new Box2DV3PhysicsWorld(facade(['readWeldTuning']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(missing.supportsWeldJoints,false);
+            assert.equal(missing.supportsPrismaticJoints,true);
+            const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
+            assert.throws(()=>missing.createWeldJoint(a,b,desc),/does not support weld joints/);
+        }finally{missing.close();}
+        const independent=new Box2DV3PhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint']),
+            {capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(independent.supportsDistanceJoints,false);
+            assert.equal(independent.supportsRevoluteJoints,false);
+            assert.equal(independent.supportsPrismaticJoints,false);
+            assert.equal(independent.supportsWeldJoints,true);
+            const a=independent.createBody('static',scene(0,0)),b=independent.createBody('dynamic',scene(0,0));
+            const joint=independent.createWeldJoint(a,b,desc);
+            near(independent.readWeldTuning(joint).angularDampingRatio,.5,.001);
+        }finally{independent.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();
