@@ -48,7 +48,10 @@ try {
     const engineURL=name=>'/engine/'+name.replace(/^\.\//,'');
     const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([k,v])=>[k,engineURL(v)]));
     const config=JSON.stringify({ entry:engineURL(entry) });
-    const html='<!doctype html><meta charset="utf-8"><body>Running actual engine physics scene test'
+    // PAL ScreenAdapter resolves these real DOM elements during ESM evaluation.
+    const html='<!doctype html><meta charset="utf-8"><body>'
+        +'<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>'
+        +'<p>Running actual engine physics scene test</p>'
         +'<script type="importmap">'+JSON.stringify({imports:aliases}).replace(/</g,'\\u003c')+'</script>'
         +'<script type="module" src="/browser.mjs"></script>';
     let receive, reject;
