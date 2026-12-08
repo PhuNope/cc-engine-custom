@@ -105,6 +105,18 @@ function status (n: number): number {
     return n;
 }
 
+/** Decode one little-endian ABI row without capturing a loop-local index.
+ * Keep the layout in one place and avoid block-scoping transforms of closures
+ * in the Engine's ccbuild/Babel pipeline. */
+function decodeBodyState (view: DataView, offset: number): Physics2DNativeState {
+    return {
+        position: { x: view.getFloat32(offset, true), y: view.getFloat32(offset + 4, true) },
+        velocity: { x: view.getFloat32(offset + 8, true), y: view.getFloat32(offset + 12, true) },
+        cosine: view.getFloat32(offset + 16, true),
+        sine: view.getFloat32(offset + 20, true),
+    };
+}
+
 /** Single-threaded portable host. All scratch allocations are synchronous and
  * freed in finally. Views are reacquired after allocations and solver calls,
  * since memory growth invalidates old ArrayBuffer views. */
@@ -637,16 +649,15 @@ export class Box2DWasmHost implements Physics2DHost<Box2DWasmContext> {
                 return code === 0 ? { status: code, value: [] } : { status: code };
             }
             return this.scratch(count * HANDLE_BYTES, input => this.scratch(count * STATE_BYTES, output => {
-                for (let i = 0; i < count; i++) this.writeHandle(input + i * HANDLE_BYTES, bodies[i]);
+                for (let handleIndex = 0; handleIndex < count; handleIndex++) {
+                    this.writeHandle(input + handleIndex * HANDLE_BYTES, bodies[handleIndex]);
+                }
                 const code = status(this.module._ccb2w_read_bodies(pointer, input, count, output));
                 if (code !== 0) return { status: code };
                 const v = this.view(output, count * STATE_BYTES);
                 const states: Physics2DNativeState[] = [];
-                for (let i = 0; i < count; i++) {
-                    const offset = i * STATE_BYTES;
-                    const get = (word: number): number => v.getFloat32(offset + word * 4, true);
-                    states.push({ position: { x: get(0), y: get(1) }, velocity: { x: get(2), y: get(3) },
-                        cosine: get(4), sine: get(5) });
+                for (let stateIndex = 0; stateIndex < count; stateIndex++) {
+                    states.push(decodeBodyState(v, stateIndex * STATE_BYTES));
                 }
                 return { status: code, value: states };
             }));

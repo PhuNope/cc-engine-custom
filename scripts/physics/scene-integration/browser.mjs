@@ -48,6 +48,27 @@ async function run(){
             'Compiled bridge '+type+' body pose roundtrip');
         world.destroyBody(probe);
     }
+    // Verify nonzero rows, distinct poses/angles and velocities through the
+    // actual bundled batch read path. No solver step is needed for this check.
+    const expected=[
+        {position:{x:3*ratio,y:5*ratio},angle:.3,velocity:{x:ratio,y:-2*ratio}},
+        {position:{x:-4*ratio,y:7*ratio},angle:-.6,velocity:{x:-3*ratio,y:ratio}},
+    ];
+    const written=[];
+    const probes=expected.map((value,index)=>world.createBody('dynamic',{
+        readPose:()=>value,
+        writePose:pose=>{written[index]=pose;},
+    }));
+    probes.forEach((handle,index)=>world.setVelocity(handle,expected[index].velocity));
+    world.syncPhysicsToScene();
+    for(let index=0;index<probes.length;index++){
+        const pose=written[index],target=expected[index],state=world.readBody(probes[index]);
+        check(pose&&near(pose.position.x,target.position.x,.001*ratio)
+            &&near(pose.position.y,target.position.y,.001*ratio)&&near(pose.angle,target.angle,.001)
+            &&near(state.velocity.x,target.velocity.x,.001*ratio)&&near(state.velocity.y,target.velocity.y,.001*ratio),
+            'Compiled bridge batch row '+index+' position, rotation and velocity');
+    }
+    probes.forEach(handle=>world.destroyBody(handle));
     requireNoEngineErrors('Compiled bridge preflight');
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};
     scene=new cc.Scene('Physics qualification');

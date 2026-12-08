@@ -203,7 +203,10 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
                 try { this.hostWorld.destroyBody(body); this.bodies.delete(body); }
                 catch (cleanupError) {
                     this.phase = 'faulted';
-                    throw new Error('Box2D body attach failed: ' + String(error) + '; rollback failed: ' + String(cleanupError));
+                    // Retain the original stack even if fail-closed rollback cannot run.
+                    const original = error instanceof Error ? error.stack || error.message : String(error);
+                    const rollback = cleanupError instanceof Error ? cleanupError.stack || cleanupError.message : String(cleanupError);
+                    throw new Error('Box2D body attach failed: ' + original + '; rollback failed: ' + rollback);
                 }
                 throw error;
             }
