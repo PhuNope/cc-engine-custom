@@ -167,21 +167,43 @@ async function run(){
     }
     check(missing&&cc.selector.physicsWorld===null,'Configured backend without provider fails before world creation');
     const count=cc.listPhysics2DBackends().length;
-    cc.installBox2DWasmStartup({factory,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
-    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',{...startupConfig,expectedManifestSha256:'0'.repeat(64)});
+    let selectedConfig=startupConfig;
+    if(config.editorBootstrap){
+        const {preparePhysicsPlayer}=await import('/physics-player-bootstrap.mjs');
+        const original={overrideSettings:{physics:{gravity:{x:0,y:-10}},launch:{testSentinel:true}}};
+        const prepared=preparePhysicsPlayer(cc,original,{allowLoopbackHttp:true});
+        const physics=prepared.overrideSettings.physics;
+        selectedConfig=physics.box2DWasm;
+        check(physics.backend2D===cc.BOX2D_COMPONENT_BACKEND_ID
+            &&selectedConfig.baseUrl===new URL('/physics/',location.href).href
+            &&selectedConfig.expectedManifestSha256===config.manifestSha256
+            &&selectedConfig.capacity===48&&selectedConfig.solverSubsteps===4
+            &&selectedConfig.timeoutMs===30000&&physics.gravity.y===-10
+            &&prepared.overrideSettings.launch.testSentinel===true
+            &&original.overrideSettings.physics.backend2D===undefined,
+            'Actual Editor bootstrap prepared Engine settings');
+        await cc.settings.init('',prepared.overrideSettings);
+    }else{
+        cc.installBox2DWasmStartup({factory,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
+    }
+    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',{...selectedConfig,expectedManifestSha256:'0'.repeat(64)});
     let badDigest=false;
     try{await cc.game.onPreSubsystemInitDelegate.dispatch();}catch(error){
         badDigest=error instanceof Error&&error.message==='Physics manifest integrity mismatch';
     }
     check(badDigest&&factoryCalls===0&&cc.listPhysics2DBackends().length===count&&cc.selector.physicsWorld===null,
         'Failed settings startup leaves registry and world unchanged');
-    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',startupConfig);
+    cc.settings.overrideSettings(cc.SettingsCategory.PHYSICS,'box2DWasm',selectedConfig);
     // Drive the real awaited Game delegate without initializing renderer.
     await Promise.all([cc.game.onPreSubsystemInitDelegate.dispatch(),cc.game.onPreSubsystemInitDelegate.dispatch()]);
-    check(factoryCalls===1&&cc.listPhysics2DBackends().length===count+1&&cc.selector.id===cc.BOX2D_COMPONENT_BACKEND_ID,
+    // The exported bootstrap owns its factory; the runner independently
+    // counts its exact package requests. The direct path counts invocations.
+    const expectedFactoryCalls=config.editorBootstrap?0:1;
+    check(factoryCalls===expectedFactoryCalls&&cc.listPhysics2DBackends().length===count+1&&cc.selector.id===cc.BOX2D_COMPONENT_BACKEND_ID,
         'Runtime loader verified package and initialized real host');
     await cc.game.onPreSubsystemInitDelegate.dispatch();
-    check(factoryCalls===1&&cc.selector.physicsWorld===null,'Startup delegate coalesces and does not create world');
+    check(factoryCalls===expectedFactoryCalls&&cc.listPhysics2DBackends().length===count+1
+        &&cc.selector.physicsWorld===null,'Startup delegate coalesces and does not create world');
     check(cc.selector.physicsWorld===null,'Explicit backend selected before world initialization');
     cc.PhysicsSystem2D.constructAndRegister();
     system=cc.PhysicsSystem2D.instance;world=system.physicsWorld;
@@ -354,6 +376,7 @@ async function run(){
     checkStale(()=>world.readShapeFilter(shapeResource.handle),'shape','Moving collider remains stale after capacity reuse');
     for(const resource of reused)world.destroyBody(resource);
     world.close();world=null;
+    if(config.editorBootstrap)check(true,'Actual Editor package simulation qualified');
 }
 let result;
 try{await run();requireNoEngineErrors('Scene qualification');result={status:'pass',checks};}

@@ -20,9 +20,31 @@ const digest = process.env.COCOS_BOX2D_WASM_MANIFEST_SHA256;
 assert.ok(chrome && packageRoot && digest, 'Explicit Chrome, solver package and trusted manifest digest required');
 const { files } = verifyPackage(packageRoot, digest);
 files.set('manifest.json',await readFile(resolve(packageRoot,'manifest.json')));
+const editorOutput=process.env.COCOS_PHYSICS_EDITOR_OUTPUT;
+const editorFiles=new Map();
+if(editorOutput){
+    const exported=verifyPackage(resolve(editorOutput,'physics'),digest);
+    for(const [name,bytes] of exported.files){
+        assert.deepEqual(bytes,files.get(name),'Editor changed solver file '+name);
+    }
+    assert.deepEqual(await readFile(resolve(editorOutput,'physics/manifest.json')),files.get('manifest.json'));
+    for(const name of ['physics-player-bootstrap.mjs','physics-settings.json']){
+        const file=resolve(editorOutput,name);
+        const info=await stat(file);
+        assert.ok(info.isFile()&&info.size>0&&info.size<=65536,'Invalid Editor output '+name);
+        editorFiles.set(name,await readFile(file));
+    }
+    const exportedSettings=JSON.parse(editorFiles.get('physics-settings.json').toString('utf8'));
+    assert.deepEqual(exportedSettings,{physics:{backend2D:'cocos.box2d-v3-components',box2DWasm:{
+        baseUrl:'./physics/',expectedManifestSha256:digest,capacity:48,solverSubsteps:4,timeoutMs:30000,
+    }}},'Editor settings contract mismatch');
+    // Serve the verified published output rather than original source bytes.
+    for(const [name,bytes] of exported.files)files.set(name,bytes);
+    files.set('manifest.json',await readFile(resolve(editorOutput,'physics/manifest.json')));
+}
 const temp = await mkdtemp(resolve(tmpdir(), 'cocos-physics-scene-'));
 const out = resolve(temp,'engine');
-let server, browser, deadline, stderr = '', wasmRequests = 0;
+let server, browser, deadline, stderr = '', wasmRequests = 0, editorWasmRequests = 0, bootstrapRequests = 0;
 
 function inside(root, name) {
     const file = resolve(root, name), rel = relative(root, file);
@@ -48,7 +70,7 @@ try {
     await stat(inside(out,entry));
     const engineURL=name=>'/engine/'+name.replace(/^\.\//,'');
     const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([k,v])=>[k,engineURL(v)]));
-    const config=JSON.stringify({ entry:engineURL(entry),manifestSha256:digest });
+    const config=JSON.stringify({ entry:engineURL(entry),manifestSha256:digest,editorBootstrap:!!editorOutput });
     // PAL ScreenAdapter resolves these real DOM elements during ESM evaluation.
     const html='<!doctype html><meta charset="utf-8"><body>'
         +'<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>'
@@ -69,10 +91,20 @@ try {
             res.setHeader('Cache-Control','no-store');
             if(url.pathname==='/'){res.setHeader('Content-Type','text/html');res.end(html);return;}
             if(url.pathname==='/config.json'){res.setHeader('Content-Type','application/json');res.end(config);return;}
-            if(url.pathname.startsWith('/solver/')){
-                const name=url.pathname.slice(8), bytes=files.get(name);
+            const editorFile=editorFiles.get(url.pathname.slice(1));
+            if(editorFile){
+                if(url.pathname==='/physics-player-bootstrap.mjs')bootstrapRequests++;
+                res.setHeader('Content-Type',mime[extname(url.pathname)]);res.end(editorFile);return;
+            }
+            const prefix=url.pathname.startsWith('/solver/')?'/solver/':
+                editorOutput&&url.pathname.startsWith('/physics/')?'/physics/':null;
+            if(prefix){
+                const name=url.pathname.slice(prefix.length), bytes=files.get(name);
                 if(!bytes){res.writeHead(404).end();return;}
-                if(name.endsWith('.wasm'))wasmRequests++;
+                if(name.endsWith('.wasm')){
+                    wasmRequests++;
+                    if(prefix==='/physics/')editorWasmRequests++;
+                }
                 res.setHeader('Content-Type',mime[extname(name)]||'text/plain');res.end(bytes);return;
             }
             const assetFixture=url.pathname==='/fixtures/physics.scene'?'physics.scene':
@@ -107,6 +139,12 @@ try {
     assert.ok(result.checks.includes('Runtime bounded package transport completed'),'Missing transport qualification');
     assert.ok(result.checks.includes('Startup delegate coalesces and does not create world'),'Missing settings startup qualification');
     assert.equal(wasmRequests,2,'Expected two explicit bounded WASM fetches (tamper probe and startup), no factory refetch');
+    if(editorOutput){
+        assert.ok(result.checks.includes('Actual Editor bootstrap prepared Engine settings'),'Missing actual Editor bootstrap qualification');
+        assert.ok(result.checks.includes('Actual Editor package simulation qualified'),'Missing actual Editor runtime qualification');
+        assert.equal(bootstrapRequests,1,'Expected exactly one published Editor bootstrap import');
+        assert.equal(editorWasmRequests,1,'Expected one WASM fetch from Editor package URL');
+    }
 }finally{
     clearTimeout(deadline);
     if(browser){stop('SIGTERM');await new Promise(ok=>setTimeout(ok,300));stop('SIGKILL');}

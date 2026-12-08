@@ -54,7 +54,7 @@ jobs:
 
   wasm-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -119,6 +119,30 @@ jobs:
       - name: Generate Engine debug info
         run: npm run build:debug-infos
       - name: Actual Engine scene graph and physics qualification
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: node scripts/physics/scene-integration/run.mjs
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: PhuNope/cocos-editor-rust
+          ref: da5060079b2776f02fbe69e9447844679146c15d
+          path: .physics-editor
+          persist-credentials: false
+      - name: Install pinned Rust Editor host toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          rustup toolchain install 1.100.1 --profile minimal
+          rustc +1.100.1 --version --verbose
+      - name: Export real solver through production Rust staged Web build
+        run: |
+          cargo +1.100.1 run --locked --manifest-path .physics-editor/Cargo.toml --features eframe/x11 --example export_physics_player -- "$RUNNER_TEMP/cocos-physics-player-project" "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256"
+          output="$RUNNER_TEMP/cocos-physics-player-project/build/web"
+          test -f "$output/physics-player-bootstrap.mjs"
+          test -f "$output/physics-settings.json"
+          echo "COCOS_PHYSICS_EDITOR_OUTPUT=$output" >> "$GITHUB_ENV"
+      - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
         run: node scripts/physics/scene-integration/run.mjs
