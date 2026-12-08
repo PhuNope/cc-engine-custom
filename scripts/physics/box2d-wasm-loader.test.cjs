@@ -7,7 +7,9 @@ const {stripTypeScriptTypes}=require('node:module');
 const {createHash,webcrypto}=require('node:crypto');
 const source=name=>readFileSync(resolve(__dirname,'../../cocos/physics-2d/box2d-v3',name),'utf8');
 const url=code=>'data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code,{mode:'transform'})).toString('base64');
-const runtime=import(url(source('wasm-loader.ts').replace("from './wasm-host';",'from '+JSON.stringify(url(source('wasm-host.ts')))+';')));
+const loaderUrl=url(source('wasm-loader.ts').replace("from './wasm-host';",'from '+JSON.stringify(url(source('wasm-host.ts')))+';'));
+const runtime=import(loaderUrl);
+const transport=import(url(source('wasm-transport.ts').replace("from './wasm-loader';",'from '+JSON.stringify(loaderUrl)+';')));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const wasm=Uint8Array.of(0,97,115,109,1,0,0,0);
 function fixture(change=()=>{},binary=wasm){
@@ -44,5 +46,63 @@ test('snapshots inputs before await, passes verified bytes to factory and reject
     },webcrypto.subtle);
     input.manifest.fill(0);input.wasm.fill(0);
     await assert.rejects(pending,/Unsupported Box2D WASM ABI/);
+    assert.equal(calls,1);
+});
+
+const baseUrl='https://physics.example.test/package/';
+const optionsFor=input=>({baseUrl,expectedManifestSha256:input.expectedManifestSha256});
+function streamed(bytes){
+    return new Response(new ReadableStream({start(controller){
+        const middle=Math.floor(bytes.length/2);
+        controller.enqueue(bytes.slice(0,middle));controller.enqueue(bytes.slice(middle));controller.close();
+    }}));
+}
+test('bounded transport authenticates manifest before downloading exact WASM bytes',async()=>{
+    const {downloadBox2DWasmPackage}=await transport;
+    const input=fixture(),calls=[];
+    const downloaded=await downloadBox2DWasmPackage(optionsFor(input),async (url,init)=>{
+        calls.push(url);assert.equal(init.redirect,'error');assert.equal(init.credentials,'omit');
+        assert.equal(init.cache,'no-store');assert.equal(init.referrerPolicy,'no-referrer');
+        return streamed(calls.length===1?input.manifest:input.wasm);
+    },webcrypto.subtle);
+    assert.deepEqual(calls,[baseUrl+'manifest.json',baseUrl+'cocos-box2d-wasm-host.wasm']);
+    assert.deepEqual(downloaded,input);
+    for(const bad of [{...input,expectedManifestSha256:'0'.repeat(64)},fixture(m=>{m.abiVersion=2;})]){
+        let count=0;
+        await assert.rejects(downloadBox2DWasmPackage(optionsFor(bad),async()=>{count++;return streamed(bad.manifest);},webcrypto.subtle),
+            /manifest integrity|metadata/);
+        assert.equal(count,1);
+    }
+});
+test('transport rejects redirects, oversized or truncated decoded streams and unsafe origins',async()=>{
+    const {downloadBox2DWasmPackage}=await transport;
+    const input=fixture(),options=optionsFor(input);
+    for(const badUrl of ['http://example.test/','https://user:password@example.test/','https://example.test/path','https://example.test/?q=1','http://127.0.0.1/']){
+        await assert.rejects(downloadBox2DWasmPackage({...options,baseUrl:badUrl},()=>assert.fail('unsafe URL fetched'),webcrypto.subtle),/HTTPS/);
+    }
+    await assert.rejects(downloadBox2DWasmPackage(options,async()=>new Response(null,{status:302}),webcrypto.subtle),/HTTP response/);
+    await assert.rejects(downloadBox2DWasmPackage(options,async()=>streamed(new Uint8Array(65537)),webcrypto.subtle),/byte limit/);
+    for(const bytes of [new Uint8Array(9),new Uint8Array(7)]){
+        let count=0;
+        await assert.rejects(downloadBox2DWasmPackage(options,async()=>streamed(++count===1?input.manifest:bytes),webcrypto.subtle),/byte limit|Truncated/);
+        assert.equal(count,2);
+    }
+});
+test('transport cancellation and timeout abort request without fallback',async()=>{
+    const {downloadBox2DWasmPackage}=await transport;
+    const input=fixture(),options=optionsFor(input),controller=new AbortController();
+    controller.abort();
+    await assert.rejects(downloadBox2DWasmPackage({...options,signal:controller.signal},()=>assert.fail('aborted request fetched'),webcrypto.subtle),/cancelled/);
+    const pendingFetch=async(url,{signal})=>new Promise((resolve,reject)=>{
+        signal.addEventListener('abort',()=>reject(Error('aborted')), {once:true});
+    });
+    await assert.rejects(downloadBox2DWasmPackage({...options,timeoutMs:5},pendingFetch,webcrypto.subtle),/timed out/);
+    const active=new AbortController();
+    const pending=downloadBox2DWasmPackage({...options,signal:active.signal},pendingFetch,webcrypto.subtle);
+    active.abort();
+    await assert.rejects(pending,/cancelled/);
+    let calls=0;
+    await assert.rejects(downloadBox2DWasmPackage({...options,baseUrl:'http://127.0.0.1:1234/solver/',allowLoopbackHttp:true},
+        async()=>{calls++;return new Response(null,{status:404});},webcrypto.subtle),/HTTP response/);
     assert.equal(calls,1);
 });

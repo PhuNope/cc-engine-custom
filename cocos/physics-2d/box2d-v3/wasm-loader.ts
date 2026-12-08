@@ -11,7 +11,7 @@ export interface Physics2DWasmPackageInput {
     readonly wasm: Uint8Array;
 }
 const SHA = /^[0-9a-f]{64}$/;
-const MAX_MANIFEST = 64 * 1024;
+export const MAX_PHYSICS_MANIFEST_BYTES = 64 * 1024;
 const MAX_WASM = 32 * 1024 * 1024;
 const FILES = ['cocos-box2d-wasm-host.mjs', 'cocos-box2d-wasm-host.wasm', 'LICENSE.box2d'];
 function check (condition: unknown, message: string): asserts condition {
@@ -36,18 +36,12 @@ async function sha256 (bytes: Uint8Array, crypto: SubtleCrypto): Promise<string>
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Verify the exact manifest and WASM snapshot before calling trusted glue.
- * This is integrity admission, not signature/rollback verification or
- * verification of the executing JavaScript factory. No registry mutations,
- * implicit download, legacy fallback or world creation. */
-export async function loadBox2DWasmHost (input: Physics2DWasmPackageInput,
-    factory: Physics2DWasmFactory, crypto: SubtleCrypto): Promise<Box2DWasmHost> {
-    const expected = input.expectedManifestSha256;
+/** @engineInternal Authenticate metadata before transport allocates WASM bytes. */
+export async function inspectBox2DWasmManifest (bytes: Uint8Array, expected: string,
+    crypto: SubtleCrypto): Promise<{ readonly bytes: number; readonly sha256: string }> {
     check(digestString(expected), 'Trusted physics manifest SHA-256 required');
-    check(typeof factory === 'function' && crypto && typeof crypto.digest === 'function', 'Physics factory and crypto required');
-    // Copy both untrusted byte arrays before the first asynchronous boundary.
-    const manifestBytes = copy(input.manifest, MAX_MANIFEST);
-    const wasm = copy(input.wasm, MAX_WASM);
+    check(crypto && typeof crypto.digest === 'function', 'Physics crypto required');
+    const manifestBytes = copy(bytes, MAX_PHYSICS_MANIFEST_BYTES);
     check(await sha256(manifestBytes, crypto) === expected, 'Physics manifest integrity mismatch');
     const manifest = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes)), [
         'version', 'backend', 'solverVersion', 'abiVersion', 'target', 'toolchain', 'sourceCommit',
@@ -63,17 +57,32 @@ export async function loadBox2DWasmHost (input: Physics2DWasmPackageInput,
     const files = manifest.files;
     check(Array.isArray(files) && files.length === FILES.length, 'Invalid physics package inventory');
     let wasmDigest = '';
+    let wasmBytes = 0;
     for (let fileIndex = 0; fileIndex < FILES.length; fileIndex++) {
         const file = record(files[fileIndex], ['path', 'bytes', 'sha256']);
         check(file.path === FILES[fileIndex] && typeof file.bytes === 'number'
             && Number.isSafeInteger(file.bytes) && file.bytes > 0 && file.bytes <= MAX_WASM
             && digestString(file.sha256), 'Invalid physics package file record');
         if (file.path === FILES[1]) {
-            check(file.bytes === wasm.length, 'Physics WASM size mismatch');
+            wasmBytes = file.bytes;
             wasmDigest = file.sha256;
         }
     }
-    check(await sha256(wasm, crypto) === wasmDigest, 'Physics WASM integrity mismatch');
+    return Object.freeze({ bytes: wasmBytes, sha256: wasmDigest });
+}
+
+/** Verify exact manifest and WASM snapshots before calling trusted glue.
+ * No registry mutations, implicit download, legacy fallback or world creation. */
+export async function loadBox2DWasmHost (input: Physics2DWasmPackageInput,
+    factory: Physics2DWasmFactory, crypto: SubtleCrypto): Promise<Box2DWasmHost> {
+    const expected = input.expectedManifestSha256;
+    check(digestString(expected), 'Trusted physics manifest SHA-256 required');
+    check(typeof factory === 'function' && crypto && typeof crypto.digest === 'function', 'Physics factory and crypto required');
+    const manifestBytes = copy(input.manifest, MAX_PHYSICS_MANIFEST_BYTES);
+    const wasm = copy(input.wasm, MAX_WASM);
+    const entry = await inspectBox2DWasmManifest(manifestBytes, expected, crypto);
+    check(entry.bytes === wasm.length, 'Physics WASM size mismatch');
+    check(await sha256(wasm, crypto) === entry.sha256, 'Physics WASM integrity mismatch');
     check(WebAssembly.validate(wasm), 'Invalid physics WASM binary');
     const module = await factory({ wasmBinary: wasm });
     return new Box2DWasmHost(module);

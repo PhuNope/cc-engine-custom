@@ -142,3 +142,6 @@ export { Box2DRelativeJoint } from '../box2d-v3/relative-joint';
 
 export { loadBox2DWasmHost } from '../box2d-v3/wasm-loader';
 export type { Physics2DWasmFactory, Physics2DWasmPackageInput } from '../box2d-v3/wasm-loader';
+
+export { downloadBox2DWasmPackage } from '../box2d-v3/wasm-transport';
+export type { Physics2DWasmDownloadOptions } from '../box2d-v3/wasm-transport';
