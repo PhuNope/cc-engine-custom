@@ -42,7 +42,13 @@ jobs:
       - name: Configure isolated scalar native smoke
         run: cmake -S native-extension/physics -B .physics-build -DCMAKE_BUILD_TYPE=Release "-DCOCOS_PHYSICS_BUILD_NODE_HOST=${{ runner.os == 'Linux' }}" "-DCOCOS_PHYSICS_SOURCE_DIR=${{ github.workspace }}/.physics-prepared"
       - run: cmake --build .physics-build --config Release --parallel 2
+      - name: Install pinned component integration compiler
+        if: runner.os == 'Linux'
+        working-directory: scripts/physics/component-integration
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
       - run: ctest --test-dir .physics-build -C Release --output-on-failure -E box2d-query-index-benchmark
+        env:
+          COCOS_PHYSICS_COMPONENT_INTEGRATION: ${{ runner.os == 'Linux' && '1' || '0' }}
       - name: Query index parity and benchmark metrics
         run: ctest --test-dir .physics-build -C Release --verbose -R box2d-query-index-benchmark
 
@@ -85,7 +91,12 @@ jobs:
           emcc --version
           emcmake cmake -S native-extension/physics -B .physics-wasm-build -DCMAKE_BUILD_TYPE=Release -DCOCOS_PHYSICS_BUILD_WASM_HOST=ON "-DCOCOS_PHYSICS_SOURCE_DIR=$GITHUB_WORKSPACE/.physics-prepared"
           cmake --build .physics-wasm-build --target cocos-box2d-wasm-host --parallel 2
+      - name: Install pinned component integration compiler
+        working-directory: scripts/physics/component-integration
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
       - name: Real WASM host roundtrip
+        env:
+          COCOS_PHYSICS_COMPONENT_INTEGRATION: '1'
         run: |
           export COCOS_BOX2D_WASM_MODULE="$GITHUB_WORKSPACE/.physics-wasm-build/cocos-box2d-wasm-host.mjs"
           test -f "$COCOS_BOX2D_WASM_MODULE"

@@ -137,3 +137,7 @@ test('real scene controls: gravity, sleep, teleport and rotation', async () => {
 });
 
 require('./box2d-v3-world-roundtrip.cjs').registerWorldTests(async () => (await fixture()).host);
+
+if (process.env.COCOS_PHYSICS_COMPONENT_INTEGRATION === '1') {
+    require('./component-integration/component-roundtrip.cjs').registerComponentIntegrationTests(async () => (await fixture()).host);
+}

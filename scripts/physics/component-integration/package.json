@@ -1,0 +1,8 @@
+{
+  "name": "cocos-physics-component-integration",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "typescript": "4.9.5"
+  }
+}
