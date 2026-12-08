@@ -38,6 +38,51 @@ function scene(x,y,angle=0) {
 }
 
 function registerWorldTests(makeHost) {
+    test('real solver rotation input accuracy and strict ordered scene snapshot parity', async () => {
+        const { Box2DPhysicsWorld } = await runtime;
+        const world = new Box2DPhysicsWorld(await makeHost(), {capacity:4,solverSubsteps:4});
+        // Box2D b2ComputeCosSin uses a deterministic rational approximation.
+        // This bound applies to initial/explicit rotations, not integration
+        // accuracy or the precision of copying a native snapshot into a scene.
+        const maxInputAngleError=.002;
+        const error=(actual,expected)=>Math.abs(Math.atan2(Math.sin(actual-expected),Math.cos(actual-expected)));
+        const angleNear=(actual,expected,tolerance)=>assert.ok(Number.isFinite(actual)
+            &&error(actual,expected)<=tolerance, 'Rotation '+actual+' expected '+expected+' tolerance '+tolerance);
+        try {
+            const a=scene(96,160,.3),b=scene(-128,224,-.6);
+            const first=world.createBody('dynamic',a),second=world.createBody('dynamic',b);
+            world.setVelocity(first,{x:32,y:-64});
+            world.setVelocity(second,{x:-96,y:32});
+            const initial=[world.readBody(first),world.readBody(second)];
+            angleNear(initial[0].angle,.3,maxInputAngleError);
+            angleNear(initial[1].angle,-.6,maxInputAngleError);
+            near(initial[0].velocity.x,32,.001);near(initial[0].velocity.y,-64,.001);
+            near(initial[1].velocity.x,-96,.001);near(initial[1].velocity.y,32,.001);
+            world.syncPhysicsToScene();
+            for(const [port,state] of [[a,initial[0]],[b,initial[1]]]){
+                near(port.pose.position.x,state.position.x,1e-6);
+                near(port.pose.position.y,state.position.y,1e-6);
+                angleNear(port.pose.angle,state.angle,1e-7);
+            }
+            let maxObserved=0;
+            const angles=[.3,-.6];
+            for(let i=0;i<=256;i++)angles.push(-Math.PI+2*Math.PI*i/256);
+            for(const angle of angles){
+                world.teleport(first,{position:{x:96,y:160},angle});
+                const state=world.readBody(first);
+                angleNear(state.angle,angle,maxInputAngleError);
+                maxObserved=Math.max(maxObserved,error(state.angle,angle));
+                world.syncPhysicsToScene();
+                angleNear(a.pose.angle,state.angle,1e-7);
+                angleNear(b.pose.angle,initial[1].angle,1e-7);
+                near(a.pose.position.x,96,1e-6);near(a.pose.position.y,160,1e-6);
+                near(b.pose.position.x,-128,1e-6);near(b.pose.position.y,224,1e-6);
+            }
+            console.log('real solver maximum sampled input rotation error (rad): '+maxObserved);
+            world.destroyBody(first);world.destroyBody(second);
+        }finally{world.close();}
+    });
+
     test('concrete IPhysicsWorld: engine gravity units, scene transforms and child-first lifecycle', async () => {
         const { Box2DPhysicsWorld, Box2DUnsupportedError } = await runtime;
         const host = await makeHost();

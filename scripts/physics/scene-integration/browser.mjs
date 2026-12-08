@@ -60,25 +60,32 @@ async function run(){
         writePose:pose=>{written[index]=pose;},
     }));
     probes.forEach((handle,index)=>world.setVelocity(handle,expected[index].velocity));
-    const matchesPose=(actual,target)=>actual&&near(actual.position.x,target.position.x,.001*ratio)
-        &&near(actual.position.y,target.position.y,.001*ratio)&&near(actual.angle,target.angle,.001);
+    // Pinned Box2D b2MakeRot uses an approximate deterministic sin/cos.
+    // Only input-to-native rotation has this error budget. Scene writeback
+    // must reproduce the actual solver snapshot, not approximate it again.
+    const nativeAngleTolerance=.002;
+    const angleNear=(a,b,t)=>Number.isFinite(a)&&Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)))<=t;
+    const matchesPose=(actual,target,positionTolerance,angleTolerance)=>actual
+        &&near(actual.position.x,target.position.x,positionTolerance)
+        &&near(actual.position.y,target.position.y,positionTolerance)
+        &&angleNear(actual.angle,target.angle,angleTolerance);
     const readback=probes.map(handle=>world.readBody(handle));
     for(let index=0;index<probes.length;index++){
         const state=readback[index],target=expected[index];
-        check(matchesPose(state,target)&&near(state.velocity.x,target.velocity.x,.001*ratio)
+        check(matchesPose(state,target,.001*ratio,nativeAngleTolerance)&&near(state.velocity.x,target.velocity.x,.001*ratio)
             &&near(state.velocity.y,target.velocity.y,.001*ratio),
             'Compiled bridge individual row '+index+' expected='+JSON.stringify(target)+' actual='+JSON.stringify(state));
     }
     world.syncPhysicsToScene();
     for(let index=0;index<probes.length;index++){
-        check(matchesPose(written[index],readback[index]),
+        check(matchesPose(written[index],readback[index],1e-6,1e-7),
             'Compiled bridge batch row '+index+' expected='+JSON.stringify(readback[index])
             +' actual='+JSON.stringify(written[index])+' allWrites='+JSON.stringify(written));
     }
     written.length=0;
     world.setBodyControl(probes[0],{property:'enabled',value:false});
     world.syncPhysicsToScene();
-    check(written[0]===undefined&&matchesPose(written[1],readback[1]),'Compiled bridge excludes disabled body from batch');
+    check(written[0]===undefined&&matchesPose(written[1],readback[1],1e-6,1e-7),'Compiled bridge excludes disabled body from batch');
     probes.forEach(handle=>world.destroyBody(handle));
     requireNoEngineErrors('Compiled bridge preflight');
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};
