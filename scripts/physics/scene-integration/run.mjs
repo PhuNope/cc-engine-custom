@@ -19,6 +19,7 @@ const packageRoot = process.env.COCOS_BOX2D_WASM_PACKAGE;
 const digest = process.env.COCOS_BOX2D_WASM_MANIFEST_SHA256;
 assert.ok(chrome && packageRoot && digest, 'Explicit Chrome, solver package and trusted manifest digest required');
 const { files } = verifyPackage(packageRoot, digest);
+files.set('manifest.json',await readFile(resolve(packageRoot,'manifest.json')));
 const temp = await mkdtemp(resolve(tmpdir(), 'cocos-physics-scene-'));
 const out = resolve(temp,'engine');
 let server, browser, deadline, stderr = '', wasmRequests = 0;
@@ -47,7 +48,7 @@ try {
     await stat(inside(out,entry));
     const engineURL=name=>'/engine/'+name.replace(/^\.\//,'');
     const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([k,v])=>[k,engineURL(v)]));
-    const config=JSON.stringify({ entry:engineURL(entry) });
+    const config=JSON.stringify({ entry:engineURL(entry),manifestSha256:digest });
     // PAL ScreenAdapter resolves these real DOM elements during ESM evaluation.
     const html='<!doctype html><meta charset="utf-8"><body>'
         +'<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>'
@@ -102,7 +103,8 @@ try {
     assert.equal(result.status,'pass',result.error||'Scene qualification failed');
     assert.ok(Array.isArray(result.checks)&&result.checks.includes('Serialized assets and both prefab policies qualified')
         &&result.checks.includes('Scene teardown releases all 48 resource slots'),'Incomplete scene and asset qualification');
-    assert.ok(wasmRequests>=1,'Actual packaged WASM binary was not requested');
+    assert.ok(result.checks.includes('Runtime loader verified package and initialized real host'),'Missing runtime loader qualification');
+    assert.equal(wasmRequests,1,'Expected exactly one explicit WASM fetch, no factory refetch');
 }finally{
     clearTimeout(deadline);
     if(browser){stop('SIGTERM');await new Promise(ok=>setTimeout(ok,300));stop('SIGKILL');}

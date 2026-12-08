@@ -142,8 +142,25 @@ async function run(){
     cc._resetDebugSetting(cc.DebugMode.ERROR);
     check(typeof cc.Node==='function'&&typeof cc.Scene==='function'&&typeof cc.PhysicsSystem2D==='function','Compiled public Engine exports');
     check(typeof cc.createBox2DComponentPlugin==='function'&&typeof cc.Box2DWasmHost==='function','Compiled backend exports');
-    const module=await createModule();
-    const host=new cc.Box2DWasmHost(module);
+    // The runner serves verified package bytes; glue is a trusted local
+    // module. Runtime independently checks the manifest and WASM snapshot.
+    const readBytes=async name=>{
+        const response=await fetch('/solver/'+name);
+        if(!response.ok)throw Error('Solver package read failed: '+name);
+        return new Uint8Array(await response.arrayBuffer());
+    };
+    const manifest=await readBytes('manifest.json');
+    const wasm=await readBytes('cocos-box2d-wasm-host.wasm');
+    const input={manifest,wasm,expectedManifestSha256:config.manifestSha256};
+    let factoryCalls=0;
+    const factory=options=>{factoryCalls++;return createModule(options);};
+    const tampered=new Uint8Array(wasm);tampered[tampered.length-1]^=1;
+    let rejected=false;
+    try{await cc.loadBox2DWasmHost({...input,wasm:tampered},factory,crypto.subtle);}
+    catch(error){rejected=error instanceof Error&&error.message==='Physics WASM integrity mismatch';}
+    check(rejected&&factoryCalls===0,'Runtime loader rejects tampered WASM before factory');
+    const host=await cc.loadBox2DWasmHost(input,factory,crypto.subtle);
+    check(factoryCalls===1&&host.abiVersion()===1,'Runtime loader verified package and initialized real host');
     const plugin=cc.createBox2DComponentPlugin(host,{capacity:48,solverSubsteps:4});
     cc.registerPhysics2DBackend(plugin);cc.selectPhysics2DBackend(plugin.id);
     check(cc.selector.physicsWorld===null,'Explicit backend selected before world initialization');
