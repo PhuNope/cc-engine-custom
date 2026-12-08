@@ -1001,13 +1001,76 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('SliderJoint2D adapter preserves units and shared endpoint lifecycle',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3SliderJoint}=await import(url(source('physics-2d/box2d-v3/slider-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')
+            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:ratio/2,y:0},angle:450,collideConnected:false,
+            enableLimit:false,lowerLimit:-.75*ratio,upperLimit:1.5*ratio,enableMotor:true,motorSpeed:2,maxMotorForce:20};
+        const joint=new Box2DV3SliderJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(0,0),0));b.initialize(bodyComp(node(-ratio/2,0),2));
+            a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:0,y:0});world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);
+            ticks(30);
+            const initial=world.readPrismaticState(handle);
+            near(initial.motorSpeed,2,.001);near(initial.currentSpeed,2,.1);
+            assert.ok(initial.currentTranslation>.7*ratio&&initial.currentTranslation<1.1*ratio);
+            near(world.readBody(b.impl).position.x,-ratio/2,.05*ratio);
+            assert.throws(()=>joint.setLowerLimit(2*ratio),/translation order/);
+            assert.throws(()=>joint.setUpperLimit(Infinity),/translation range/);
+            assert.throws(()=>joint.setMotorSpeed(NaN),/motor speed/);
+            assert.throws(()=>joint.setMaxMotorForce(-1),/motor force/);
+            joint.enableLimit(true);joint.setUpperLimit(1.25*ratio);drain();
+            assert.equal(joint.impl,handle);ticks(180);
+            near(world.readPrismaticState(handle).currentTranslation,1.25*ratio,.05*ratio);
+            joint.setLowerLimit(-ratio);joint.setMotorSpeed(-2);joint.setMaxMotorForce(10);drain();ticks(180);
+            const reversed=world.readPrismaticState(handle);
+            near(reversed.currentTranslation,-ratio,.05*ratio);near(reversed.maxMotorForce,10,.001);
+            joint.enableMotor(false);drain();assert.equal(world.readPrismaticState(handle).enableMotor,false);
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();
+            assert.ok(joint.impl);assert.notEqual(joint.impl,handle);
+            const resumed=world.readPrismaticState(joint.impl);
+            near(resumed.lowerTranslation,-ratio,.001*ratio);near(resumed.motorSpeed,-2,.001);
+            assert.equal(resumed.enableLimit,true);assert.equal(resumed.enableMotor,false);
+            assert.throws(()=>world.readPrismaticState(handle),/Stale/);
+            const previous=joint.impl;
+            comp.angle=0;comp.enableMotor=false;comp.enableLimit=false;joint.apply();drain();
+            assert.notEqual(joint.impl,previous);
+            const applied=world.readPrismaticState(joint.impl);
+            near(applied.lowerTranslation,-.75*ratio,.001*ratio);
+            near(applied.motorSpeed,2,.001);assert.equal(applied.enableLimit,false);
+            joint.enableMotor(true);drain();ticks(30);
+            near(world.readBody(b.impl).velocity.x,2*ratio,.1*ratio);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
     test('prismatic capability is optional and requires all host operations',async()=>{
         const {Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();
-        const limited=new Proxy(host,{get(target,key){
+        // Proxy a fresh facade, not the frozen Node host. Frozen own data
+        // properties cannot legally be replaced by a proxy get trap.
+        const limited=new Proxy({},{get(_target,key){
             if(key==='readPrismaticState')return undefined;
-            const value=Reflect.get(target,key,target);
-            return typeof value==='function'?value.bind(target):value;
+            const value=Reflect.get(host,key,host);
+            return typeof value==='function'?value.bind(host):value;
         }});
         const world=new Box2DV3PhysicsWorld(limited,{capacity:4,solverSubsteps:4});
         try{
