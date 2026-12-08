@@ -4,32 +4,32 @@ import type { Collider2D } from '../framework/components/colliders/collider-2d';
 import type { BoxCollider2D } from '../framework/components/colliders/box-collider-2d';
 import type { CircleCollider2D } from '../framework/components/colliders/circle-collider-2d';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3RigidBody } from './rigid-body';
-import { Box2DV3UnsupportedError } from './physics-world';
-import type { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3ShapeDesc, Box2DV3ShapeFilter } from './host-world';
-import { projectBox2DV3Collider, projectBox2DV3WorldGeometry } from './collider-geometry';
-import type { Box2DV3ColliderGeometry } from './collider-geometry';
-import type { Box2DV3ScenePose } from './scene-sync';
-import { projectBox2DV3CollisionFilter, sameBox2DV3CollisionFilter } from './collision-filter';
-import type { Box2DV3CollisionMaskResolver } from './collision-filter';
+import type { Box2DRigidBody } from './rigid-body';
+import { Box2DUnsupportedError } from './physics-world';
+import type { Box2DPhysicsWorld } from './physics-world';
+import type { Physics2DShapeDesc, Physics2DShapeFilter } from './host-world';
+import { projectPhysics2DCollider, projectPhysics2DWorldGeometry } from './collider-geometry';
+import type { Physics2DColliderGeometry } from './collider-geometry';
+import type { Physics2DScenePose } from './scene-sync';
+import { projectPhysics2DCollisionFilter, samePhysics2DCollisionFilter } from './collision-filter';
+import type { Physics2DCollisionMaskResolver } from './collision-filter';
 
 function check (condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
 }
 
 /** null = no rigid body; undefined = component exists but is not ready. */
-export type Box2DV3ColliderBodyResolver<W extends object> = (collider: Collider2D) => Box2DV3RigidBody<W> | null | undefined;
+export type Physics2DColliderBodyResolver<W extends object> = (collider: Collider2D) => Box2DRigidBody<W> | null | undefined;
 
-export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
+export abstract class Box2DCollider<W extends object> implements IBaseShape {
     private component: Collider2D | undefined;
     private body: PhysicsHandle | null = null;
     private shape: PhysicsHandle | null = null;
-    private parent: Box2DV3RigidBody<W> | null = null;
+    private parent: Box2DRigidBody<W> | null = null;
     private releaseParent: (() => void) | undefined;
     private releasePreparation: (() => void) | undefined;
-    private applied: Box2DV3ShapeDesc | undefined;
-    private appliedFilter: Box2DV3ShapeFilter | undefined;
+    private applied: Physics2DShapeDesc | undefined;
+    private appliedFilter: Physics2DShapeFilter | undefined;
     private scaleX = 0;
     private scaleY = 0;
     private enabled = false;
@@ -38,14 +38,14 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
     private dirty = true;
     private busy = false;
 
-    constructor (private readonly world: Box2DV3PhysicsWorld<W>, private readonly afterStep: (task: () => void) => void,
-        private readonly resolveBody: Box2DV3ColliderBodyResolver<W>, private readonly maskForGroup: Box2DV3CollisionMaskResolver) {
+    constructor (private readonly world: Box2DPhysicsWorld<W>, private readonly afterStep: (task: () => void) => void,
+        private readonly resolveBody: Physics2DColliderBodyResolver<W>, private readonly maskForGroup: Physics2DCollisionMaskResolver) {
         check(world.supportsConfiguredShapes && world.supportsShapeFiltering, 'Box2D configured shapes and filtering required');
     }
 
     get collider (): Collider2D { check(this.component, 'Box2D collider not initialized'); return this.component; }
     get impl (): PhysicsHandle | null { return this.shape; }
-    protected abstract geometry (): Box2DV3ColliderGeometry;
+    protected abstract geometry (): Physics2DColliderGeometry;
 
     initialize (component: Collider2D): void {
         check(!this.component && !this.destroyed, 'Box2D collider already initialized');
@@ -82,7 +82,7 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
         });
     }
 
-    private pose (): Box2DV3ScenePose {
+    private pose (): Physics2DScenePose {
         const node = this.collider.node;
         const p = node.worldPosition, q = node.worldRotation;
         check(Math.abs(q.x) <= 1e-5 && Math.abs(q.y) <= 1e-5, 'Box2D requires planar Z rotation');
@@ -104,11 +104,11 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
         this.dirty = true;
     }
 
-    private validateSettings (parent: Box2DV3RigidBody<W> | null): void {
+    private validateSettings (parent: Box2DRigidBody<W> | null): void {
         const c = this.collider;
-        if (c.sensor && !this.world.componentEventsEnabled) throw new Box2DV3UnsupportedError('Collider2D sensor without component events');
+        if (c.sensor && !this.world.componentEventsEnabled) throw new Box2DUnsupportedError('Collider2D sensor without component events');
         if (parent?.rigidBody.enabledContactListener && !this.world.componentEventsEnabled) {
-            throw new Box2DV3UnsupportedError('Collider2D contact listener without component events');
+            throw new Box2DUnsupportedError('Collider2D contact listener without component events');
         }
     }
 
@@ -127,17 +127,17 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
             // Do not allocate a standalone body just because onLoad order differs.
             if (parent === undefined || (parent && (parent.isDestroyRequested || !parent.impl))) return;
             this.validateSettings(parent);
-            const filter = projectBox2DV3CollisionFilter(this.collider.group, parent?.rigidBody.group, this.maskForGroup);
+            const filter = projectPhysics2DCollisionFilter(this.collider.group, parent?.rigidBody.group, this.maskForGroup);
             const scale = this.collider.node.worldScale;
             if (this.shape && this.parent === parent && !this.dirty && this.applied?.sensor === this.collider.sensor && scale.x === this.scaleX && scale.y === this.scaleY) {
-                if (!sameBox2DV3CollisionFilter(this.appliedFilter, filter)) {
+                if (!samePhysics2DCollisionFilter(this.appliedFilter, filter)) {
                     this.world.setShapeFilter(this.shape, filter);
                     this.appliedFilter = filter;
                 }
                 return;
             }
             const c = this.collider;
-            const desc: Box2DV3ShapeDesc = { ...projectBox2DV3Collider({
+            const desc: Physics2DShapeDesc = { ...projectPhysics2DCollider({
                 geometry: this.geometry(), offset: c.offset, scale,
                 material: { density: c.density, friction: c.friction, restitution: c.restitution },
             }), sensor: c.sensor };
@@ -185,10 +185,10 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
         } finally { this.busy = false; }
     }
 
-    protected get appliedGeometry (): Box2DV3ShapeDesc | undefined { return this.applied; }
-    protected worldGeometry (): ReturnType<typeof projectBox2DV3WorldGeometry> | undefined {
+    protected get appliedGeometry (): Physics2DShapeDesc | undefined { return this.applied; }
+    protected worldGeometry (): ReturnType<typeof projectPhysics2DWorldGeometry> | undefined {
         if (!this.applied || !this.body) return undefined;
-        return projectBox2DV3WorldGeometry(this.applied, this.world.readBody(this.body));
+        return projectPhysics2DWorldGeometry(this.applied, this.world.readBody(this.body));
     }
     get worldAABB (): Readonly<Rect> {
         const bounds = this.worldGeometry()?.bounds;
@@ -196,8 +196,8 @@ export abstract class Box2DV3Collider<W extends object> implements IBaseShape {
     }
 }
 
-export class Box2DV3BoxShape<W extends object> extends Box2DV3Collider<W> implements IBoxShape {
-    protected geometry (): Box2DV3ColliderGeometry {
+export class Box2DBoxShape<W extends object> extends Box2DCollider<W> implements IBoxShape {
+    protected geometry (): Physics2DColliderGeometry {
         const { size } = this.collider as BoxCollider2D;
         return { kind: 'box', width: size.width, height: size.height };
     }
@@ -206,8 +206,8 @@ export class Box2DV3BoxShape<W extends object> extends Box2DV3Collider<W> implem
     }
 }
 
-export class Box2DV3CircleShape<W extends object> extends Box2DV3Collider<W> implements ICircleShape {
-    protected geometry (): Box2DV3ColliderGeometry {
+export class Box2DCircleShape<W extends object> extends Box2DCollider<W> implements ICircleShape {
+    protected geometry (): Physics2DColliderGeometry {
         return { kind: 'circle', radius: (this.collider as CircleCollider2D).radius };
     }
     get worldPosition (): Readonly<Vec2> {

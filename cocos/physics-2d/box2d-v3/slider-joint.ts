@@ -2,10 +2,10 @@ import type { ISliderJoint } from '../spec/i-physics-joint';
 import type { SliderJoint2D } from '../framework/components/joints/slider-joint-2d';
 import { PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings } from './host-world';
-import { Box2DV3Joint, checkJoint } from './joint';
-import type { Box2DV3JointResolver } from './joint';
+import type { Box2DPhysicsWorld } from './physics-world';
+import type { Physics2DPrismaticJointDesc, Physics2DPrismaticSettings } from './host-world';
+import { Box2DJoint, checkJoint } from './joint';
+import type { Physics2DJointResolver } from './joint';
 
 function translation (value: number): number {
     checkJoint(Number.isFinite(value) && Math.abs(value / PHYSICS_2D_PTM_RATIO) <= 1000,
@@ -22,11 +22,11 @@ function axisAngle (degrees: number): number {
 
 /** Legacy Cocos limits are game units, motor speed is m/s and force is N.
  * Preserve these units at both creation and runtime mutation. */
-export class Box2DV3SliderJoint<W extends object> extends Box2DV3Joint<W, SliderJoint2D, Box2DV3PrismaticJointDesc> implements ISliderJoint {
-    private pending: Partial<Box2DV3PrismaticSettings> = {};
-    private applied: Box2DV3PrismaticSettings | undefined;
+export class Box2DSliderJoint<W extends object> extends Box2DJoint<W, SliderJoint2D, Physics2DPrismaticJointDesc> implements ISliderJoint {
+    private pending: Partial<Physics2DPrismaticSettings> = {};
+    private applied: Physics2DPrismaticSettings | undefined;
 
-    constructor (world: Box2DV3PhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Box2DV3JointResolver<W>) {
+    constructor (world: Box2DPhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Physics2DJointResolver<W>) {
         super(world, afterStep, resolve);
         checkJoint(world.supportsPrismaticJoints, 'Box2D V3 prismatic joint capability required');
     }
@@ -44,7 +44,7 @@ export class Box2DV3SliderJoint<W extends object> extends Box2DV3Joint<W, Slider
         this.change({ maxMotorForce: v });
     }
 
-    private validate (s: Box2DV3PrismaticSettings): Box2DV3PrismaticSettings {
+    private validate (s: Physics2DPrismaticSettings): Physics2DPrismaticSettings {
         checkJoint(typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D slider flags');
         translation(s.lowerTranslation);
         translation(s.upperTranslation);
@@ -55,7 +55,7 @@ export class Box2DV3SliderJoint<W extends object> extends Box2DV3Joint<W, Slider
         return s;
     }
 
-    private change (patch: Partial<Box2DV3PrismaticSettings>): void {
+    private change (patch: Partial<Physics2DPrismaticSettings>): void {
         const pending = { ...this.pending, ...patch };
         // Expand the interval first when changing both active limits.
         if (this.impl && this.applied) this.validate({ ...this.applied, ...pending });
@@ -64,7 +64,7 @@ export class Box2DV3SliderJoint<W extends object> extends Box2DV3Joint<W, Slider
     }
 
     protected resetOverrides (): void { this.pending = {}; }
-    protected describe (): Box2DV3PrismaticJointDesc {
+    protected describe (): Physics2DPrismaticJointDesc {
         const c = this.component!;
         return { ...this.anchors(), localAxisAngle: axisAngle(c.angle), ...this.validate({
             enableLimit: c.enableLimit, lowerTranslation: c.lowerLimit, upperTranslation: c.upperLimit,
@@ -72,10 +72,10 @@ export class Box2DV3SliderJoint<W extends object> extends Box2DV3Joint<W, Slider
             ...this.pending,
         }) };
     }
-    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Box2DV3PrismaticJointDesc): PhysicsHandle {
+    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Physics2DPrismaticJointDesc): PhysicsHandle {
         return this.world.createPrismaticJoint(a, b, desc);
     }
-    protected onCreated (desc: Box2DV3PrismaticJointDesc): void {
+    protected onCreated (desc: Physics2DPrismaticJointDesc): void {
         this.applied = { enableLimit: desc.enableLimit, lowerTranslation: desc.lowerTranslation, upperTranslation: desc.upperTranslation,
             enableMotor: desc.enableMotor, motorSpeed: desc.motorSpeed, maxMotorForce: desc.maxMotorForce };
     }

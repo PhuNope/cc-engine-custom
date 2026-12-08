@@ -11,9 +11,9 @@ const dispatcher=import(url(source('box2d-v3/contact-events.ts').replace("from '
 const scheduler=import(url(source('framework/step-scheduler.ts')));
 
 test('pair ledger deduplicates, handles reverse END, and never delivers unmatched END',async()=>{
-    const {Box2DV3ContactDispatcher}=await dispatcher;
+    const {Physics2DContactDispatcher}=await dispatcher;
     const log=[];
-    const d=new Box2DV3ContactDispatcher((type,a,b,c)=>log.push(['global',type,c.endReason]));
+    const d=new Physics2DContactDispatcher((type,a,b,c)=>log.push(['global',type,c.endReason]));
     const a={},b={};
     const binding=id=>({collider:{emit(type,self,other,c){log.push([id,type,c.endReason]);}},isActive:()=>true,hasListener:()=>true});
     d.bind(a,binding('a'));d.bind(b,binding('b'));
@@ -25,8 +25,8 @@ test('pair ledger deduplicates, handles reverse END, and never delivers unmatche
 });
 
 test('retired shape gets no callback; survivor ends once before new shape begins',async()=>{
-    const {Box2DV3ContactDispatcher}=await dispatcher;
-    const log=[];const d=new Box2DV3ContactDispatcher((type,a,b,c)=>log.push(['global',type,c.endReason]));
+    const {Physics2DContactDispatcher}=await dispatcher;
+    const log=[];const d=new Physics2DContactDispatcher((type,a,b,c)=>log.push(['global',type,c.endReason]));
     const a={},b={},next={};
     const binding=id=>({collider:{emit(type,self,other,c){log.push([id,type,c.endReason]);}},isActive:()=>true,hasListener:()=>true});
     d.bind(a,binding('a'));d.bind(b,binding('b'));
@@ -37,13 +37,13 @@ test('retired shape gets no callback; survivor ends once before new shape begins
 });
 
 test('listener exceptions do not skip other recipients or replay begin; active pair cap fails explicitly',async()=>{
-    const {Box2DV3ContactDispatcher,Box2DV3ContactDispatchError}=await dispatcher;
-    const log=[];const d=new Box2DV3ContactDispatcher(()=>log.push('global'),1);
+    const {Physics2DContactDispatcher,Physics2DContactDispatchError}=await dispatcher;
+    const log=[];const d=new Physics2DContactDispatcher(()=>log.push('global'),1);
     const a={},b={},c={};
     d.bind(a,{collider:{emit(){log.push('a');throw Error('listener');}},isActive:()=>true,hasListener:()=>true});
     for(const [h,id] of [[b,'b'],[c,'c']])d.bind(h,{collider:{emit(){log.push(id);}},isActive:()=>true,hasListener:()=>true});
     const begin={a,b,kind:'contactBegin'};
-    assert.throws(()=>d.dispatch([begin]),e=>e instanceof Box2DV3ContactDispatchError&&e.errors.length===1);
+    assert.throws(()=>d.dispatch([begin]),e=>e instanceof Physics2DContactDispatchError&&e.errors.length===1);
     assert.deepEqual(log,['a','b','global']);d.dispatch([begin]);assert.equal(log.length,3);
     assert.throws(()=>d.dispatch([{a,b:c,kind:'contactBegin'}]),/capacity exceeded/);
     assert.throws(()=>d.dispatch([]),/unavailable/);d.clear();

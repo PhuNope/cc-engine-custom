@@ -1,14 +1,14 @@
 import type { IJoint2D } from '../spec/i-physics-joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3RigidBody } from './rigid-body';
-import type { Box2DV3PhysicsWorld } from './physics-world';
+import type { Box2DRigidBody } from './rigid-body';
+import type { Box2DPhysicsWorld } from './physics-world';
 import { PHYSICS_2D_PTM_RATIO, ERigidBody2DType } from '../framework/physics-types';
-import type { Box2DV3DistanceJointDesc, Box2DV3JointAnchors } from './host-world';
+import type { Physics2DDistanceJointDesc, Physics2DJointAnchors } from './host-world';
 
-type Endpoint<W extends object> = Box2DV3RigidBody<W>;
+type Endpoint<W extends object> = Box2DRigidBody<W>;
 /** Undefined means an endpoint is not ready. Null B means world-origin anchor. */
-export type Box2DV3JointResolver<W extends object> = (joint: Joint2D) =>
+export type Physics2DJointResolver<W extends object> = (joint: Joint2D) =>
     readonly [Endpoint<W> | undefined, Endpoint<W> | null | undefined];
 
 export function checkJoint (condition: unknown, message: string): asserts condition {
@@ -21,7 +21,7 @@ export function jointLength (value: number): number {
 }
 
 /** Shared ownership, scheduling, deferred endpoint resolution, and rebuild policy. */
-export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extends Box2DV3JointAnchors> implements IJoint2D {
+export abstract class Box2DJoint<W extends object, C extends Joint2D, D extends Physics2DJointAnchors> implements IJoint2D {
     protected component: C | undefined;
     private handle: PhysicsHandle | null = null;
     private origin: PhysicsHandle | null = null;
@@ -35,8 +35,8 @@ export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extend
     private scheduled = false;
     private dirty = true;
 
-    constructor (protected readonly world: Box2DV3PhysicsWorld<W>,
-        private readonly afterStep: (task: () => void) => void, private readonly resolve: Box2DV3JointResolver<W>) {
+    constructor (protected readonly world: Box2DPhysicsWorld<W>,
+        private readonly afterStep: (task: () => void) => void, private readonly resolve: Physics2DJointResolver<W>) {
     }
 
     get impl (): PhysicsHandle | null { return this.handle; }
@@ -90,7 +90,7 @@ export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extend
         this.dirty = true;
     }
 
-    protected anchors (): Box2DV3JointAnchors {
+    protected anchors (): Physics2DJointAnchors {
         const c = this.component!;
         const anchor = (v: { x: number; y: number }): { x: number; y: number } => {
             checkJoint(Number.isFinite(v.x) && Number.isFinite(v.y)
@@ -103,7 +103,7 @@ export abstract class Box2DV3Joint<W extends object, C extends Joint2D, D extend
             collideConnected: c.collideConnected };
     }
 
-    protected descriptor (value: number): Box2DV3DistanceJointDesc {
+    protected descriptor (value: number): Physics2DDistanceJointDesc {
         return { ...this.anchors(), length: jointLength(value) };
     }
 

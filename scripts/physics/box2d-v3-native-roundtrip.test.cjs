@@ -16,8 +16,8 @@ const near = (actual, expected, tolerance) => assert.ok(Number.isFinite(actual) 
     'Expected ' + actual + ' near ' + expected);
 
 test('real TypeScript host world: gravity, collision, rotation and batch game-unit readback', async () => {
-    const { Box2DV3HostWorld } = await runtime;
-    const world = new Box2DV3HostWorld(host, config);
+    const { Box2DHostWorld } = await runtime;
+    const world = new Box2DHostWorld(host, config);
     try {
         const floor = world.createBody('static', { x: 0, y: -32 }, 0);
         world.createBox(floor, 320, 32, 1);
@@ -52,9 +52,9 @@ test('real TypeScript host world: gravity, collision, rotation and batch game-un
 });
 
 test('real native worlds remain isolated; kinematic transform and explicit teardown', async () => {
-    const { Box2DV3HostWorld } = await runtime;
-    const a = new Box2DV3HostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
-    const b = new Box2DV3HostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
+    const { Box2DHostWorld } = await runtime;
+    const a = new Box2DHostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
+    const b = new Box2DHostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
     try {
         const first = a.createBody('kinematic', { x: 0, y: 0 }, Math.PI / 4);
         a.createBox(first, 16, 16, 1);
@@ -105,8 +105,8 @@ test('raw native host marshaling preserves statuses and rejects stale/wrong-worl
 });
 
 test('real scene controls: gravity, sleep, teleport and rotation', async () => {
-    const { Box2DV3HostWorld } = await runtime;
-    const world = new Box2DV3HostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
+    const { Box2DHostWorld } = await runtime;
+    const world = new Box2DHostWorld(host, { ...config, gravity: { x: 0, y: 0 } });
     try {
         assert.equal(world.supportsSceneControls, true);
         const body = world.createBody('dynamic', { x: 0, y: 0 }, 0);

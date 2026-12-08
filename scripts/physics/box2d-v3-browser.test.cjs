@@ -44,18 +44,18 @@ test('real browser loads packaged solver and runs TypeScript world', { timeout: 
     add('/', 'text/html', '<!doctype html><body><script type="module" src="/fixture.js"></script></body>');
     add('/fixture.js', 'text/javascript', `
         import createModule from '/cocos-box2d-wasm-host.mjs';
-        import { Box2DV3HostWorld } from '/host-world.js';
-        import { Box2DV3WasmHost } from '/wasm-host.js';
+        import { Box2DHostWorld } from '/host-world.js';
+        import { Box2DWasmHost } from '/wasm-host.js';
         const check = (v, message) => { if (!v) throw Error(message); };
         const near = (v, e, t) => check(Number.isFinite(v) && Math.abs(v-e)<=t, 'Expected '+v+' near '+e);
         let a, b;
         try {
             check(typeof process === 'undefined' && typeof require === 'undefined', 'Not a browser runtime');
             const module = await createModule();
-            const host = new Box2DV3WasmHost(module);
+            const host = new Box2DWasmHost(module);
             const config = {gravity:{x:0,y:-320}, unitsPerMeter:32, capacity:16, solverSubsteps:4};
-            a = new Box2DV3HostWorld(host,config);
-            b = new Box2DV3HostWorld(host,{...config,gravity:{x:0,y:0}});
+            a = new Box2DHostWorld(host,config);
+            b = new Box2DHostWorld(host,{...config,gravity:{x:0,y:0}});
             const floor = a.createBody('static',{x:0,y:-32},0);
             a.createBox(floor,320,32,1);
             const body = a.createBody('dynamic',{x:0,y:128},0);

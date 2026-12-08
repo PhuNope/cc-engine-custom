@@ -1,10 +1,10 @@
 import type { IHingeJoint } from '../spec/i-physics-joint';
 import type { HingeJoint2D } from '../framework/components/joints/hinge-joint-2d';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings } from './host-world';
-import { Box2DV3Joint, checkJoint } from './joint';
-import type { Box2DV3JointResolver } from './joint';
+import type { Box2DPhysicsWorld } from './physics-world';
+import type { Physics2DRevoluteJointDesc, Physics2DRevoluteSettings } from './host-world';
+import { Box2DJoint, checkJoint } from './joint';
+import type { Physics2DJointResolver } from './joint';
 
 function radians (degrees: number, max: number, label: string): number {
     const value = degrees * Math.PI / 180;
@@ -14,11 +14,11 @@ function radians (degrees: number, max: number, label: string): number {
 
 /** Public Cocos angle and motor speed values are degrees and degrees/s.
  * Convert at this boundary for both creation and runtime mutation. */
-export class Box2DV3HingeJoint<W extends object> extends Box2DV3Joint<W, HingeJoint2D, Box2DV3RevoluteJointDesc> implements IHingeJoint {
-    private pending: Partial<Box2DV3RevoluteSettings> = {};
-    private applied: Box2DV3RevoluteSettings | undefined;
+export class Box2DHingeJoint<W extends object> extends Box2DJoint<W, HingeJoint2D, Physics2DRevoluteJointDesc> implements IHingeJoint {
+    private pending: Partial<Physics2DRevoluteSettings> = {};
+    private applied: Physics2DRevoluteSettings | undefined;
 
-    constructor (world: Box2DV3PhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Box2DV3JointResolver<W>) {
+    constructor (world: Box2DPhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Physics2DJointResolver<W>) {
         super(world, afterStep, resolve);
         checkJoint(world.supportsRevoluteJoints, 'Box2D V3 revolute joint capability required');
     }
@@ -33,7 +33,7 @@ export class Box2DV3HingeJoint<W extends object> extends Box2DV3Joint<W, HingeJo
         this.change({ maxMotorTorque: v });
     }
 
-    private validate (s: Box2DV3RevoluteSettings): Box2DV3RevoluteSettings {
+    private validate (s: Physics2DRevoluteSettings): Physics2DRevoluteSettings {
         checkJoint(typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D hinge flags');
         checkJoint(Number.isFinite(s.lowerAngle) && Number.isFinite(s.upperAngle)
             && Math.abs(s.lowerAngle) <= 0.99 * Math.PI && Math.abs(s.upperAngle) <= 0.99 * Math.PI
@@ -44,7 +44,7 @@ export class Box2DV3HingeJoint<W extends object> extends Box2DV3Joint<W, HingeJo
         return s;
     }
 
-    private change (patch: Partial<Box2DV3RevoluteSettings>): void {
+    private change (patch: Partial<Physics2DRevoluteSettings>): void {
         const pending = { ...this.pending, ...patch };
         // An active joint must never publish an invalid pair. Set the bound
         // that expands the interval first when changing both limits.
@@ -54,7 +54,7 @@ export class Box2DV3HingeJoint<W extends object> extends Box2DV3Joint<W, HingeJo
     }
 
     protected resetOverrides (): void { this.pending = {}; }
-    protected describe (): Box2DV3RevoluteJointDesc {
+    protected describe (): Physics2DRevoluteJointDesc {
         const c = this.component!;
         return { ...this.anchors(), ...this.validate({
             enableLimit: c.enableLimit, lowerAngle: c.lowerAngle * Math.PI / 180, upperAngle: c.upperAngle * Math.PI / 180,
@@ -62,10 +62,10 @@ export class Box2DV3HingeJoint<W extends object> extends Box2DV3Joint<W, HingeJo
             ...this.pending,
         }) };
     }
-    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Box2DV3RevoluteJointDesc): PhysicsHandle {
+    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Physics2DRevoluteJointDesc): PhysicsHandle {
         return this.world.createRevoluteJoint(a, b, desc);
     }
-    protected onCreated (desc: Box2DV3RevoluteJointDesc): void {
+    protected onCreated (desc: Physics2DRevoluteJointDesc): void {
         this.applied = { enableLimit: desc.enableLimit, lowerAngle: desc.lowerAngle, upperAngle: desc.upperAngle,
             enableMotor: desc.enableMotor, motorSpeed: desc.motorSpeed, maxMotorTorque: desc.maxMotorTorque };
     }

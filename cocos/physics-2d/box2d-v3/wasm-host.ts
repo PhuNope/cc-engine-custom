@@ -1,8 +1,8 @@
-import type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState, Box2DV3Vec2, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial, Box2DV3ShapeFilter, Box2DV3NativeStepEvent, Box2DV3NativeQueryHit, Box2DV3DistanceJointDesc, Box2DV3DistanceJointState, Box2DV3SpringJointDesc, Box2DV3SpringTuning, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState, Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState, Box2DV3WeldJointDesc, Box2DV3WeldTuning, Box2DV3WheelJointDesc, Box2DV3WheelSettings, Box2DV3WheelState } from './host-world';
+import type { Physics2DHost, Physics2DHostResult, Physics2DNativeHandle, Physics2DNativeState, Physics2DVec2, Physics2DNativeShapeDesc, Physics2DShapeMaterial, Physics2DShapeFilter, Physics2DNativeStepEvent, Physics2DNativeQueryHit, Physics2DDistanceJointDesc, Physics2DDistanceJointState, Physics2DSpringJointDesc, Physics2DSpringTuning, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState, Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState, Physics2DWeldJointDesc, Physics2DWeldTuning, Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState } from './host-world';
 
 /** Initialized Emscripten wasm32 module. Loading and trust policy are the
  * caller's responsibility; this adapter never downloads or chooses a solver. */
-export interface Box2DV3WasmModule {
+export interface Box2DWasmModule {
     readonly HEAPU8: Uint8Array;
     _malloc (bytes: number): number;
     _free (address: number): void;
@@ -73,12 +73,12 @@ export interface Box2DV3WasmModule {
 }
 
 /** Opaque identity token, not a pointer. */
-export interface Box2DV3WasmContext { readonly kind: 'box2d-v3-wasm-world' }
+export interface Box2DWasmContext { readonly kind: 'box2d-v3-wasm-world' }
 
 const MAX_BATCH = 65536;
 const HANDLE_BYTES = 16;
 const STATE_BYTES = 24;
-const modules = new WeakSet<Box2DV3WasmModule>();
+const modules = new WeakSet<Box2DWasmModule>();
 function check (condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
 }
@@ -98,14 +98,14 @@ function status (n: number): number {
 /** Single-threaded portable host. All scratch allocations are synchronous and
  * freed in finally. Views are reacquired after allocations and solver calls,
  * since memory growth invalidates old ArrayBuffer views. */
-export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
-    private readonly contexts = new WeakMap<Box2DV3WasmContext, number>();
+export class Box2DWasmHost implements Physics2DHost<Box2DWasmContext> {
+    private readonly contexts = new WeakMap<Box2DWasmContext, number>();
     private busy = false;
 
-    constructor (private readonly module: Box2DV3WasmModule) {
+    constructor (private readonly module: Box2DWasmModule) {
         check(module && typeof module._ccb2w_abi_version === 'function'
             && module._ccb2w_abi_version() === 1, 'Unsupported Box2D WASM ABI');
-        const functions: (keyof Box2DV3WasmModule)[] = ['_malloc', '_free', '_ccb2w_create_world',
+        const functions: (keyof Box2DWasmModule)[] = ['_malloc', '_free', '_ccb2w_create_world',
             '_ccb2w_destroy_world', '_ccb2w_step', '_ccb2w_create_body', '_ccb2w_create_circle',
             '_ccb2w_create_box', '_ccb2w_destroy_body', '_ccb2w_destroy_shape', '_ccb2w_set_velocity', '_ccb2w_read_bodies',
             '_ccb2w_set_gravity', '_ccb2w_set_allow_sleep', '_ccb2w_set_transform',
@@ -146,37 +146,37 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         } finally { this.module._free(address); }
     }
 
-    private pointer (world: Box2DV3WasmContext): number {
+    private pointer (world: Box2DWasmContext): number {
         const value = this.contexts.get(world);
         check(value !== undefined && value !== 0, 'Foreign or closed Box2D WASM context');
         return value;
     }
 
-    private writeHandle (address: number, h: Box2DV3NativeHandle): void {
+    private writeHandle (address: number, h: Physics2DNativeHandle): void {
         const v = this.view(address, HANDLE_BYTES);
         [h.worldHi, h.worldLo, h.slot, h.generation].forEach((n, i) => v.setUint32(i * 4, uint32(n), true));
     }
 
-    private readHandle (address: number): Box2DV3NativeHandle {
+    private readHandle (address: number): Physics2DNativeHandle {
         const v = this.view(address, HANDLE_BYTES);
         return { worldHi: v.getUint32(0, true), worldLo: v.getUint32(4, true),
             slot: v.getUint32(8, true), generation: v.getUint32(12, true) };
     }
 
-    createWorld (gravity: Box2DV3Vec2, capacity: number): Box2DV3HostResult<Box2DV3WasmContext> {
+    createWorld (gravity: Physics2DVec2, capacity: number): Physics2DHostResult<Box2DWasmContext> {
         return this.run(() => this.scratch(4, out => {
             const code = status(this.module._ccb2w_create_world(finite(gravity.x), finite(gravity.y), uint32(capacity), out));
             if (code !== 0) return { status: code };
             const pointer = this.view(out, 4).getUint32(0, true);
             check(pointer !== 0, 'Missing Box2D WASM world pointer');
             this.view(pointer, 1);
-            const world: Box2DV3WasmContext = Object.freeze({ kind: 'box2d-v3-wasm-world' });
+            const world: Box2DWasmContext = Object.freeze({ kind: 'box2d-v3-wasm-world' });
             this.contexts.set(world, pointer);
             return { status: 0, value: world };
         }));
     }
 
-    destroyWorld (world: Box2DV3WasmContext): void {
+    destroyWorld (world: Box2DWasmContext): void {
         this.run(() => {
             const pointer = this.contexts.get(world);
             check(pointer !== undefined, 'Foreign Box2D WASM context');
@@ -186,72 +186,72 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         });
     }
 
-    step (world: Box2DV3WasmContext, dt: number, substeps: number): number {
+    step (world: Box2DWasmContext, dt: number, substeps: number): number {
         return this.run(() => status(this.module._ccb2w_step(this.pointer(world), finite(dt), uint32(substeps))));
     }
 
-    private create (fn: (out: number) => number): Box2DV3HostResult<Box2DV3NativeHandle> {
+    private create (fn: (out: number) => number): Physics2DHostResult<Physics2DNativeHandle> {
         return this.scratch(HANDLE_BYTES, out => {
             const code = status(fn(out));
             return code === 0 ? { status: code, value: this.readHandle(out) } : { status: code };
         });
     }
 
-    createBody (world: Box2DV3WasmContext, type: 0 | 1 | 2, p: Box2DV3Vec2, angle: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createBody (world: Box2DWasmContext, type: 0 | 1 | 2, p: Physics2DVec2, angle: number): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.create(out => this.module._ccb2w_create_body(this.pointer(world),
             uint32(type), finite(p.x), finite(p.y), finite(angle), out)));
     }
 
-    private withHandle<T> (handle: Box2DV3NativeHandle, fn: (address: number) => T): T {
+    private withHandle<T> (handle: Physics2DNativeHandle, fn: (address: number) => T): T {
         return this.scratch(HANDLE_BYTES, address => {
             this.writeHandle(address, handle);
             return fn(address);
         });
     }
 
-    createCircle (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, radius: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createCircle (world: Box2DWasmContext, body: Physics2DNativeHandle, radius: number, density: number): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_circle(
             this.pointer(world), address, finite(radius), finite(density), out))));
     }
 
-    createBox (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, x: number, y: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createBox (world: Box2DWasmContext, body: Physics2DNativeHandle, x: number, y: number, density: number): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_box(
             this.pointer(world), address, finite(x), finite(y), finite(density), out))));
     }
 
-    destroyBody (world: Box2DV3WasmContext, body: Box2DV3NativeHandle): number {
+    destroyBody (world: Box2DWasmContext, body: Physics2DNativeHandle): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_destroy_body(this.pointer(world), address))));
     }
 
-    destroyShape (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle): number {
+    destroyShape (world: Box2DWasmContext, shape: Physics2DNativeHandle): number {
         return this.run(() => this.withHandle(shape, address => status(this.module._ccb2w_destroy_shape(this.pointer(world), address))));
     }
 
-    setVelocity (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, v: Box2DV3Vec2): number {
+    setVelocity (world: Box2DWasmContext, body: Physics2DNativeHandle, v: Physics2DVec2): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_velocity(
             this.pointer(world), address, finite(v.x), finite(v.y)))));
     }
 
-    setGravity (world: Box2DV3WasmContext, gravity: Box2DV3Vec2): number {
+    setGravity (world: Box2DWasmContext, gravity: Physics2DVec2): number {
         return this.run(() => status(this.module._ccb2w_set_gravity(this.pointer(world), finite(gravity.x), finite(gravity.y))));
     }
 
-    setAllowSleep (world: Box2DV3WasmContext, enabled: boolean): number {
+    setAllowSleep (world: Box2DWasmContext, enabled: boolean): number {
         check(typeof enabled === 'boolean', 'Invalid Box2D allowSleep');
         return this.run(() => status(this.module._ccb2w_set_allow_sleep(this.pointer(world), enabled ? 1 : 0)));
     }
 
-    setTransform (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, p: Box2DV3Vec2, angle: number): number {
+    setTransform (world: Box2DWasmContext, body: Physics2DNativeHandle, p: Physics2DVec2, angle: number): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_transform(
             this.pointer(world), address, finite(p.x), finite(p.y), finite(angle)))));
     }
 
-    setBodyProperty (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, property: number, value: number): number {
+    setBodyProperty (world: Box2DWasmContext, body: Physics2DNativeHandle, property: number, value: number): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_body_property(
             this.pointer(world), address, uint32(property), finite(value)))));
     }
 
-    readBodyProperties (world: Box2DV3WasmContext, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]> {
+    readBodyProperties (world: Box2DWasmContext, body: Physics2DNativeHandle): Physics2DHostResult<readonly number[]> {
         return this.run(() => this.withHandle(body, address => this.scratch(44, out => {
             const code = status(this.module._ccb2w_read_body_properties(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -260,14 +260,14 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    applyBodyAction (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, action: number,
-        value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number {
+    applyBodyAction (world: Box2DWasmContext, body: Physics2DNativeHandle, action: number,
+        value: Physics2DVec2, point: Physics2DVec2, wake: boolean): number {
         check(typeof wake === 'boolean', 'Invalid Box2D wake flag');
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_apply_body_action(
             this.pointer(world), address, uint32(action), finite(value.x), finite(value.y), finite(point.x), finite(point.y), wake ? 1 : 0))));
     }
 
-    queryBodyVector (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2> {
+    queryBodyVector (world: Box2DWasmContext, body: Physics2DNativeHandle, query: number, input: Physics2DVec2): Physics2DHostResult<Physics2DVec2> {
         return this.run(() => this.withHandle(body, address => this.scratch(8, out => {
             const code = status(this.module._ccb2w_query_body_vector(this.pointer(world), address, uint32(query), finite(input.x), finite(input.y), out));
             if (code !== 0) return { status: code };
@@ -276,18 +276,18 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    setBodyType (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, type: 0 | 1 | 2): number {
+    setBodyType (world: Box2DWasmContext, body: Physics2DNativeHandle, type: 0 | 1 | 2): number {
         return this.run(() => this.withHandle(body, address => status(this.module._ccb2w_set_body_type(
             this.pointer(world), address, uint32(type)))));
     }
 
-    createConfiguredShape (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createConfiguredShape (world: Box2DWasmContext, body: Physics2DNativeHandle, desc: Physics2DNativeShapeDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_configured_shape(
             this.pointer(world), address, uint32(desc.kind), finite(desc.halfExtent.x), finite(desc.halfExtent.y),
             finite(desc.center.x), finite(desc.center.y), finite(desc.density), finite(desc.friction), finite(desc.restitution), out))));
     }
 
-    readShapeMaterial (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeMaterial> {
+    readShapeMaterial (world: Box2DWasmContext, shape: Physics2DNativeHandle): Physics2DHostResult<Physics2DShapeMaterial> {
         return this.run(() => this.withHandle(shape, address => this.scratch(12, out => {
             const code = status(this.module._ccb2w_read_shape_material(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -296,12 +296,12 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    setShapeFilter (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle, filter: Box2DV3ShapeFilter): number {
+    setShapeFilter (world: Box2DWasmContext, shape: Physics2DNativeHandle, filter: Physics2DShapeFilter): number {
         return this.run(() => this.withHandle(shape, address => status(this.module._ccb2w_set_shape_filter(
             this.pointer(world), address, uint32(filter.categoryBits), uint32(filter.maskBits)))));
     }
 
-    readShapeFilter (world: Box2DV3WasmContext, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeFilter> {
+    readShapeFilter (world: Box2DWasmContext, shape: Physics2DNativeHandle): Physics2DHostResult<Physics2DShapeFilter> {
         return this.run(() => this.withHandle(shape, address => this.scratch(8, out => {
             const code = status(this.module._ccb2w_read_shape_filter(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -310,17 +310,17 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    createSensorShape (world: Box2DV3WasmContext, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createSensorShape (world: Box2DWasmContext, body: Physics2DNativeHandle, desc: Physics2DNativeShapeDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(body, address => this.create(out => this.module._ccb2w_create_sensor_shape(
             this.pointer(world), address, uint32(desc.kind), finite(desc.halfExtent.x), finite(desc.halfExtent.y),
             finite(desc.center.x), finite(desc.center.y), finite(desc.density), finite(desc.friction), finite(desc.restitution), out))));
     }
 
-    enableStepEvents (world: Box2DV3WasmContext, capacity: number): number {
+    enableStepEvents (world: Box2DWasmContext, capacity: number): number {
         return this.run(() => status(this.module._ccb2w_enable_step_events(this.pointer(world), uint32(capacity))));
     }
 
-    readStepEvents (world: Box2DV3WasmContext): Box2DV3HostResult<readonly Box2DV3NativeStepEvent[]> {
+    readStepEvents (world: Box2DWasmContext): Physics2DHostResult<readonly Physics2DNativeStepEvent[]> {
         return this.run(() => this.scratch(4, size => {
             const pointer = this.pointer(world);
             const code = status(this.module._ccb2w_step_event_count(pointer, size));
@@ -331,7 +331,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
             return this.scratch(count * 36, out => {
                 const read = status(this.module._ccb2w_read_step_events(pointer, out, count));
                 if (read !== 0) return { status: read };
-                const events: Box2DV3NativeStepEvent[] = [];
+                const events: Physics2DNativeStepEvent[] = [];
                 for (let i = 0; i < count; i++) {
                     const row = out + i * 36;
                     events.push({ kind: this.view(row, 4).getUint32(0, true), a: this.readHandle(row + 4), b: this.readHandle(row + 20) });
@@ -341,7 +341,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         }));
     }
 
-    readStepManifolds (world: Box2DV3WasmContext): Box2DV3HostResult<readonly (readonly number[])[]> {
+    readStepManifolds (world: Box2DWasmContext): Physics2DHostResult<readonly (readonly number[])[]> {
         return this.run(() => this.scratch(4, size => {
             const pointer = this.pointer(world);
             const code = status(this.module._ccb2w_step_event_count(pointer, size));
@@ -359,8 +359,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         }));
     }
 
-    queryShapes (world: Box2DV3WasmContext, kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2, mask: number,
-        capacity: number): Box2DV3HostResult<readonly Box2DV3NativeQueryHit[]> {
+    queryShapes (world: Box2DWasmContext, kind: number, a: Physics2DVec2, b: Physics2DVec2, mask: number,
+        capacity: number): Physics2DHostResult<readonly Physics2DNativeQueryHit[]> {
         return this.run(() => {
             check(Number.isInteger(capacity) && capacity > 0 && capacity <= 4096, 'Invalid Box2D WASM query capacity');
             return this.scratch(4, size => this.scratch(capacity * 16, ids => this.scratch(capacity * 20, geometry => {
@@ -370,7 +370,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 const count = this.view(size, 4).getUint32(0, true);
                 check(count <= capacity, 'Invalid Box2D WASM query result count');
                 const view = this.view(geometry, count * 20);
-                const hits: Box2DV3NativeQueryHit[] = [];
+                const hits: Physics2DNativeQueryHit[] = [];
                 for (let i = 0; i < count; i++) {
                     const j = i * 20;
                     hits.push({ shape: this.readHandle(ids + i * 16),
@@ -383,36 +383,36 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         });
     }
 
-    createDistanceJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createDistanceJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        desc: Physics2DDistanceJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_distance_joint(this.pointer(world), pa, pb,
                 finite(desc.localAnchorA.x), finite(desc.localAnchorA.y), finite(desc.localAnchorB.x), finite(desc.localAnchorB.y),
                 finite(desc.length), desc.collideConnected ? 1 : 0, out)))));
     }
 
-    createRopeJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createRopeJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        desc: Physics2DDistanceJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_rope_joint(this.pointer(world), pa, pb,
                 finite(desc.localAnchorA.x), finite(desc.localAnchorA.y), finite(desc.localAnchorB.x), finite(desc.localAnchorB.y),
                 finite(desc.length), desc.collideConnected ? 1 : 0, out)))));
     }
 
-    createSpringJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3SpringJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createSpringJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        desc: Physics2DSpringJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_spring_joint(this.pointer(world), pa, pb,
                 finite(desc.localAnchorA.x), finite(desc.localAnchorA.y), finite(desc.localAnchorB.x), finite(desc.localAnchorB.y),
                 finite(desc.length), desc.collideConnected ? 1 : 0, finite(desc.frequency), finite(desc.dampingRatio), out)))));
     }
 
-    setSpringTuning (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, tuning: Box2DV3SpringTuning): number {
+    setSpringTuning (world: Box2DWasmContext, joint: Physics2DNativeHandle, tuning: Physics2DSpringTuning): number {
         return this.run(() => this.withHandle(joint, address => status(
             this.module._ccb2w_set_spring_tuning(this.pointer(world), address, finite(tuning.frequency), finite(tuning.dampingRatio)))));
     }
 
-    readSpringTuning (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3SpringTuning> {
+    readSpringTuning (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DSpringTuning> {
         return this.run(() => this.withHandle(joint, address => this.scratch(8, out => {
             const code = status(this.module._ccb2w_read_spring_tuning(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -421,8 +421,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    createRevoluteJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        d: Box2DV3RevoluteJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createRevoluteJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        d: Physics2DRevoluteJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_revolute_joint(this.pointer(world), pa, pb,
                 finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
@@ -430,13 +430,13 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 d.enableMotor ? 1 : 0, finite(d.motorSpeed), finite(d.maxMotorTorque), out)))));
     }
 
-    setRevoluteSettings (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, s: Box2DV3RevoluteSettings): number {
+    setRevoluteSettings (world: Box2DWasmContext, joint: Physics2DNativeHandle, s: Physics2DRevoluteSettings): number {
         return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_revolute_settings(
             this.pointer(world), address, s.enableLimit ? 1 : 0, finite(s.lowerAngle), finite(s.upperAngle),
             s.enableMotor ? 1 : 0, finite(s.motorSpeed), finite(s.maxMotorTorque)))));
     }
 
-    readRevoluteState (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3RevoluteState> {
+    readRevoluteState (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DRevoluteState> {
         return this.run(() => this.withHandle(joint, address => this.scratch(36, out => {
             const code = status(this.module._ccb2w_read_revolute_state(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -453,8 +453,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    createPrismaticJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        d: Box2DV3PrismaticJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createPrismaticJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        d: Physics2DPrismaticJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_prismatic_joint(this.pointer(world), pa, pb,
                 finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
@@ -462,13 +462,13 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 d.enableMotor ? 1 : 0, finite(d.motorSpeed), finite(d.maxMotorForce), out)))));
     }
 
-    setPrismaticSettings (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, s: Box2DV3PrismaticSettings): number {
+    setPrismaticSettings (world: Box2DWasmContext, joint: Physics2DNativeHandle, s: Physics2DPrismaticSettings): number {
         return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_prismatic_settings(
             this.pointer(world), address, s.enableLimit ? 1 : 0, finite(s.lowerTranslation), finite(s.upperTranslation),
             s.enableMotor ? 1 : 0, finite(s.motorSpeed), finite(s.maxMotorForce)))));
     }
 
-    readPrismaticState (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3PrismaticState> {
+    readPrismaticState (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DPrismaticState> {
         return this.run(() => this.withHandle(joint, address => this.scratch(36, out => {
             const code = status(this.module._ccb2w_read_prismatic_state(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -485,8 +485,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    createWeldJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        d: Box2DV3WeldJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createWeldJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        d: Physics2DWeldJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_weld_joint(this.pointer(world), pa, pb,
                 finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
@@ -494,13 +494,13 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 finite(d.angularFrequency), finite(d.angularDampingRatio), out)))));
     }
 
-    setWeldTuning (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, t: Box2DV3WeldTuning): number {
+    setWeldTuning (world: Box2DWasmContext, joint: Physics2DNativeHandle, t: Physics2DWeldTuning): number {
         return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_weld_tuning(
             this.pointer(world), address, finite(t.linearFrequency), finite(t.linearDampingRatio),
             finite(t.angularFrequency), finite(t.angularDampingRatio)))));
     }
 
-    readWeldTuning (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WeldTuning> {
+    readWeldTuning (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DWeldTuning> {
         return this.run(() => this.withHandle(joint, address => this.scratch(16, out => {
             const code = status(this.module._ccb2w_read_weld_tuning(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -510,8 +510,8 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    createWheelJoint (world: Box2DV3WasmContext, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        d: Box2DV3WheelJointDesc): Box2DV3HostResult<Box2DV3NativeHandle> {
+    createWheelJoint (world: Box2DWasmContext, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        d: Physics2DWheelJointDesc): Physics2DHostResult<Physics2DNativeHandle> {
         return this.run(() => this.withHandle(a, pa => this.withHandle(b, pb => this.create(out =>
             this.module._ccb2w_create_wheel_joint(this.pointer(world), pa, pb,
                 finite(d.localAnchorA.x), finite(d.localAnchorA.y), finite(d.localAnchorB.x), finite(d.localAnchorB.y),
@@ -520,14 +520,14 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 d.enableMotor ? 1 : 0, finite(d.motorSpeed), finite(d.maxMotorTorque), out)))));
     }
 
-    setWheelSettings (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, s: Box2DV3WheelSettings): number {
+    setWheelSettings (world: Box2DWasmContext, joint: Physics2DNativeHandle, s: Physics2DWheelSettings): number {
         return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_set_wheel_settings(
             this.pointer(world), address, finite(s.frequency), finite(s.dampingRatio),
             s.enableLimit ? 1 : 0, finite(s.lowerTranslation), finite(s.upperTranslation),
             s.enableMotor ? 1 : 0, finite(s.motorSpeed), finite(s.maxMotorTorque)))));
     }
 
-    readWheelState (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WheelState> {
+    readWheelState (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DWheelState> {
         return this.run(() => this.withHandle(joint, address => this.scratch(44, out => {
             const code = status(this.module._ccb2w_read_wheel_state(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -544,16 +544,16 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    destroyJoint (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): number {
+    destroyJoint (world: Box2DWasmContext, joint: Physics2DNativeHandle): number {
         return this.run(() => this.withHandle(joint, address => status(this.module._ccb2w_destroy_joint(this.pointer(world), address))));
     }
 
-    setDistanceJointLength (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle, length: number): number {
+    setDistanceJointLength (world: Box2DWasmContext, joint: Physics2DNativeHandle, length: number): number {
         return this.run(() => this.withHandle(joint, address => status(
             this.module._ccb2w_set_distance_joint_length(this.pointer(world), address, finite(length)))));
     }
 
-    readDistanceJoint (world: Box2DV3WasmContext, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState> {
+    readDistanceJoint (world: Box2DWasmContext, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DDistanceJointState> {
         return this.run(() => this.withHandle(joint, address => this.scratch(8, out => {
             const code = status(this.module._ccb2w_read_distance_joint(this.pointer(world), address, out));
             if (code !== 0) return { status: code };
@@ -562,7 +562,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
         })));
     }
 
-    readBodies (world: Box2DV3WasmContext, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]> {
+    readBodies (world: Box2DWasmContext, bodies: readonly Physics2DNativeHandle[]): Physics2DHostResult<readonly Physics2DNativeState[]> {
         return this.run(() => {
             const pointer = this.pointer(world);
             check(Array.isArray(bodies) && bodies.length <= MAX_BATCH, 'Invalid Box2D WASM read batch');
@@ -576,7 +576,7 @@ export class Box2DV3WasmHost implements Box2DV3Host<Box2DV3WasmContext> {
                 const code = status(this.module._ccb2w_read_bodies(pointer, input, count, output));
                 if (code !== 0) return { status: code };
                 const v = this.view(output, count * STATE_BYTES);
-                const states: Box2DV3NativeState[] = [];
+                const states: Physics2DNativeState[] = [];
                 for (let i = 0; i < count; i++) {
                     const offset = i * STATE_BYTES;
                     const get = (word: number): number => v.getFloat32(offset + word * 4, true);

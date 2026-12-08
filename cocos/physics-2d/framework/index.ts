@@ -80,55 +80,56 @@ export type { Physics2DOperation } from './physics-selector';
 export { PhysicsWorldOwner as Physics2DWorldOwner } from '../../physics-shared/world-lifecycle';
 export type { PhysicsWorldPort as Physics2DWorldPort, PhysicsHandle as Physics2DWorldHandle } from '../../physics-shared/world-lifecycle';
 
-export { Box2DV3HostWorld, Box2DV3HostError } from '../box2d-v3/host-world';
-export type { Box2DV3Host, Box2DV3HostResult, Box2DV3NativeHandle, Box2DV3NativeState,
-    Box2DV3WorldConfig, Box2DV3BodyType, Box2DV3BodyState, Box2DV3BodyControl, Box2DV3BodyProperties, Box2DV3BodyAction, Box2DV3BodyQuery, Box2DV3Vec2 } from '../box2d-v3/host-world';
+export { Box2DHostWorld, Box2DHostError } from '../box2d-v3/host-world';
+export type { Physics2DHost, Physics2DHostResult, Physics2DNativeHandle, Physics2DNativeState,
+    Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyControl, Physics2DBodyProperties, Physics2DBodyAction, Physics2DBodyQuery, Physics2DVec2 } from '../spec/physics2d-host';
 
-export { Box2DV3SceneSync } from '../box2d-v3/scene-sync';
-export type { Box2DV3SceneBinding, Box2DV3ScenePose } from '../box2d-v3/scene-sync';
+export { Physics2DSceneSync } from '../box2d-v3/scene-sync';
+export type { Physics2DSceneBinding, Physics2DScenePose } from '../box2d-v3/scene-sync';
 
-export { Box2DV3WasmHost } from '../box2d-v3/wasm-host';
-export type { Box2DV3WasmModule, Box2DV3WasmContext } from '../box2d-v3/wasm-host';
+export { Box2DWasmHost } from '../box2d-v3/wasm-host';
+export type { Box2DWasmModule, Box2DWasmContext } from '../box2d-v3/wasm-host';
 
-export { Box2DV3PhysicsWorld, Box2DV3UnsupportedError, createBox2DV3WorldPlugin } from '../box2d-v3/physics-world';
-export type { Box2DV3PhysicsWorldOptions, Box2DV3BodyScenePort } from '../box2d-v3/physics-world';
+export { Box2DPhysicsWorld, Box2DUnsupportedError, createBox2DWorldPlugin } from '../box2d-v3/physics-world';
+export type { Physics2DWorldOptions, Physics2DBodyScenePort } from '../box2d-v3/physics-world';
 
-export { Box2DV3RigidBody } from '../box2d-v3/rigid-body';
-export { createBox2DV3RigidBodyPlugin } from '../box2d-v3/component-plugin';
+export { Box2DRigidBody } from '../box2d-v3/rigid-body';
+export { createBox2DRigidBodyPlugin } from '../box2d-v3/component-plugin';
 
-export type { Box2DV3ShapeDesc, Box2DV3NativeShapeDesc, Box2DV3ShapeMaterial } from '../box2d-v3/host-world';
-export { projectBox2DV3Collider, projectBox2DV3WorldGeometry } from '../box2d-v3/collider-geometry';
-export type { Box2DV3ColliderGeometry, Box2DV3ColliderGeometryInput, Box2DV3GeometryBounds } from '../box2d-v3/collider-geometry';
+export type { Physics2DShapeDesc, Physics2DNativeShapeDesc, Physics2DShapeMaterial } from '../spec/physics2d-host';
+export { projectPhysics2DCollider, projectPhysics2DWorldGeometry } from '../box2d-v3/collider-geometry';
+export type { Physics2DColliderGeometry, Physics2DColliderGeometryInput, Physics2DGeometryBounds } from '../box2d-v3/collider-geometry';
 
-export { Box2DV3Collider, Box2DV3BoxShape, Box2DV3CircleShape } from '../box2d-v3/collider';
-export type { Box2DV3ColliderBodyResolver } from '../box2d-v3/collider';
-export { createBox2DV3ComponentPlugin } from '../box2d-v3/component-plugin';
+export { Box2DCollider, Box2DBoxShape, Box2DCircleShape } from '../box2d-v3/collider';
+export type { Physics2DColliderBodyResolver } from '../box2d-v3/collider';
+export { createBox2DComponentPlugin } from '../box2d-v3/component-plugin';
 
-export type { Box2DV3ShapeFilter } from '../box2d-v3/host-world';
-export { projectBox2DV3CollisionFilter } from '../box2d-v3/collision-filter';
-export type { Box2DV3CollisionMaskResolver } from '../box2d-v3/collision-filter';
+export type { Physics2DShapeFilter } from '../spec/physics2d-host';
+export { projectPhysics2DCollisionFilter } from '../box2d-v3/collision-filter';
+export type { Physics2DCollisionMaskResolver } from '../box2d-v3/collision-filter';
 
-export type { Box2DV3NativeStepEvent, Box2DV3StepEvent } from '../box2d-v3/host-world';
+export type { Physics2DNativeStepEvent, Physics2DStepEvent } from '../spec/physics2d-host';
 
-export { Box2DV3ContactSnapshot, Box2DV3ContactDispatcher, Box2DV3ContactDispatchError } from '../box2d-v3/contact-events';
-export type { Box2DV3ContactEventName, Box2DV3ContactEmitter, Box2DV3ContactBinding, Box2DV3ContactEndReason } from '../box2d-v3/contact-events';
+export { Physics2DContactSnapshot, Physics2DContactDispatcher, Physics2DContactDispatchError } from '../box2d-v3/contact-events';
+export type { Physics2DContactEventName, Physics2DContactEmitter, Physics2DContactBinding, Physics2DContactEndReason } from '../box2d-v3/contact-events';
 
-export type { Box2DV3WorldManifold } from '../box2d-v3/host-world';
+export type { Physics2DWorldManifold } from '../spec/physics2d-host';
 
-export type { Box2DV3Query, Box2DV3QueryHit, Box2DV3NativeQueryHit } from '../box2d-v3/host-world';
+export type { Physics2DQuery, Physics2DQueryHit, Physics2DNativeQueryHit } from '../spec/physics2d-host';
 
-export type { Box2DV3DistanceJointDesc, Box2DV3DistanceJointState } from '../box2d-v3/host-world';
+export type { Physics2DDistanceJointDesc, Physics2DDistanceJointState } from '../spec/physics2d-host';
 
-export { Box2DV3DistanceJoint } from '../box2d-v3/distance-joint';
-export type { Box2DV3JointResolver } from '../box2d-v3/distance-joint';
+export { Box2DDistanceJoint } from '../box2d-v3/distance-joint';
+export type { Physics2DJointResolver } from '../box2d-v3/distance-joint';
 
-export { Box2DV3SpringJoint } from '../box2d-v3/spring-joint';
-export type { Box2DV3SpringJointDesc, Box2DV3SpringTuning } from '../box2d-v3/host-world';
+export { Box2DSpringJoint } from '../box2d-v3/spring-joint';
+export type { Physics2DSpringJointDesc, Physics2DSpringTuning } from '../spec/physics2d-host';
 
-export { Box2DV3HingeJoint } from '../box2d-v3/hinge-joint';
-export type { Box2DV3JointAnchors, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSettings, Box2DV3RevoluteState } from '../box2d-v3/host-world';
-export type { Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState } from '../box2d-v3/host-world';
-export { Box2DV3SliderJoint } from '../box2d-v3/slider-joint';
-export type { Box2DV3WeldJointDesc, Box2DV3WeldTuning } from '../box2d-v3/host-world';
-export { Box2DV3FixedJoint } from '../box2d-v3/fixed-joint';
-export type { Box2DV3WheelJointDesc, Box2DV3WheelSettings, Box2DV3WheelState } from '../box2d-v3/host-world';
+export { Box2DHingeJoint } from '../box2d-v3/hinge-joint';
+export type { Physics2DJointAnchors, Physics2DRevoluteJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteState } from '../spec/physics2d-host';
+export type { Physics2DPrismaticJointDesc, Physics2DPrismaticSettings, Physics2DPrismaticState } from '../spec/physics2d-host';
+export { Box2DSliderJoint } from '../box2d-v3/slider-joint';
+export type { Physics2DWeldJointDesc, Physics2DWeldTuning } from '../spec/physics2d-host';
+export { Box2DFixedJoint } from '../box2d-v3/fixed-joint';
+export type { Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState } from '../spec/physics2d-host';
+export { Box2DWheelJoint } from '../box2d-v3/wheel-joint';

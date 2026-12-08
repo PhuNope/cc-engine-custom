@@ -1,10 +1,10 @@
 import type { IFixedJoint } from '../spec/i-physics-joint';
 import type { FixedJoint2D } from '../framework/components/joints/fixed-joint-2d';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3WeldJointDesc, Box2DV3WeldTuning } from './host-world';
-import { Box2DV3Joint, checkJoint } from './joint';
-import type { Box2DV3JointResolver } from './joint';
+import type { Box2DPhysicsWorld } from './physics-world';
+import type { Physics2DWeldJointDesc, Physics2DWeldTuning } from './host-world';
+import { Box2DJoint, checkJoint } from './joint';
+import type { Physics2DJointResolver } from './joint';
 
 function frequency (value: number): number {
     checkJoint(Number.isFinite(value) && value >= 0 && value <= 1000, 'Invalid Box2D fixed joint frequency');
@@ -18,12 +18,12 @@ function damping (value: number): number {
 
 /** Legacy FixedJoint2D softens only relative rotation, not translation.
  * Independent linear tuning is available through the typed world API. */
-export class Box2DV3FixedJoint<W extends object> extends Box2DV3Joint<W, FixedJoint2D, Box2DV3WeldJointDesc> implements IFixedJoint {
+export class Box2DFixedJoint<W extends object> extends Box2DJoint<W, FixedJoint2D, Physics2DWeldJointDesc> implements IFixedJoint {
     private pendingFrequency: number | undefined;
     private pendingDamping: number | undefined;
-    private applied: Box2DV3WeldTuning | undefined;
+    private applied: Physics2DWeldTuning | undefined;
 
-    constructor (world: Box2DV3PhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Box2DV3JointResolver<W>) {
+    constructor (world: Box2DPhysicsWorld<W>, afterStep: (task: () => void) => void, resolve: Physics2DJointResolver<W>) {
         super(world, afterStep, resolve);
         checkJoint(world.supportsWeldJoints, 'Box2D V3 weld joint capability required');
     }
@@ -33,18 +33,18 @@ export class Box2DV3FixedJoint<W extends object> extends Box2DV3Joint<W, FixedJo
 
     protected resetOverrides (): void { this.pendingFrequency = this.pendingDamping = undefined; }
 
-    protected describe (): Box2DV3WeldJointDesc {
+    protected describe (): Physics2DWeldJointDesc {
         const c = this.component!;
         return { ...this.anchors(), linearFrequency: 0, linearDampingRatio: 0,
             angularFrequency: frequency(this.pendingFrequency ?? c.frequency),
             angularDampingRatio: damping(this.pendingDamping ?? c.dampingRatio) };
     }
 
-    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Box2DV3WeldJointDesc): PhysicsHandle {
+    protected create (a: PhysicsHandle, b: PhysicsHandle, desc: Physics2DWeldJointDesc): PhysicsHandle {
         return this.world.createWeldJoint(a, b, desc);
     }
 
-    protected onCreated (desc: Box2DV3WeldJointDesc): void {
+    protected onCreated (desc: Physics2DWeldJointDesc): void {
         this.applied = { linearFrequency: desc.linearFrequency, linearDampingRatio: desc.linearDampingRatio,
             angularFrequency: desc.angularFrequency, angularDampingRatio: desc.angularDampingRatio };
     }

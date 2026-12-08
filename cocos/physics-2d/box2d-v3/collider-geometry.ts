@@ -1,18 +1,18 @@
-import type { Box2DV3ShapeDesc, Box2DV3ShapeMaterial, Box2DV3Vec2 } from './host-world';
-import type { Box2DV3ScenePose } from './scene-sync';
+import type { Physics2DShapeDesc, Physics2DShapeMaterial, Physics2DVec2 } from './host-world';
+import type { Physics2DScenePose } from './scene-sync';
 
-export type Box2DV3ColliderGeometry =
+export type Physics2DColliderGeometry =
     | { readonly kind: 'box'; readonly width: number; readonly height: number }
     | { readonly kind: 'circle'; readonly radius: number };
 
-export interface Box2DV3ColliderGeometryInput {
-    readonly geometry: Box2DV3ColliderGeometry;
-    readonly offset: Box2DV3Vec2;
-    readonly scale: Box2DV3Vec2;
-    readonly material: Box2DV3ShapeMaterial;
+export interface Physics2DColliderGeometryInput {
+    readonly geometry: Physics2DColliderGeometry;
+    readonly offset: Physics2DVec2;
+    readonly scale: Physics2DVec2;
+    readonly material: Physics2DShapeMaterial;
 }
 
-export interface Box2DV3GeometryBounds {
+export interface Physics2DGeometryBounds {
     readonly x: number;
     readonly y: number;
     readonly width: number;
@@ -27,14 +27,14 @@ function positive (v: number): number {
     if (finite(v) <= 0) throw new Error('Box2D collider extent must be positive');
     return v;
 }
-function point (x: number, y: number): Box2DV3Vec2 {
+function point (x: number, y: number): Physics2DVec2 {
     return Object.freeze({ x: finite(x), y: finite(y) });
 }
 
 /** Same-node planar collider projection. Deliberately matches legacy Box2D
  * absolute scale for offset and extents; circle radius uses abs(scale.x).
  * No parent shear or ellipse approximation. WorldOwner validates meter bounds. */
-export function projectBox2DV3Collider (input: Box2DV3ColliderGeometryInput): Box2DV3ShapeDesc {
+export function projectPhysics2DCollider (input: Physics2DColliderGeometryInput): Physics2DShapeDesc {
     const sx = positive(Math.abs(input.scale.x)), sy = positive(Math.abs(input.scale.y));
     const center = point(input.offset.x * sx, input.offset.y * sy);
     const material = {
@@ -53,10 +53,10 @@ export function projectBox2DV3Collider (input: Box2DV3ColliderGeometryInput): Bo
 }
 
 /** Geometric bounds from applied descriptor + body pose, not a native broadphase AABB. */
-export function projectBox2DV3WorldGeometry (shape: Box2DV3ShapeDesc, pose: Box2DV3ScenePose):
-    { readonly center: Box2DV3Vec2; readonly points: readonly Box2DV3Vec2[]; readonly bounds: Box2DV3GeometryBounds } {
+export function projectPhysics2DWorldGeometry (shape: Physics2DShapeDesc, pose: Physics2DScenePose):
+    { readonly center: Physics2DVec2; readonly points: readonly Physics2DVec2[]; readonly bounds: Physics2DGeometryBounds } {
     const c = Math.cos(finite(pose.angle)), s = Math.sin(pose.angle);
-    const transform = (x: number, y: number): Box2DV3Vec2 => point(
+    const transform = (x: number, y: number): Physics2DVec2 => point(
         pose.position.x + c * x - s * y, pose.position.y + s * x + c * y);
     const center = transform(shape.center.x, shape.center.y);
     if (shape.kind === 'circle') {

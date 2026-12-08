@@ -1,258 +1,10 @@
 import { PhysicsWorldOwner } from '../../physics-shared/world-lifecycle';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 
-/** Projection of native ABI v1. Split the uint64 world cookie into exact
- * uint32 words; never convert it to a JS number or expose raw Box2D IDs. */
-export interface Box2DV3NativeHandle {
-    readonly worldHi: number;
-    readonly worldLo: number;
-    readonly slot: number;
-    readonly generation: number;
-}
+import type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
+export type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
 
-export interface Box2DV3Vec2 { readonly x: number; readonly y: number }
-export interface Box2DV3NativeState {
-    readonly position: Box2DV3Vec2;
-    readonly velocity: Box2DV3Vec2;
-    readonly cosine: number;
-    readonly sine: number;
-}
-export interface Box2DV3HostResult<T> { readonly status: number; readonly value?: T }
-
-/** Trusted synchronous host binding. A JSB or WASM implementation marshals
- * the C ABI structs, owns the context pointer, and releases temporary memory. */
-export interface Box2DV3Host<W extends object> {
-    abiVersion (): number;
-    createWorld (gravity: Box2DV3Vec2, capacity: number): Box2DV3HostResult<W>;
-    destroyWorld (world: W): void;
-    step (world: W, dt: number, substeps: number): number;
-    createBody (world: W, type: 0 | 1 | 2, position: Box2DV3Vec2, angle: number): Box2DV3HostResult<Box2DV3NativeHandle>;
-    createCircle (world: W, body: Box2DV3NativeHandle, radius: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle>;
-    createBox (world: W, body: Box2DV3NativeHandle, halfWidth: number, halfHeight: number, density: number): Box2DV3HostResult<Box2DV3NativeHandle>;
-    destroyBody (world: W, body: Box2DV3NativeHandle): number;
-    destroyShape (world: W, shape: Box2DV3NativeHandle): number;
-    setVelocity (world: W, body: Box2DV3NativeHandle, velocity: Box2DV3Vec2): number;
-    /** Additive controls: older ABI v1 hosts may omit these. */
-    setGravity? (world: W, gravity: Box2DV3Vec2): number;
-    setAllowSleep? (world: W, enabled: boolean): number;
-    setTransform? (world: W, body: Box2DV3NativeHandle, p: Box2DV3Vec2, angle: number): number;
-    setBodyProperty? (world: W, body: Box2DV3NativeHandle, property: number, value: number): number;
-    /** Flat wire order: mass, inertia, angular velocity, five flags, damping x2, gravity scale. */
-    readBodyProperties? (world: W, body: Box2DV3NativeHandle): Box2DV3HostResult<readonly number[]>;
-    applyBodyAction? (world: W, body: Box2DV3NativeHandle, action: number, value: Box2DV3Vec2, point: Box2DV3Vec2, wake: boolean): number;
-    queryBodyVector? (world: W, body: Box2DV3NativeHandle, query: number, input: Box2DV3Vec2): Box2DV3HostResult<Box2DV3Vec2>;
-    setBodyType? (world: W, body: Box2DV3NativeHandle, type: 0 | 1 | 2): number;
-    createConfiguredShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    readShapeMaterial? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeMaterial>;
-    setShapeFilter? (world: W, shape: Box2DV3NativeHandle, filter: Box2DV3ShapeFilter): number;
-    readShapeFilter? (world: W, shape: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3ShapeFilter>;
-    createSensorShape? (world: W, body: Box2DV3NativeHandle, desc: Box2DV3NativeShapeDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    enableStepEvents? (world: W, capacity: number): number;
-    readStepEvents? (world: W): Box2DV3HostResult<readonly Box2DV3NativeStepEvent[]>;
-    /** Optional parallel snapshot, one nine-float row per step event. */
-    readStepManifolds? (world: W): Box2DV3HostResult<readonly (readonly number[])[]>;
-    queryShapes? (world: W, kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2, mask: number, capacity: number): Box2DV3HostResult<readonly Box2DV3NativeQueryHit[]>;
-    /** Distance joint host boundary uses meters, not game units. */
-    createDistanceJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    /** Optional max-length rope creation; shares the distance length/read/destroy operations. */
-    createRopeJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3DistanceJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    createSpringJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3SpringJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    setSpringTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3SpringTuning): number;
-    readSpringTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3SpringTuning>;
-    createRevoluteJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3RevoluteJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    setRevoluteSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3RevoluteSettings): number;
-    readRevoluteState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3RevoluteState>;
-    createPrismaticJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3PrismaticJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    setPrismaticSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3PrismaticSettings): number;
-    readPrismaticState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3PrismaticState>;
-    createWeldJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3WeldJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    setWeldTuning? (world: W, joint: Box2DV3NativeHandle, tuning: Box2DV3WeldTuning): number;
-    readWeldTuning? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WeldTuning>;
-    createWheelJoint? (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle,
-        desc: Box2DV3WheelJointDesc): Box2DV3HostResult<Box2DV3NativeHandle>;
-    setWheelSettings? (world: W, joint: Box2DV3NativeHandle, settings: Box2DV3WheelSettings): number;
-    readWheelState? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3WheelState>;
-    destroyJoint? (world: W, joint: Box2DV3NativeHandle): number;
-    setDistanceJointLength? (world: W, joint: Box2DV3NativeHandle, length: number): number;
-    readDistanceJoint? (world: W, joint: Box2DV3NativeHandle): Box2DV3HostResult<Box2DV3DistanceJointState>;
-    readBodies (world: W, bodies: readonly Box2DV3NativeHandle[]): Box2DV3HostResult<readonly Box2DV3NativeState[]>;
-}
-
-export interface Box2DV3WorldConfig {
-    readonly gravity: Box2DV3Vec2;
-    /** Game units per meter; explicitly choose the project's conversion. */
-    readonly unitsPerMeter: number;
-    readonly capacity: number;
-    readonly solverSubsteps: number;
-}
-export type Box2DV3BodyType = 'static' | 'kinematic' | 'dynamic';
-export interface Box2DV3BodyState {
-    readonly position: Box2DV3Vec2;
-    readonly velocity: Box2DV3Vec2;
-    readonly angle: number;
-}
-export interface Box2DV3BodyProperties {
-    readonly mass: number;
-    readonly inertia: number;
-    readonly angularVelocity: number;
-    readonly enabled: boolean;
-    readonly awake: boolean;
-    readonly allowSleep: boolean;
-    readonly fixedRotation: boolean;
-    readonly bullet: boolean;
-    readonly linearDamping: number;
-    readonly angularDamping: number;
-    readonly gravityScale: number;
-}
-
-export type Box2DV3BodyControl =
-    | { readonly property: 'enabled' | 'awake' | 'allowSleep' | 'fixedRotation' | 'bullet'; readonly value: boolean }
-    | { readonly property: 'linearDamping' | 'angularDamping' | 'gravityScale' | 'angularVelocity'; readonly value: number };
-
-/** Forces, impulses and torque remain SI. Point coordinates use game units. */
-export type Box2DV3BodyAction =
-    | { readonly kind: 'forceAtPoint' | 'impulseAtPoint'; readonly value: Box2DV3Vec2; readonly point: Box2DV3Vec2; readonly wake: boolean }
-    | { readonly kind: 'forceAtCenter' | 'impulseAtCenter'; readonly value: Box2DV3Vec2; readonly wake: boolean }
-    | { readonly kind: 'torque' | 'angularImpulse'; readonly value: number; readonly wake: boolean };
-
-export type Box2DV3BodyQuery =
-    | { readonly kind: 'localVector' | 'worldVector' | 'localPoint' | 'worldPoint' | 'worldPointVelocity'; readonly input: Box2DV3Vec2 }
-    | { readonly kind: 'localCenter' | 'worldCenter' };
-
-/** Canonical unsigned 32-bit projection of Cocos collision groups. */
-/** Body-local anchors and rest length in game units at the public world API;
- * meters at the native host boundary. */
-export interface Box2DV3JointAnchors {
-    readonly localAnchorA: Box2DV3Vec2;
-    readonly localAnchorB: Box2DV3Vec2;
-    readonly collideConnected: boolean;
-}
-export interface Box2DV3DistanceJointDesc extends Box2DV3JointAnchors {
-    readonly length: number;
-}
-/** Angles in radians, speed in radians/s, torque in N*m at world and host boundaries. */
-export interface Box2DV3RevoluteSettings {
-    readonly enableLimit: boolean;
-    readonly lowerAngle: number;
-    readonly upperAngle: number;
-    readonly enableMotor: boolean;
-    readonly motorSpeed: number;
-    readonly maxMotorTorque: number;
-}
-export interface Box2DV3RevoluteJointDesc extends Box2DV3JointAnchors, Box2DV3RevoluteSettings {}
-export interface Box2DV3RevoluteState extends Box2DV3RevoluteSettings {
-    readonly currentAngle: number;
-    readonly currentSpeed: number;
-    readonly currentMotorTorque: number;
-}
-/** World API: anchors and translations in game units; native host: meters.
- * Local axis is radians, motor/current speed m/s and force N at both boundaries,
- * matching the legacy SliderJoint2D motor units. */
-export interface Box2DV3PrismaticSettings {
-    readonly enableLimit: boolean;
-    readonly lowerTranslation: number;
-    readonly upperTranslation: number;
-    readonly enableMotor: boolean;
-    readonly motorSpeed: number;
-    readonly maxMotorForce: number;
-}
-export interface Box2DV3PrismaticJointDesc extends Box2DV3JointAnchors, Box2DV3PrismaticSettings {
-    readonly localAxisAngle: number;
-}
-export interface Box2DV3PrismaticState extends Box2DV3PrismaticSettings {
-    readonly currentTranslation: number;
-    readonly currentSpeed: number;
-    readonly currentMotorForce: number;
-}
-/** Independent linear/angular frequency in Hz (zero = rigid) and dimensionless damping. */
-export interface Box2DV3WeldTuning {
-    readonly linearFrequency: number;
-    readonly linearDampingRatio: number;
-    readonly angularFrequency: number;
-    readonly angularDampingRatio: number;
-}
-export interface Box2DV3WeldJointDesc extends Box2DV3JointAnchors, Box2DV3WeldTuning {}
-
-/** World anchors and travel limits are game units; native host uses meters.
- * Frequency is Hz (zero disables suspension spring), motor speed rad/s,
- * torque N*m, and damping dimensionless at both boundaries. */
-export interface Box2DV3WheelSettings {
-    readonly frequency: number;
-    readonly dampingRatio: number;
-    readonly enableLimit: boolean;
-    readonly lowerTranslation: number;
-    readonly upperTranslation: number;
-    readonly enableMotor: boolean;
-    readonly motorSpeed: number;
-    readonly maxMotorTorque: number;
-}
-export interface Box2DV3WheelJointDesc extends Box2DV3JointAnchors, Box2DV3WheelSettings {
-    readonly localAxisAngle: number;
-}
-export interface Box2DV3WheelState extends Box2DV3WheelSettings {
-    readonly springEnabled: boolean;
-    readonly currentAngularSpeed: number;
-    readonly currentMotorTorque: number;
-}
-
-export interface Box2DV3SpringTuning {
-    readonly frequency: number;
-    readonly dampingRatio: number;
-}
-export interface Box2DV3SpringJointDesc extends Box2DV3DistanceJointDesc, Box2DV3SpringTuning {}
-
-export interface Box2DV3DistanceJointState {
-    /** Rest length for a rigid joint, maximum length for a rope joint. */
-    readonly restLength: number;
-    readonly currentLength: number;
-}
-
-export type Box2DV3Query =
-    | { readonly kind: 'ray'; readonly from: Box2DV3Vec2; readonly to: Box2DV3Vec2 }
-    | { readonly kind: 'point'; readonly point: Box2DV3Vec2 }
-    | { readonly kind: 'aabb'; readonly min: Box2DV3Vec2; readonly max: Box2DV3Vec2 };
-export interface Box2DV3NativeQueryHit {
-    readonly shape: Box2DV3NativeHandle;
-    readonly point: Box2DV3Vec2;
-    readonly normal: Box2DV3Vec2;
-    readonly fraction: number;
-}
-export interface Box2DV3QueryHit {
-    readonly shape: PhysicsHandle;
-    readonly point: Box2DV3Vec2;
-    readonly normal: Box2DV3Vec2;
-    readonly fraction: number;
-}
-
-export interface Box2DV3NativeStepEvent {
-    readonly kind: number;
-    readonly a: Box2DV3NativeHandle;
-    readonly b: Box2DV3NativeHandle;
-}
-export interface Box2DV3WorldManifold {
-    readonly normal: Box2DV3Vec2;
-    readonly points: readonly Box2DV3Vec2[];
-    readonly separations: readonly number[];
-}
-export interface Box2DV3StepEvent {
-    readonly kind: 'contactBegin' | 'contactEnd' | 'sensorBegin' | 'sensorEnd';
-    readonly a: PhysicsHandle;
-    readonly b: PhysicsHandle;
-    readonly manifold?: Box2DV3WorldManifold;
-}
-
-export interface Box2DV3ShapeFilter {
-    readonly categoryBits: number;
-    readonly maskBits: number;
-}
-
-function validateShapeFilter (filter: Box2DV3ShapeFilter): Box2DV3ShapeFilter {
+function validateShapeFilter (filter: Physics2DShapeFilter): Physics2DShapeFilter {
     const { categoryBits, maskBits } = filter;
     check(Number.isInteger(categoryBits) && categoryBits > 0 && categoryBits <= 0xffffffff
         && (categoryBits & (categoryBits - 1)) === 0, 'Invalid Box2D category bits');
@@ -260,41 +12,22 @@ function validateShapeFilter (filter: Box2DV3ShapeFilter): Box2DV3ShapeFilter {
     return Object.freeze({ categoryBits, maskBits });
 }
 
-export interface Box2DV3ShapeMaterial {
-    readonly density: number;
-    readonly friction: number;
-    readonly restitution: number;
-}
-
-/** Body-local game units; material stays SI. */
-export type Box2DV3ShapeDesc = Box2DV3ShapeMaterial & { readonly center: Box2DV3Vec2; readonly sensor?: boolean } & (
-    | { readonly kind: 'circle'; readonly radius: number }
-    | { readonly kind: 'box'; readonly halfWidth: number; readonly halfHeight: number }
-);
-
-/** Flat host descriptor: body-local meters. Circle halfExtent.y is zero. */
-export interface Box2DV3NativeShapeDesc extends Box2DV3ShapeMaterial {
-    readonly kind: 0 | 1;
-    readonly center: Box2DV3Vec2;
-    readonly halfExtent: Box2DV3Vec2;
-}
-
 interface BodyResource {
     readonly kind: 'body';
-    type: Box2DV3BodyType;
+    type: Physics2DBodyType;
     enabled: boolean;
-    readonly native: Box2DV3NativeHandle;
+    readonly native: Physics2DNativeHandle;
     children: number;
 }
 interface ShapeResource {
     readonly kind: 'shape';
-    readonly native: Box2DV3NativeHandle;
+    readonly native: Physics2DNativeHandle;
     readonly parent: BodyResource;
 }
 interface JointResource {
     readonly kind: 'joint';
     readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel';
-    readonly native: Box2DV3NativeHandle;
+    readonly native: Physics2DNativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
 }
@@ -318,16 +51,16 @@ function boundedInt (value: number, min: number, max: number, label: string): nu
     return value;
 }
 
-export class Box2DV3HostError extends Error {
+export class Box2DHostError extends Error {
     constructor (readonly operation: string, readonly status: number) {
         super('Box2D host ' + operation + ' failed: ' + status);
-        this.name = 'Box2DV3HostError';
+        this.name = 'Box2DHostError';
     }
 }
 
 /** Composes the shared owner with the native ABI. This is not yet an
  * IPhysicsWorld implementation or an automatically registered backend. */
-export class Box2DV3HostWorld<W extends object> {
+export class Box2DHostWorld<W extends object> {
     private readonly owner: PhysicsWorldOwner<W, Resource>;
     private readonly scale: number;
     private readonly capacity: number;
@@ -338,7 +71,7 @@ export class Box2DV3HostWorld<W extends object> {
     private readonly shapeHandles = new Map<string, PhysicsHandle>();
     private eventCapacity = 0;
 
-    constructor (private readonly host: Box2DV3Host<W>, config: Box2DV3WorldConfig) {
+    constructor (private readonly host: Physics2DHost<W>, config: Physics2DWorldConfig) {
         check(host.abiVersion() === 1, 'Unsupported Box2D host ABI');
         check(Number.isFinite(config.unitsPerMeter) && config.unitsPerMeter >= 0.001
             && config.unitsPerMeter <= 1000000, 'Invalid Box2D unitsPerMeter');
@@ -382,32 +115,32 @@ export class Box2DV3HostWorld<W extends object> {
 
     private status (status: number, operation: string): void {
         check(Number.isInteger(status) && status >= 0 && status <= 5, 'Invalid Box2D host status');
-        if (status !== 0) throw new Box2DV3HostError(operation, status);
+        if (status !== 0) throw new Box2DHostError(operation, status);
     }
 
-    private value<T> (result: Box2DV3HostResult<T>, operation: string): T {
+    private value<T> (result: Physics2DHostResult<T>, operation: string): T {
         check(result !== null && typeof result === 'object', 'Invalid Box2D host result');
         this.status(result.status, operation);
         check(result.value !== undefined && result.value !== null, 'Missing Box2D host result');
         return result.value;
     }
 
-    private toMeters (value: Box2DV3Vec2, bound: number, label: string): Box2DV3Vec2 {
+    private toMeters (value: Physics2DVec2, bound: number, label: string): Physics2DVec2 {
         return { x: scalar(value.x / this.scale, -bound, bound, label), y: scalar(value.y / this.scale, -bound, bound, label) };
     }
 
-    private fromMeters (value: Box2DV3Vec2): Box2DV3Vec2 {
+    private fromMeters (value: Physics2DVec2): Physics2DVec2 {
         check(Number.isFinite(value.x) && Number.isFinite(value.y), 'Invalid Box2D body state');
         const x = value.x * this.scale, y = value.y * this.scale;
         check(Number.isFinite(x) && Number.isFinite(y), 'Invalid Box2D converted body state');
         return Object.freeze({ x, y });
     }
 
-    private key (handle: Box2DV3NativeHandle): string {
+    private key (handle: Physics2DNativeHandle): string {
         return handle.slot + ':' + handle.generation;
     }
 
-    private acceptHandle (handle: Box2DV3NativeHandle): Box2DV3NativeHandle {
+    private acceptHandle (handle: Physics2DNativeHandle): Physics2DNativeHandle {
         check(uint32(handle.worldHi) && uint32(handle.worldLo) && (handle.worldHi !== 0 || handle.worldLo !== 0)
             && uint32(handle.slot) && handle.slot < this.capacity
             && uint32(handle.generation) && handle.generation !== 0, 'Invalid Box2D native handle');
@@ -431,7 +164,7 @@ export class Box2DV3HostWorld<W extends object> {
         return body!;
     }
 
-    createBody (type: Box2DV3BodyType, position: Box2DV3Vec2, angle: number): PhysicsHandle {
+    createBody (type: Physics2DBodyType, position: Physics2DVec2, angle: number): PhysicsHandle {
         return this.run(() => {
             check(type === 'static' || type === 'kinematic' || type === 'dynamic', 'Invalid Box2D body type');
             const nativeType = type === 'static' ? 0 : type === 'kinematic' ? 1 : 2;
@@ -457,11 +190,11 @@ export class Box2DV3HostWorld<W extends object> {
         return this.supportsDistanceJoints && typeof this.host.createRopeJoint === 'function';
     }
 
-    createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+    createDistanceJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DDistanceJointDesc): PhysicsHandle {
         return this.createDistanceConstraint(bodyA, bodyB, desc, 'rigid');
     }
 
-    createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc): PhysicsHandle {
+    createRopeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DDistanceJointDesc): PhysicsHandle {
         return this.createDistanceConstraint(bodyA, bodyB, desc, 'rope');
     }
 
@@ -470,23 +203,23 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setSpringTuning === 'function' && typeof this.host.readSpringTuning === 'function';
     }
 
-    createSpringJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3SpringJointDesc): PhysicsHandle {
+    createSpringJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DSpringJointDesc): PhysicsHandle {
         return this.createDistanceConstraint(bodyA, bodyB, desc, 'spring', desc);
     }
 
-    private springTuning (tuning: Box2DV3SpringTuning): Box2DV3SpringTuning {
+    private springTuning (tuning: Physics2DSpringTuning): Physics2DSpringTuning {
         return { frequency: scalar(tuning.frequency, 0, 1000, 'spring frequency'),
             dampingRatio: scalar(tuning.dampingRatio, 0, 10, 'spring damping ratio') };
     }
 
-    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3DistanceJointDesc,
-        mode: 'rigid' | 'rope' | 'spring', tuning?: Box2DV3SpringTuning): PhysicsHandle {
+    private createDistanceConstraint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DDistanceJointDesc,
+        mode: 'rigid' | 'rope' | 'spring', tuning?: Physics2DSpringTuning): PhysicsHandle {
         return this.run(() => {
             check(mode === 'spring' ? this.supportsSpringJoints : mode === 'rope' ? this.supportsRopeJoints : this.supportsDistanceJoints,
                 'Box2D host does not support ' + (mode === 'rigid' ? 'distance' : mode) + ' joints');
             const operation = mode === 'spring' ? 'createSpringJoint' : mode === 'rope' ? 'createRopeJoint' : 'createDistanceJoint';
             const settings = tuning ? this.springTuning(tuning) : undefined;
-            const native: Box2DV3DistanceJointDesc = {
+            const native: Physics2DDistanceJointDesc = {
                 ...this.jointAnchors(desc), length: scalar(desc.length / this.scale, 0.01, 1000, 'joint length'),
             };
             return this.createJointResource(bodyA, bodyB, mode, operation, (world, a, b) =>
@@ -496,14 +229,14 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    private jointAnchors (desc: Box2DV3JointAnchors): Box2DV3JointAnchors {
+    private jointAnchors (desc: Physics2DJointAnchors): Physics2DJointAnchors {
         check(typeof desc.collideConnected === 'boolean', 'Invalid Box2D collideConnected flag');
         return { localAnchorA: this.toMeters(desc.localAnchorA, 100, 'joint anchor A'),
             localAnchorB: this.toMeters(desc.localAnchorB, 100, 'joint anchor B'), collideConnected: desc.collideConnected };
     }
 
     private createJointResource (bodyA: PhysicsHandle, bodyB: PhysicsHandle, jointKind: JointResource['jointKind'],
-        operation: string, create: (world: W, a: Box2DV3NativeHandle, b: Box2DV3NativeHandle) => Box2DV3HostResult<Box2DV3NativeHandle>): PhysicsHandle {
+        operation: string, create: (world: W, a: Physics2DNativeHandle, b: Physics2DNativeHandle) => Physics2DHostResult<Physics2DNativeHandle>): PhysicsHandle {
         const a = this.body(bodyA), b = this.body(bodyB);
         check(a !== b, 'Box2D joint requires distinct bodies');
         check(a.enabled && b.enabled && (a.type === 'dynamic' || b.type === 'dynamic'), 'Box2D joint body dependency');
@@ -528,7 +261,7 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setRevoluteSettings === 'function' && typeof this.host.readRevoluteState === 'function';
     }
 
-    private revoluteSettings (s: Box2DV3RevoluteSettings): Box2DV3RevoluteSettings {
+    private revoluteSettings (s: Physics2DRevoluteSettings): Physics2DRevoluteSettings {
         check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D revolute flags');
         const bound = Math.fround(Math.fround(0.99) * Math.fround(Math.PI));
         const lowerAngle = scalar(s.lowerAngle, -bound, bound, 'revolute lower angle');
@@ -539,7 +272,7 @@ export class Box2DV3HostWorld<W extends object> {
             maxMotorTorque: scalar(s.maxMotorTorque, 0, 1000000, 'revolute motor torque') };
     }
 
-    createRevoluteJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3RevoluteJointDesc): PhysicsHandle {
+    createRevoluteJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DRevoluteJointDesc): PhysicsHandle {
         return this.run(() => {
             check(this.supportsRevoluteJoints, 'Box2D host does not support revolute joints');
             const native = { ...this.jointAnchors(desc), ...this.revoluteSettings(desc) };
@@ -555,7 +288,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setRevoluteSettings (joint: PhysicsHandle, settings: Box2DV3RevoluteSettings): void {
+    setRevoluteSettings (joint: PhysicsHandle, settings: Physics2DRevoluteSettings): void {
         this.run(() => {
             this.requireRevolute(joint);
             const value = this.revoluteSettings(settings);
@@ -565,10 +298,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readRevoluteState (joint: PhysicsHandle): Box2DV3RevoluteState {
+    readRevoluteState (joint: PhysicsHandle): Physics2DRevoluteState {
         return this.run(() => {
             this.requireRevolute(joint);
-            let result: Box2DV3RevoluteState | undefined;
+            let result: Physics2DRevoluteState | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readRevoluteState', () => {
                     const s = this.value(this.host.readRevoluteState!(world, resource.native), 'readRevoluteState');
@@ -588,7 +321,7 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setPrismaticSettings === 'function' && typeof this.host.readPrismaticState === 'function';
     }
 
-    private prismaticSettings (s: Box2DV3PrismaticSettings, unitsPerMeter: number): Box2DV3PrismaticSettings {
+    private prismaticSettings (s: Physics2DPrismaticSettings, unitsPerMeter: number): Physics2DPrismaticSettings {
         check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D prismatic flags');
         const lowerTranslation = scalar(s.lowerTranslation / unitsPerMeter, -1000, 1000, 'prismatic lower translation');
         const upperTranslation = scalar(s.upperTranslation / unitsPerMeter, -1000, 1000, 'prismatic upper translation');
@@ -598,7 +331,7 @@ export class Box2DV3HostWorld<W extends object> {
             maxMotorForce: scalar(s.maxMotorForce, 0, 1000000, 'prismatic motor force') };
     }
 
-    createPrismaticJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3PrismaticJointDesc): PhysicsHandle {
+    createPrismaticJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DPrismaticJointDesc): PhysicsHandle {
         return this.run(() => {
             check(this.supportsPrismaticJoints, 'Box2D host does not support prismatic joints');
             const native = { ...this.jointAnchors(desc), ...this.prismaticSettings(desc, this.scale),
@@ -615,7 +348,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setPrismaticSettings (joint: PhysicsHandle, settings: Box2DV3PrismaticSettings): void {
+    setPrismaticSettings (joint: PhysicsHandle, settings: Physics2DPrismaticSettings): void {
         this.run(() => {
             this.requirePrismatic(joint);
             const value = this.prismaticSettings(settings, this.scale);
@@ -625,10 +358,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readPrismaticState (joint: PhysicsHandle): Box2DV3PrismaticState {
+    readPrismaticState (joint: PhysicsHandle): Physics2DPrismaticState {
         return this.run(() => {
             this.requirePrismatic(joint);
-            let result: Box2DV3PrismaticState | undefined;
+            let result: Physics2DPrismaticState | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readPrismaticState', () => {
                     const state = this.value(this.host.readPrismaticState!(world, resource.native), 'readPrismaticState');
@@ -650,7 +383,7 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setWeldTuning === 'function' && typeof this.host.readWeldTuning === 'function';
     }
 
-    private weldTuning (tuning: Box2DV3WeldTuning): Box2DV3WeldTuning {
+    private weldTuning (tuning: Physics2DWeldTuning): Physics2DWeldTuning {
         check(tuning, 'Missing Box2D weld tuning');
         return { linearFrequency: scalar(tuning.linearFrequency, 0, 1000, 'weld linear frequency'),
             linearDampingRatio: scalar(tuning.linearDampingRatio, 0, 10, 'weld linear damping ratio'),
@@ -658,7 +391,7 @@ export class Box2DV3HostWorld<W extends object> {
             angularDampingRatio: scalar(tuning.angularDampingRatio, 0, 10, 'weld angular damping ratio') };
     }
 
-    createWeldJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3WeldJointDesc): PhysicsHandle {
+    createWeldJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DWeldJointDesc): PhysicsHandle {
         return this.run(() => {
             check(this.supportsWeldJoints, 'Box2D host does not support weld joints');
             const native = { ...this.jointAnchors(desc), ...this.weldTuning(desc) };
@@ -674,7 +407,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setWeldTuning (joint: PhysicsHandle, tuning: Box2DV3WeldTuning): void {
+    setWeldTuning (joint: PhysicsHandle, tuning: Physics2DWeldTuning): void {
         this.run(() => {
             this.requireWeld(joint);
             const value = this.weldTuning(tuning);
@@ -684,10 +417,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readWeldTuning (joint: PhysicsHandle): Box2DV3WeldTuning {
+    readWeldTuning (joint: PhysicsHandle): Physics2DWeldTuning {
         return this.run(() => {
             this.requireWeld(joint);
-            let result: Box2DV3WeldTuning | undefined;
+            let result: Physics2DWeldTuning | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readWeldTuning', () => {
                     const value = this.value(this.host.readWeldTuning!(world, resource.native), 'readWeldTuning');
@@ -703,7 +436,7 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setWheelSettings === 'function' && typeof this.host.readWheelState === 'function';
     }
 
-    private wheelSettings (s: Box2DV3WheelSettings, unitsPerMeter: number): Box2DV3WheelSettings {
+    private wheelSettings (s: Physics2DWheelSettings, unitsPerMeter: number): Physics2DWheelSettings {
         check(s && typeof s.enableLimit === 'boolean' && typeof s.enableMotor === 'boolean', 'Invalid Box2D wheel flags');
         const lowerTranslation = scalar(s.lowerTranslation / unitsPerMeter, -1000, 1000, 'wheel lower translation');
         const upperTranslation = scalar(s.upperTranslation / unitsPerMeter, -1000, 1000, 'wheel upper translation');
@@ -715,7 +448,7 @@ export class Box2DV3HostWorld<W extends object> {
             maxMotorTorque: scalar(s.maxMotorTorque, 0, 1000000, 'wheel motor torque') };
     }
 
-    createWheelJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Box2DV3WheelJointDesc): PhysicsHandle {
+    createWheelJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DWheelJointDesc): PhysicsHandle {
         return this.run(() => {
             check(this.supportsWheelJoints, 'Box2D host does not support wheel joints');
             const native = { ...this.jointAnchors(desc), ...this.wheelSettings(desc, this.scale),
@@ -732,7 +465,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setWheelSettings (joint: PhysicsHandle, settings: Box2DV3WheelSettings): void {
+    setWheelSettings (joint: PhysicsHandle, settings: Physics2DWheelSettings): void {
         this.run(() => {
             this.requireWheel(joint);
             const value = this.wheelSettings(settings, this.scale);
@@ -742,10 +475,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readWheelState (joint: PhysicsHandle): Box2DV3WheelState {
+    readWheelState (joint: PhysicsHandle): Physics2DWheelState {
         return this.run(() => {
             this.requireWheel(joint);
-            let result: Box2DV3WheelState | undefined;
+            let result: Physics2DWheelState | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readWheelState', () => {
                     const state = this.value(this.host.readWheelState!(world, resource.native), 'readWheelState');
@@ -769,7 +502,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setSpringTuning (joint: PhysicsHandle, tuning: Box2DV3SpringTuning): void {
+    setSpringTuning (joint: PhysicsHandle, tuning: Physics2DSpringTuning): void {
         this.run(() => {
             this.requireSpring(joint);
             const value = this.springTuning(tuning);
@@ -779,10 +512,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readSpringTuning (joint: PhysicsHandle): Box2DV3SpringTuning {
+    readSpringTuning (joint: PhysicsHandle): Physics2DSpringTuning {
         return this.run(() => {
             this.requireSpring(joint);
-            let result: Box2DV3SpringTuning | undefined;
+            let result: Physics2DSpringTuning | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readSpringTuning', () => {
                     const value = this.value(this.host.readSpringTuning!(world, resource.native), 'readSpringTuning');
@@ -822,10 +555,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readDistanceJoint (joint: PhysicsHandle): Box2DV3DistanceJointState {
+    readDistanceJoint (joint: PhysicsHandle): Physics2DDistanceJointState {
         return this.run(() => {
             this.requireDistance(joint);
-            let result: Box2DV3DistanceJointState | undefined;
+            let result: Physics2DDistanceJointState | undefined;
             this.owner.readResource(joint, (world, resource) => {
                 result = this.call('readDistanceJoint', () => {
                     const state = this.value(this.host.readDistanceJoint!(world, resource.native), 'readDistanceJoint');
@@ -842,7 +575,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    private shape (body: BodyResource, create: (world: W, native: Box2DV3NativeHandle) => Box2DV3HostResult<Box2DV3NativeHandle>): PhysicsHandle {
+    private shape (body: BodyResource, create: (world: W, native: Physics2DNativeHandle) => Physics2DHostResult<Physics2DNativeHandle>): PhysicsHandle {
         const handle = this.owner.createResource(world => this.call('createShape', () => ({
             kind: 'shape', parent: body, native: this.acceptHandle(this.value(create(world, body.native), 'createShape')),
         })), (world, resource) => {
@@ -882,7 +615,7 @@ export class Box2DV3HostWorld<W extends object> {
         return typeof this.host.createConfiguredShape === 'function' && typeof this.host.readShapeMaterial === 'function';
     }
 
-    createConfiguredShape (body: PhysicsHandle, desc: Box2DV3ShapeDesc): PhysicsHandle {
+    createConfiguredShape (body: PhysicsHandle, desc: Physics2DShapeDesc): PhysicsHandle {
         return this.run(() => {
             check(this.supportsConfiguredShapes, 'Box2D host does not support configured shapes');
             check(desc.kind === 'circle' || desc.kind === 'box', 'Invalid Box2D shape kind');
@@ -892,7 +625,7 @@ export class Box2DV3HostWorld<W extends object> {
             const center = this.toMeters(desc.center, 100, 'shape center');
             check(Math.fround(Math.abs(center.x) + x) <= 100 && Math.fround(Math.abs(center.y) + (kind === 0 ? x : y)) <= 100,
                 'Box2D local geometry exceeds bounds');
-            const native: Box2DV3NativeShapeDesc = {
+            const native: Physics2DNativeShapeDesc = {
                 kind, center, halfExtent: { x, y },
                 density: scalar(desc.density, 0, 10000, 'density'),
                 friction: scalar(desc.friction, 0, 10, 'friction'),
@@ -907,10 +640,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readShapeMaterial (handle: PhysicsHandle): Box2DV3ShapeMaterial {
+    readShapeMaterial (handle: PhysicsHandle): Physics2DShapeMaterial {
         return this.run(() => {
             check(this.supportsConfiguredShapes, 'Box2D host does not support configured shapes');
-            let result: Box2DV3ShapeMaterial | undefined;
+            let result: Physics2DShapeMaterial | undefined;
             this.owner.readResource(handle, (world, resource) => {
                 check(resource.kind === 'shape', 'Expected Box2D shape handle');
                 result = this.call('readShapeMaterial', () => {
@@ -929,7 +662,7 @@ export class Box2DV3HostWorld<W extends object> {
         return typeof this.host.setShapeFilter === 'function' && typeof this.host.readShapeFilter === 'function';
     }
 
-    setShapeFilter (handle: PhysicsHandle, filter: Box2DV3ShapeFilter): void {
+    setShapeFilter (handle: PhysicsHandle, filter: Physics2DShapeFilter): void {
         this.run(() => {
             check(this.supportsShapeFiltering, 'Box2D host does not support shape filtering');
             const value = validateShapeFilter(filter);
@@ -940,10 +673,10 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readShapeFilter (handle: PhysicsHandle): Box2DV3ShapeFilter {
+    readShapeFilter (handle: PhysicsHandle): Physics2DShapeFilter {
         return this.run(() => {
             check(this.supportsShapeFiltering, 'Box2D host does not support shape filtering');
-            let result: Box2DV3ShapeFilter | undefined;
+            let result: Physics2DShapeFilter | undefined;
             this.owner.readResource(handle, (world, resource) => {
                 check(resource.kind === 'shape', 'Expected Box2D shape handle');
                 result = this.call('readShapeFilter', () => validateShapeFilter(this.value(
@@ -967,7 +700,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setVelocity (handle: PhysicsHandle, velocity: Box2DV3Vec2): void {
+    setVelocity (handle: PhysicsHandle, velocity: Physics2DVec2): void {
         this.run(() => {
             const v = this.toMeters(velocity, 1000, 'velocity');
             this.body(handle);
@@ -983,7 +716,7 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.setTransform === 'function';
     }
 
-    setGravity (gravity: Box2DV3Vec2): void {
+    setGravity (gravity: Physics2DVec2): void {
         this.run(() => {
             check(this.supportsSceneControls, 'Box2D host does not support scene controls');
             const g = this.toMeters(gravity, 1000, 'gravity');
@@ -1003,7 +736,7 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    setTransform (handle: PhysicsHandle, position: Box2DV3Vec2, angle: number): void {
+    setTransform (handle: PhysicsHandle, position: Physics2DVec2, angle: number): void {
         this.run(() => {
             check(this.supportsSceneControls, 'Box2D host does not support scene controls');
             const p = this.toMeters(position, 10000, 'position');
@@ -1020,7 +753,7 @@ export class Box2DV3HostWorld<W extends object> {
     }
 
     /** Explicit typed control; the transport receives only the stable wire code. */
-    setBodyControl (handle: PhysicsHandle, control: Box2DV3BodyControl): void {
+    setBodyControl (handle: PhysicsHandle, control: Physics2DBodyControl): void {
         this.run(() => {
             check(this.supportsBodyControls, 'Box2D host does not support body controls');
             let code: number;
@@ -1055,8 +788,8 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    private readPropertiesInternal (handle: PhysicsHandle): Box2DV3BodyProperties {
-        let result: Box2DV3BodyProperties | undefined;
+    private readPropertiesInternal (handle: PhysicsHandle): Physics2DBodyProperties {
+        let result: Physics2DBodyProperties | undefined;
         this.owner.readResource(handle, (world, resource) => {
             check(resource.kind === 'body', 'Expected Box2D body handle');
             result = this.call('readBodyProperties', () => {
@@ -1073,7 +806,7 @@ export class Box2DV3HostWorld<W extends object> {
         return result!;
     }
 
-    readBodyProperties (handle: PhysicsHandle): Box2DV3BodyProperties {
+    readBodyProperties (handle: PhysicsHandle): Physics2DBodyProperties {
         return this.run(() => {
             check(this.supportsBodyControls, 'Box2D host does not support body controls');
             return this.readPropertiesInternal(handle);
@@ -1085,14 +818,14 @@ export class Box2DV3HostWorld<W extends object> {
             && typeof this.host.queryBodyVector === 'function';
     }
 
-    applyBodyAction (handle: PhysicsHandle, action: Box2DV3BodyAction): void {
+    applyBodyAction (handle: PhysicsHandle, action: Physics2DBodyAction): void {
         this.run(() => {
             check(this.supportsBodyDynamics, 'Box2D host does not support body dynamics');
             check(typeof action.wake === 'boolean', 'Invalid Box2D wake flag');
             let code: number;
-            let point: Box2DV3Vec2 = { x: 0, y: 0 };
-            let value: Box2DV3Vec2;
-            const force = (v: Box2DV3Vec2): Box2DV3Vec2 => ({
+            let point: Physics2DVec2 = { x: 0, y: 0 };
+            let value: Physics2DVec2;
+            const force = (v: Physics2DVec2): Physics2DVec2 => ({
                 x: scalar(v.x, -1000000, 1000000, 'action x'), y: scalar(v.y, -1000000, 1000000, 'action y'),
             });
             switch (action.kind) {
@@ -1121,11 +854,11 @@ export class Box2DV3HostWorld<W extends object> {
 
     /** Every vector/point/center is projected to game units; point velocity is
      * game units/sec, matching legacy Cocos GetLinearVelocityFromWorldPoint. */
-    queryBodyVector (handle: PhysicsHandle, query: Box2DV3BodyQuery): Box2DV3Vec2 {
+    queryBodyVector (handle: PhysicsHandle, query: Physics2DBodyQuery): Physics2DVec2 {
         return this.run(() => {
             check(this.supportsBodyDynamics, 'Box2D host does not support body dynamics');
             let code: number;
-            let input: Box2DV3Vec2 = { x: 0, y: 0 };
+            let input: Physics2DVec2 = { x: 0, y: 0 };
             switch (query.kind) {
             case 'localVector': case 'worldVector': case 'localPoint': case 'worldPoint': case 'worldPointVelocity':
                 code = query.kind === 'localVector' ? 0 : query.kind === 'worldVector' ? 1
@@ -1137,7 +870,7 @@ export class Box2DV3HostWorld<W extends object> {
             default: throw new Error('Unknown Box2D body query');
             }
             this.body(handle);
-            let result: Box2DV3Vec2 | undefined;
+            let result: Physics2DVec2 | undefined;
             this.owner.readResource(handle, (world, resource) => {
                 result = this.call('queryBodyVector', () => this.fromMeters(this.value(
                     this.host.queryBodyVector!(world, resource.native, code, input), 'queryBodyVector')));
@@ -1148,7 +881,7 @@ export class Box2DV3HostWorld<W extends object> {
 
     get supportsBodyTypeChanges (): boolean { return typeof this.host.setBodyType === 'function'; }
 
-    setBodyType (handle: PhysicsHandle, type: Box2DV3BodyType): void {
+    setBodyType (handle: PhysicsHandle, type: Physics2DBodyType): void {
         this.run(() => {
             check(this.supportsBodyTypeChanges, 'Box2D host does not support body type changes');
             check(type === 'static' || type === 'kinematic' || type === 'dynamic', 'Invalid Box2D body type');
@@ -1166,12 +899,12 @@ export class Box2DV3HostWorld<W extends object> {
 
     /** Point/AABB results contain shape identity and canonical zero geometry.
      * Ray results sorted by increasing fraction. */
-    queryShapes (query: Box2DV3Query, mask = 0xffffffff, capacity = 4096): readonly Box2DV3QueryHit[] {
+    queryShapes (query: Physics2DQuery, mask = 0xffffffff, capacity = 4096): readonly Physics2DQueryHit[] {
         return this.run(() => {
             check(this.supportsQueries, 'Box2D host does not support queries');
             check(Number.isInteger(mask) && mask >= -2147483648 && mask <= 0xffffffff, 'Invalid Box2D query mask');
             check(Number.isInteger(capacity) && capacity > 0 && capacity <= 4096, 'Invalid Box2D query capacity');
-            let kind: number, a: Box2DV3Vec2, b: Box2DV3Vec2;
+            let kind: number, a: Physics2DVec2, b: Physics2DVec2;
             switch (query.kind) {
             case 'ray':
                 kind = 0; a = this.toMeters(query.from, 10000, 'query from'); b = this.toMeters(query.to, 10000, 'query to');
@@ -1185,13 +918,13 @@ export class Box2DV3HostWorld<W extends object> {
                 break;
             default: throw new Error('Unknown Box2D query kind');
             }
-            let result: readonly Box2DV3QueryHit[] = [];
+            let result: readonly Physics2DQueryHit[] = [];
             this.owner.readResources([], world => {
                 result = this.call('queryShapes', () => {
                     const rows = this.value(this.host.queryShapes!(world, kind, a, b, mask >>> 0, capacity), 'queryShapes');
                     check(Array.isArray(rows) && rows.length <= capacity, 'Invalid Box2D query result count');
                     const seen = new Set<PhysicsHandle>();
-                    const hits: Box2DV3QueryHit[] = [];
+                    const hits: Physics2DQueryHit[] = [];
                     for (const row of rows) {
                         const h = row.shape;
                         check(h && this.cookie && h.worldHi === this.cookie.hi && h.worldLo === this.cookie.lo
@@ -1240,10 +973,10 @@ export class Box2DV3HostWorld<W extends object> {
 
     /** Repeatable snapshot of the most recent tick. Stale participants are
      * omitted; no native IDs or borrowed memory cross this public boundary. */
-    readStepEvents (): readonly Box2DV3StepEvent[] {
+    readStepEvents (): readonly Physics2DStepEvent[] {
         return this.run(() => {
             check(this.eventCapacity > 0, 'Box2D step events not enabled');
-            let result: readonly Box2DV3StepEvent[] = [];
+            let result: readonly Physics2DStepEvent[] = [];
             this.owner.readResources([], world => {
                 result = this.call('readStepEvents', () => {
                     const rows = this.value(this.host.readStepEvents!(world), 'readStepEvents');
@@ -1252,15 +985,15 @@ export class Box2DV3HostWorld<W extends object> {
                         ? this.value(this.host.readStepManifolds!(world), 'readStepManifolds') : undefined;
                     check(manifolds === undefined || (Array.isArray(manifolds) && manifolds.length === rows.length),
                         'Invalid Box2D manifold row count');
-                    const events: Box2DV3StepEvent[] = [];
-                    const projectManifold = (row: readonly number[], kind: number): Box2DV3WorldManifold | undefined => {
+                    const events: Physics2DStepEvent[] = [];
+                    const projectManifold = (row: readonly number[], kind: number): Physics2DWorldManifold | undefined => {
                         check(Array.isArray(row) && row.length === 9 && row.every(Number.isFinite)
                             && Number.isInteger(row[0]) && row[0] >= 0 && row[0] <= 2, 'Invalid Box2D manifold row');
                         const count = row[0];
                         if (!count) return undefined;
                         check(kind === 0 && Math.abs(row[1] * row[1] + row[2] * row[2] - 1) <= 0.01,
                             'Invalid Box2D manifold kind or normal');
-                        const points: Box2DV3Vec2[] = [], separations: number[] = [];
+                        const points: Physics2DVec2[] = [], separations: number[] = [];
                         for (let i = 0; i < count; i++) {
                             points.push(this.fromMeters({ x: row[3 + i * 3], y: row[4 + i * 3] }));
                             const separation = row[5 + i * 3] * this.scale;
@@ -1270,7 +1003,7 @@ export class Box2DV3HostWorld<W extends object> {
                         return Object.freeze({ normal: Object.freeze({ x: row[1], y: row[2] }),
                             points: Object.freeze(points), separations: Object.freeze(separations) });
                     };
-                    const resolve = (h: Box2DV3NativeHandle): PhysicsHandle | undefined => {
+                    const resolve = (h: Physics2DNativeHandle): PhysicsHandle | undefined => {
                         check(h && this.cookie && h.worldHi === this.cookie.hi && h.worldLo === this.cookie.lo
                             && uint32(h.slot) && h.slot < this.capacity && uint32(h.generation) && h.generation !== 0,
                         'Invalid Box2D event handle');
@@ -1297,9 +1030,9 @@ export class Box2DV3HostWorld<W extends object> {
         });
     }
 
-    readBodies (handles: readonly PhysicsHandle[]): readonly Box2DV3BodyState[] {
+    readBodies (handles: readonly PhysicsHandle[]): readonly Physics2DBodyState[] {
         return this.run(() => {
-            let result: readonly Box2DV3BodyState[] = [];
+            let result: readonly Physics2DBodyState[] = [];
             this.owner.readResources(handles, (world, resources) => {
                 const native = resources.map(resource => {
                     check(resource.kind === 'body', 'Expected Box2D body handle');

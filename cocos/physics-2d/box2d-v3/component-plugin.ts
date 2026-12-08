@@ -1,32 +1,33 @@
 import { PhysicsSystem2D } from '../framework/physics-system';
 import type { Physics2DBackendPlugin } from '../framework/physics-selector';
-import { Box2DV3PhysicsWorld } from './physics-world';
-import type { Box2DV3PhysicsWorldOptions } from './physics-world';
-import type { Box2DV3Host } from './host-world';
-import { Box2DV3RigidBody } from './rigid-body';
-import { Box2DV3BoxShape, Box2DV3CircleShape } from './collider';
-import { Box2DV3DistanceJoint } from './distance-joint';
-import { Box2DV3SpringJoint } from './spring-joint';
-import { Box2DV3HingeJoint } from './hinge-joint';
-import { Box2DV3SliderJoint } from './slider-joint';
-import { Box2DV3FixedJoint } from './fixed-joint';
-import type { Box2DV3JointResolver } from './joint';
+import { Box2DPhysicsWorld } from './physics-world';
+import type { Physics2DWorldOptions } from './physics-world';
+import type { Physics2DHost } from './host-world';
+import { Box2DRigidBody } from './rigid-body';
+import { Box2DBoxShape, Box2DCircleShape } from './collider';
+import { Box2DDistanceJoint } from './distance-joint';
+import { Box2DSpringJoint } from './spring-joint';
+import { Box2DHingeJoint } from './hinge-joint';
+import { Box2DSliderJoint } from './slider-joint';
+import { Box2DFixedJoint } from './fixed-joint';
+import { Box2DWheelJoint } from './wheel-joint';
+import type { Physics2DJointResolver } from './joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
-import type { Box2DV3ContactEmitter } from './contact-events';
+import type { Physics2DContactEmitter } from './contact-events';
 
 /** Experimental opt-in world + rigid body plugin. Collider slots intentionally
  * remain absent until component lifecycle and shape settings are implemented. */
-function createRigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
-    options: Box2DV3PhysicsWorldOptions, emitContact?: Box2DV3ContactEmitter): Physics2DBackendPlugin {
+function createRigidBodyPlugin<W extends object> (host: Physics2DHost<W>,
+    options: Physics2DWorldOptions, emitContact?: Physics2DContactEmitter): Physics2DBackendPlugin {
     if (typeof host.setBodyType !== 'function' || typeof host.setBodyProperty !== 'function'
         || typeof host.readBodyProperties !== 'function' || typeof host.applyBodyAction !== 'function'
         || typeof host.queryBodyVector !== 'function') {
         throw new Error('Box2D V3 rigid body host capabilities required');
     }
     const config = Object.freeze({ capacity: options.capacity, solverSubsteps: options.solverSubsteps });
-    class World extends Box2DV3PhysicsWorld<W> {
+    class World extends Box2DPhysicsWorld<W> {
         constructor () {
             super(host, config);
             if (emitContact) {
@@ -35,7 +36,7 @@ function createRigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
             }
         }
     }
-    class RigidBody extends Box2DV3RigidBody<W> {
+    class RigidBody extends Box2DRigidBody<W> {
         constructor () {
             const system = PhysicsSystem2D.instance;
             const world = system.physicsWorld;
@@ -52,15 +53,15 @@ function createRigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
     };
 }
 
-export function createBox2DV3RigidBodyPlugin<W extends object> (host: Box2DV3Host<W>,
-    options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
+export function createBox2DRigidBodyPlugin<W extends object> (host: Physics2DHost<W>,
+    options: Physics2DWorldOptions): Physics2DBackendPlugin {
     return createRigidBodyPlugin(host, options);
 }
 
 /** Experimental component backend with begin/end contact and sensor events.
  * Manifold and pre/post solve operations remain unsupported. */
-export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Host<W>,
-    options: Box2DV3PhysicsWorldOptions): Physics2DBackendPlugin {
+export function createBox2DComponentPlugin<W extends object> (host: Physics2DHost<W>,
+    options: Physics2DWorldOptions): Physics2DBackendPlugin {
     if (typeof host.createConfiguredShape !== 'function' || typeof host.readShapeMaterial !== 'function'
         || typeof host.setShapeFilter !== 'function' || typeof host.readShapeFilter !== 'function'
         || typeof host.createSensorShape !== 'function' || typeof host.enableStepEvents !== 'function'
@@ -70,41 +71,41 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     const base = createRigidBodyPlugin(host, options, (type, a, b, contact) => {
         PhysicsSystem2D.instance.emit(type, a, b, contact);
     });
-    const selected = (): Box2DV3PhysicsWorld<W> => {
+    const selected = (): Box2DPhysicsWorld<W> => {
         const world = PhysicsSystem2D.instance.physicsWorld;
         if (!(world instanceof base.adapters.PhysicsWorld)) throw new Error('Box2D V3 collider requires its selected world');
-        return world as Box2DV3PhysicsWorld<W>;
+        return world as Box2DPhysicsWorld<W>;
     };
-    const resolve = (collider: Collider2D): Box2DV3RigidBody<W> | null | undefined => {
+    const resolve = (collider: Collider2D): Box2DRigidBody<W> | null | undefined => {
         const body = collider.getComponent(RigidBody2D);
         if (!body) return null;
         const adapter = body.impl;
         if (!adapter) return undefined;
-        if (!(adapter instanceof Box2DV3RigidBody)) throw new Error('Foreign Box2D rigid body adapter');
-        return adapter as Box2DV3RigidBody<W>;
+        if (!(adapter instanceof Box2DRigidBody)) throw new Error('Foreign Box2D rigid body adapter');
+        return adapter as Box2DRigidBody<W>;
     };
     const afterStep = (task: () => void): void => PhysicsSystem2D.instance._callAfterStep({}, task);
     const maskForGroup = (group: number): number => PhysicsSystem2D.instance.collisionMatrix[group];
-    class Box extends Box2DV3BoxShape<W> {
+    class Box extends Box2DBoxShape<W> {
         constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
-    class Circle extends Box2DV3CircleShape<W> {
+    class Circle extends Box2DCircleShape<W> {
         constructor () { super(selected(), afterStep, resolve, maskForGroup); }
     }
-    const resolveJointBody = (body: RigidBody2D | null): Box2DV3RigidBody<W> | undefined => {
+    const resolveJointBody = (body: RigidBody2D | null): Box2DRigidBody<W> | undefined => {
         const adapter = body?.impl;
         if (!adapter) return undefined;
-        if (!(adapter instanceof Box2DV3RigidBody)) throw new Error('Foreign Box2D joint body adapter');
-        return adapter as Box2DV3RigidBody<W>;
+        if (!(adapter instanceof Box2DRigidBody)) throw new Error('Foreign Box2D joint body adapter');
+        return adapter as Box2DRigidBody<W>;
     };
-    const resolveJoint: Box2DV3JointResolver<W> = (joint: Joint2D) => [
+    const resolveJoint: Physics2DJointResolver<W> = (joint: Joint2D) => [
         resolveJointBody(joint.getComponent(RigidBody2D)),
         joint.connectedBody ? resolveJointBody(joint.connectedBody) : null,
     ];
-    class Distance extends Box2DV3DistanceJoint<W> {
+    class Distance extends Box2DDistanceJoint<W> {
         constructor () { super(selected(), afterStep, resolveJoint); }
     }
-    class Spring extends Box2DV3SpringJoint<W> {
+    class Spring extends Box2DSpringJoint<W> {
         constructor () { super(selected(), afterStep, resolveJoint); }
     }
     const distance = typeof host.createDistanceJoint === 'function' && typeof host.destroyJoint === 'function'
@@ -112,24 +113,29 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     const rope = distance && typeof host.createRopeJoint === 'function';
     const spring = distance && typeof host.createSpringJoint === 'function'
         && typeof host.setSpringTuning === 'function' && typeof host.readSpringTuning === 'function';
-    class Hinge extends Box2DV3HingeJoint<W> {
+    class Hinge extends Box2DHingeJoint<W> {
         constructor () { super(selected(), afterStep, resolveJoint); }
     }
     const hinge = typeof host.destroyJoint === 'function' && typeof host.createRevoluteJoint === 'function'
         && typeof host.setRevoluteSettings === 'function' && typeof host.readRevoluteState === 'function';
-    class Slider extends Box2DV3SliderJoint<W> {
+    class Slider extends Box2DSliderJoint<W> {
         constructor () { super(selected(), afterStep, resolveJoint); }
     }
     const slider = typeof host.destroyJoint === 'function' && typeof host.createPrismaticJoint === 'function'
         && typeof host.setPrismaticSettings === 'function' && typeof host.readPrismaticState === 'function';
-    class Fixed extends Box2DV3FixedJoint<W> {
+    class Fixed extends Box2DFixedJoint<W> {
         constructor () { super(selected(), afterStep, resolveJoint); }
     }
     const fixed = typeof host.destroyJoint === 'function' && typeof host.createWeldJoint === 'function'
         && typeof host.setWeldTuning === 'function' && typeof host.readWeldTuning === 'function';
+    class Wheel extends Box2DWheelJoint<W> {
+        constructor () { super(selected(), afterStep, resolveJoint); }
+    }
+    const wheel = typeof host.destroyJoint === 'function' && typeof host.createWheelJoint === 'function'
+        && typeof host.setWheelSettings === 'function' && typeof host.readWheelState === 'function';
     const queries = typeof host.queryShapes === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
         ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}), ...(hinge ? { HingeJoint: Hinge } : {}),
-        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}) },
+        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}), ...(wheel ? { WheelJoint: Wheel } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

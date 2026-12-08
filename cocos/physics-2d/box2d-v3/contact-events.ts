@@ -2,11 +2,11 @@ import { Vec2 } from '../../core';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
 import type { IPhysics2DContact, IPhysics2DManifold, IPhysics2DWorldManifold, IPhysics2DImpulse } from '../spec/i-physics-contact';
-import type { Box2DV3StepEvent, Box2DV3WorldManifold } from './host-world';
+import type { Physics2DStepEvent, Physics2DWorldManifold } from './host-world';
 
-export type Box2DV3ContactEndReason = 'native' | 'lifecycle';
-export type Box2DV3ContactEventName = 'begin-contact' | 'end-contact';
-export type Box2DV3ContactEmitter = (type: Box2DV3ContactEventName, a: Collider2D, b: Collider2D, contact: IPhysics2DContact) => void;
+export type Physics2DContactEndReason = 'native' | 'lifecycle';
+export type Physics2DContactEventName = 'begin-contact' | 'end-contact';
+export type Physics2DContactEmitter = (type: Physics2DContactEventName, a: Collider2D, b: Collider2D, contact: IPhysics2DContact) => void;
 
 function unsupported (operation: string): never {
     throw new Error('[box2d-v3] Unsupported contact operation: ' + operation);
@@ -14,10 +14,10 @@ function unsupported (operation: string): never {
 
 /** Begin/end payload only. No borrowed native contact ID and no fake manifold.
  * This is the state at event time, not a live contact query. */
-export class Box2DV3ContactSnapshot implements IPhysics2DContact {
+export class Physics2DContactSnapshot implements IPhysics2DContact {
     constructor (readonly colliderA: Collider2D, readonly colliderB: Collider2D,
-        readonly kind: Box2DV3StepEvent['kind'], private readonly manifold?: Box2DV3WorldManifold,
-        readonly endReason?: Box2DV3ContactEndReason) {
+        readonly kind: Physics2DStepEvent['kind'], private readonly manifold?: Physics2DWorldManifold,
+        readonly endReason?: Physics2DContactEndReason) {
         Object.freeze(this);
     }
 
@@ -44,7 +44,7 @@ export class Box2DV3ContactSnapshot implements IPhysics2DContact {
     getRestitution (): number { return unsupported('getRestitution'); }
 }
 
-export interface Box2DV3ContactBinding {
+export interface Physics2DContactBinding {
     readonly collider: Collider2D;
     isActive (): boolean;
     hasListener (): boolean;
@@ -53,8 +53,8 @@ export interface Box2DV3ContactBinding {
 interface ActivePair {
     readonly a: PhysicsHandle;
     readonly b: PhysicsHandle;
-    readonly first: Box2DV3ContactBinding;
-    readonly second: Box2DV3ContactBinding;
+    readonly first: Physics2DContactBinding;
+    readonly second: Physics2DContactBinding;
     readonly kind: 'contactBegin' | 'sensorBegin';
     sentA: boolean;
     sentB: boolean;
@@ -63,11 +63,11 @@ interface ActivePair {
     retiredB: boolean;
 }
 
-export class Box2DV3ContactDispatchError extends Error {
+export class Physics2DContactDispatchError extends Error {
     readonly errors: readonly unknown[];
     constructor (errors: readonly unknown[]) {
         super('Box2D contact dispatch failed (' + errors.length + ' listener errors)');
-        this.name = 'Box2DV3ContactDispatchError';
+        this.name = 'Physics2DContactDispatchError';
         this.errors = Object.freeze([...errors]);
     }
 }
@@ -75,14 +75,14 @@ export class Box2DV3ContactDispatchError extends Error {
 /** Bounded symmetric pair ledger. Lifecycle END is synthesized from an observed
  * BEGIN, never from overlap guesses. Retired recipients are not called.
  * Retain retired pairs until the next dispatch, outside resource teardown. */
-export class Box2DV3ContactDispatcher {
-    private readonly bindings = new Map<PhysicsHandle, Box2DV3ContactBinding>();
+export class Physics2DContactDispatcher {
+    private readonly bindings = new Map<PhysicsHandle, Physics2DContactBinding>();
     private readonly adjacency = new Map<PhysicsHandle, Map<PhysicsHandle, ActivePair>>();
     private readonly pairs = new Set<ActivePair>();
     private dispatching = false;
     private faulted = false;
 
-    constructor (private readonly emitSystem: Box2DV3ContactEmitter, private readonly maxPairs = 65536) {
+    constructor (private readonly emitSystem: Physics2DContactEmitter, private readonly maxPairs = 65536) {
         if (!Number.isInteger(maxPairs) || maxPairs < 1 || maxPairs > 65536) {
             throw new Error('Invalid Box2D active contact capacity');
         }
@@ -90,7 +90,7 @@ export class Box2DV3ContactDispatcher {
 
     get activePairCount (): number { return this.pairs.size; }
 
-    bind (shape: PhysicsHandle, binding: Box2DV3ContactBinding): void {
+    bind (shape: PhysicsHandle, binding: Physics2DContactBinding): void {
         if (this.bindings.has(shape)) throw new Error('Box2D contact binding already registered');
         this.bindings.set(shape, binding);
     }
@@ -151,7 +151,7 @@ export class Box2DV3ContactDispatcher {
             && this.bindings.get(first ? pair.a : pair.b) === binding && binding.isActive();
     }
 
-    private emit (pair: ActivePair, contact: Box2DV3ContactSnapshot, errors: unknown[]): void {
+    private emit (pair: ActivePair, contact: Physics2DContactSnapshot, errors: unknown[]): void {
         const attempt = (fn: () => void): void => {
             try { fn(); } catch (error) { errors.push(error); }
         };
@@ -174,14 +174,14 @@ export class Box2DV3ContactDispatcher {
         }
     }
 
-    private end (pair: ActivePair, reason: Box2DV3ContactEndReason, errors: unknown[]): void {
+    private end (pair: ActivePair, reason: Physics2DContactEndReason, errors: unknown[]): void {
         // Remove before invoking gameplay; duplicate native END cannot re-emit.
         this.remove(pair);
         const kind = pair.kind === 'sensorBegin' ? 'sensorEnd' : 'contactEnd';
-        this.emit(pair, new Box2DV3ContactSnapshot(pair.first.collider, pair.second.collider, kind, undefined, reason), errors);
+        this.emit(pair, new Physics2DContactSnapshot(pair.first.collider, pair.second.collider, kind, undefined, reason), errors);
     }
 
-    dispatch (events: readonly Box2DV3StepEvent[]): void {
+    dispatch (events: readonly Physics2DStepEvent[]): void {
         if (this.dispatching || this.faulted) throw new Error('Box2D contact dispatcher unavailable');
         this.dispatching = true;
         const errors: unknown[] = [];
@@ -189,7 +189,7 @@ export class Box2DV3ContactDispatcher {
             // End existing pairs before new begins. Native arrays have no
             // cross-array chronology; consume native ends for previously known
             // pairs first, including a duplicate of a lifecycle end.
-            const consumed = new Set<Box2DV3StepEvent>();
+            const consumed = new Set<Physics2DStepEvent>();
             for (const event of events) {
                 if (event.kind !== 'contactEnd' && event.kind !== 'sensorEnd') continue;
                 const pair = this.getPair(event.a, event.b);
@@ -215,9 +215,9 @@ export class Box2DV3ContactDispatcher {
                 const pair: ActivePair = { a: event.a, b: event.b, first: a, second: b, kind: event.kind,
                     sentA: false, sentB: false, sentSystem: false, retiredA: false, retiredB: false };
                 this.add(pair);
-                this.emit(pair, new Box2DV3ContactSnapshot(a.collider, b.collider, event.kind, event.manifold), errors);
+                this.emit(pair, new Physics2DContactSnapshot(a.collider, b.collider, event.kind, event.manifold), errors);
             }
         } finally { this.dispatching = false; }
-        if (errors.length) throw new Box2DV3ContactDispatchError(errors);
+        if (errors.length) throw new Physics2DContactDispatchError(errors);
     }
 }

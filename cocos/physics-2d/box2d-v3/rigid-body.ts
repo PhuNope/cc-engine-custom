@@ -3,19 +3,19 @@ import type { IRigidBody2D } from '../spec/i-rigid-body';
 import type { RigidBody2D } from '../framework/components/rigid-body-2d';
 import { ERigidBody2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
-import type { Box2DV3BodyAction, Box2DV3BodyControl, Box2DV3BodyQuery, Box2DV3BodyType } from './host-world';
-import { Box2DV3UnsupportedError } from './physics-world';
-import type { Box2DV3PhysicsWorld } from './physics-world';
+import type { Physics2DBodyAction, Physics2DBodyControl, Physics2DBodyQuery, Physics2DBodyType } from './host-world';
+import { Box2DUnsupportedError } from './physics-world';
+import type { Box2DPhysicsWorld } from './physics-world';
 
 function check (condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
 }
-function bodyType (type: ERigidBody2DType): Box2DV3BodyType {
+function bodyType (type: ERigidBody2DType): Physics2DBodyType {
     switch (type) {
     case ERigidBody2DType.Static: return 'static';
     case ERigidBody2DType.Kinematic: return 'kinematic';
     case ERigidBody2DType.Dynamic: return 'dynamic';
-    default: throw new Box2DV3UnsupportedError('Animated or unknown RigidBody2D type');
+    default: throw new Box2DUnsupportedError('Animated or unknown RigidBody2D type');
     }
 }
 function assign<Out extends IVec2Like> (out: Out, v: IVec2Like, scale = 1): Out {
@@ -33,10 +33,10 @@ function angularVelocity (v: number): number {
 
 /** Explicit dependency injection keeps the concrete adapter independent of the
  * selector singleton. The plugin supplies the engine's after-step scheduler. */
-export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
+export class Box2DRigidBody<W extends object> implements IRigidBody2D {
     private component: RigidBody2D | undefined;
     private handle: PhysicsHandle | null = null;
-    private type: Box2DV3BodyType = 'static';
+    private type: Physics2DBodyType = 'static';
     private desiredActive = false;
     private active = false;
     private destroyRequested = false;
@@ -47,7 +47,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     private pendingAngular = 0;
     private pendingAwake = true;
 
-    constructor (private readonly world: Box2DV3PhysicsWorld<W>, private readonly afterStep: (task: () => void) => void) {
+    constructor (private readonly world: Box2DPhysicsWorld<W>, private readonly afterStep: (task: () => void) => void) {
         check(world.supportsBodyDynamics && world.supportsBodyTypeChanges, 'Box2D rigid-body capabilities required');
     }
 
@@ -55,12 +55,12 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     get isDestroyRequested (): boolean { return this.destroyRequested; }
 
     /** Collider-owned shapes must be released before this body is destroyed. */
-    registerColliderRelease (world: Box2DV3PhysicsWorld<W>, release: () => void): () => void {
+    registerColliderRelease (world: Box2DPhysicsWorld<W>, release: () => void): () => void {
         check(world === this.world && !this.destroyRequested && this.handle, 'Box2D collider body unavailable');
         this.colliderReleases.add(release);
         return () => { this.colliderReleases.delete(release); };
     }
-    registerJointRelease (world: Box2DV3PhysicsWorld<W>, release: () => void): () => void {
+    registerJointRelease (world: Box2DPhysicsWorld<W>, release: () => void): () => void {
         check(world === this.world && this.isContactActive() && this.handle, 'Box2D joint body unavailable');
         this.jointReleases.add(release);
         return () => { this.jointReleases.delete(release); };
@@ -119,7 +119,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         });
         this.handle = handle;
         try {
-            const controls: Box2DV3BodyControl[] = [
+            const controls: Physics2DBodyControl[] = [
                 { property: 'allowSleep', value: component.allowSleep },
                 { property: 'gravityScale', value: component.gravityScale },
                 { property: 'linearDamping', value: component.linearDamping },
@@ -194,7 +194,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
 
     setType (value: ERigidBody2DType): void {
         // Cocos maps Animated to Kinematic before dispatch; check component too.
-        if (this.rigidBody.type === ERigidBody2DType.Animated) throw new Box2DV3UnsupportedError('Animated RigidBody2D');
+        if (this.rigidBody.type === ERigidBody2DType.Animated) throw new Box2DUnsupportedError('Animated RigidBody2D');
         const type = bodyType(value);
         check(!this.destroyRequested, 'Box2D rigid body destroyed');
         if (this.handle && this.type !== type) {
@@ -205,7 +205,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         if (type === 'static') { this.pendingLinear = { x: 0, y: 0 }; this.pendingAngular = 0; }
     }
 
-    private control (control: Box2DV3BodyControl): void {
+    private control (control: Physics2DBodyControl): void {
         check(!this.destroyRequested, 'Box2D rigid body destroyed');
         // Before deferred initialization the component owns serialized settings.
         if (this.handle) this.world.setBodyControl(this.handle, control);
@@ -251,7 +251,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
         this.pendingAngular = v;
     }
 
-    private query<Out extends IVec2Like> (query: Box2DV3BodyQuery, out: Out): Out {
+    private query<Out extends IVec2Like> (query: Physics2DBodyQuery, out: Out): Out {
         return assign(out, this.world.queryBodyVector(this.requireHandle(), query));
     }
     getLinearVelocityFromWorldPoint<Out extends IVec2Like> (input: IVec2Like, out: Out): Out { return this.query({ kind: 'worldPointVelocity', input }, out); }
@@ -262,7 +262,7 @@ export class Box2DV3RigidBody<W extends object> implements IRigidBody2D {
     getLocalCenter<Out extends IVec2Like> (out: Out): Out { return this.query({ kind: 'localCenter' }, out); }
     getWorldCenter<Out extends IVec2Like> (out: Out): Out { return this.query({ kind: 'worldCenter' }, out); }
 
-    private action (action: Box2DV3BodyAction): void { this.world.applyBodyAction(this.requireHandle(), action); }
+    private action (action: Physics2DBodyAction): void { this.world.applyBodyAction(this.requireHandle(), action); }
     applyForce (value: Vec2, point: Vec2, wake: boolean): void { this.action({ kind: 'forceAtPoint', value, point, wake }); }
     applyForceToCenter (value: Vec2, wake: boolean): void { this.action({ kind: 'forceAtCenter', value, wake }); }
     applyTorque (value: number, wake: boolean): void { this.action({ kind: 'torque', value, wake }); }

@@ -15,9 +15,9 @@ assert.ok(modulePath && path.isAbsolute(modulePath), 'Explicit WASM module path 
 const binary = fs.readFileSync(modulePath.replace(/\.mjs$/, '.wasm'));
 const factory = import(pathToFileURL(modulePath).href).then(m => m.default);
 async function fixture() {
-    const [{ Box2DV3WasmHost }, createModule] = await Promise.all([binding, factory]);
+    const [{ Box2DWasmHost }, createModule] = await Promise.all([binding, factory]);
     const module = await createModule({ wasmBinary: binary });
-    return { module, host: new Box2DV3WasmHost(module), Box2DV3WasmHost };
+    return { module, host: new Box2DWasmHost(module), Box2DWasmHost };
 }
 const config = { gravity: { x: 0, y: -320 }, unitsPerMeter: 32, capacity: 16, solverSubsteps: 4 };
 const near = (actual, expected, tolerance) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance,
@@ -25,8 +25,8 @@ const near = (actual, expected, tolerance) => assert.ok(Number.isFinite(actual) 
 
 test('real wasm32 world, gravity/collision, batch snapshot and teardown', async () => {
     const { host } = await fixture();
-    const { Box2DV3HostWorld } = await runtime;
-    const world = new Box2DV3HostWorld(host, config);
+    const { Box2DHostWorld } = await runtime;
+    const world = new Box2DHostWorld(host, config);
     try {
         const floor = world.createBody('static', { x: 0, y: -32 }, 0);
         world.createBox(floor, 320, 32, 1);
@@ -55,8 +55,8 @@ test('real wasm32 world, gravity/collision, batch snapshot and teardown', async 
 });
 
 test('native ABI statuses, foreign/closed context and scratch cleanup', async () => {
-    const { host, module, Box2DV3WasmHost } = await fixture();
-    assert.throws(() => new Box2DV3WasmHost(module), /already has a host/);
+    const { host, module, Box2DWasmHost } = await fixture();
+    assert.throws(() => new Box2DWasmHost(module), /already has a host/);
     const live = new Set();
     const malloc = module._malloc, free = module._free;
     module._malloc = bytes => { const ptr = malloc(bytes); if (ptr) live.add(ptr >>> 0); return ptr; };
@@ -88,10 +88,10 @@ test('native ABI statuses, foreign/closed context and scratch cleanup', async ()
 
 test('real WASM memory growth and independent worlds', async () => {
     const { module, host } = await fixture();
-    const { Box2DV3HostWorld } = await runtime;
+    const { Box2DHostWorld } = await runtime;
     const zero = { ...config, gravity: { x: 0, y: 0 } };
-    const a = new Box2DV3HostWorld(host, zero);
-    const b = new Box2DV3HostWorld(host, zero);
+    const a = new Box2DHostWorld(host, zero);
+    const b = new Box2DHostWorld(host, zero);
     try {
         const first = a.createBody('kinematic', { x: 0, y: 0 }, Math.PI / 4);
         a.createBox(first, 16, 16, 1);
@@ -114,8 +114,8 @@ test('real WASM memory growth and independent worlds', async () => {
 });
 
 test('real scene controls: gravity, sleep, teleport and rotation', async () => {
-    const { Box2DV3HostWorld } = await runtime;
-    const world = new Box2DV3HostWorld((await fixture()).host, { ...config, gravity: { x: 0, y: 0 } });
+    const { Box2DHostWorld } = await runtime;
+    const world = new Box2DHostWorld((await fixture()).host, { ...config, gravity: { x: 0, y: 0 } });
     try {
         assert.equal(world.supportsSceneControls, true);
         const body = world.createBody('dynamic', { x: 0, y: 0 }, 0);

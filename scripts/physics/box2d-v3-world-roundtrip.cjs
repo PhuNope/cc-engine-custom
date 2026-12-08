@@ -23,14 +23,14 @@ const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts').replace("
 const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
     .replace("import { Vec2 } from '../../core';", 'import { Vec2 } from '+JSON.stringify(contactCore)+';')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
-    .replace("import { Box2DV3HostWorld } from './host-world';", 'import { Box2DV3HostWorld } from ' + JSON.stringify(hostWorld) + ';')
-    .replace("import { Box2DV3SceneSync } from './scene-sync';", 'import { Box2DV3SceneSync } from ' + JSON.stringify(sync) + ';')
-    .replace("import { Box2DV3ContactDispatcher } from './contact-events';", 'import { Box2DV3ContactDispatcher } from ' + JSON.stringify(contactUrl) + ';'));
+    .replace("import { Box2DHostWorld } from './host-world';", 'import { Box2DHostWorld } from ' + JSON.stringify(hostWorld) + ';')
+    .replace("import { Physics2DSceneSync } from './scene-sync';", 'import { Physics2DSceneSync } from ' + JSON.stringify(sync) + ';')
+    .replace("import { Physics2DContactDispatcher } from './contact-events';", 'import { Physics2DContactDispatcher } from ' + JSON.stringify(contactUrl) + ';'));
 const runtime = import(worldUrl);
 const jointBase = url(source('physics-2d/box2d-v3/joint.ts').replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';'));
 const rigid = import(url(source('physics-2d/box2d-v3/rigid-body.ts')
     .replace("from '../framework/physics-types';", 'from ' + JSON.stringify(types) + ';')
-    .replace("import { Box2DV3UnsupportedError } from './physics-world';", 'import { Box2DV3UnsupportedError } from ' + JSON.stringify(worldUrl) + ';')));
+    .replace("import { Box2DUnsupportedError } from './physics-world';", 'import { Box2DUnsupportedError } from ' + JSON.stringify(worldUrl) + ';')));
 const near = (v,e,t) => assert.ok(Number.isFinite(v) && Math.abs(v-e)<=t, 'Expected '+v+' near '+e);
 function scene(x,y,angle=0) {
     return { pose:{position:{x,y},angle}, writes:0,
@@ -39,9 +39,9 @@ function scene(x,y,angle=0) {
 
 function registerWorldTests(makeHost) {
     test('concrete IPhysicsWorld: engine gravity units, scene transforms and child-first lifecycle', async () => {
-        const { Box2DV3PhysicsWorld, Box2DV3UnsupportedError } = await runtime;
+        const { Box2DPhysicsWorld, Box2DUnsupportedError } = await runtime;
         const host = await makeHost();
-        const world = new Box2DV3PhysicsWorld(host,{capacity:16,solverSubsteps:4});
+        const world = new Box2DPhysicsWorld(host,{capacity:16,solverSubsteps:4});
         const ground=scene(0,-32), falling=scene(0,128), mover=scene(0,256);
         try {
             world.setGravity({x:0,y:-10});
@@ -70,8 +70,8 @@ function registerWorldTests(makeHost) {
             near(falling.pose.position.x,128,.01);near(falling.pose.angle,Math.PI/2,.01);
             assert.throws(()=>world.destroyBody(body),/owns shapes/);
             assert.throws(()=>world.destroyBody({...body}),/foreign/);
-            assert.throws(()=>world.raycast({x:0,y:0},{x:1,y:1},0,1),Box2DV3UnsupportedError);
-            assert.throws(()=>{world.debugDrawFlags=1;},Box2DV3UnsupportedError);
+            assert.throws(()=>world.raycast({x:0,y:0},{x:1,y:1},0,1),Box2DUnsupportedError);
+            assert.throws(()=>{world.debugDrawFlags=1;},Box2DUnsupportedError);
             world.destroyShape(shape);world.destroyBody(body);
             const writes=falling.writes;
             world.syncPhysicsToScene();assert.equal(falling.writes,writes);
@@ -82,8 +82,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('real body properties, activation, native motion locks and stable shape ownership', async () => {
-        const { Box2DV3PhysicsWorld } = await runtime;
-        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
+        const { Box2DPhysicsWorld } = await runtime;
+        const world = new Box2DPhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
         const port=scene(0,128);
         try {
             assert.equal(world.supportsBodyControls,true);
@@ -129,8 +129,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('real dynamics: SI force/impulse, angular response and local/world queries', async () => {
-        const { Box2DV3PhysicsWorld } = await runtime;
-        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
+        const { Box2DPhysicsWorld } = await runtime;
+        const world = new Box2DPhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
         const ratio = Number(ratioSource());
         const vector = (x,y) => ({x,y});
         try {
@@ -186,9 +186,9 @@ function registerWorldTests(makeHost) {
     });
 
     test('concrete IRigidBody2D adapter: deferred lifecycle, SI velocity, type switching and Node pose', async () => {
-        const { Box2DV3PhysicsWorld } = await runtime;
-        const { Box2DV3RigidBody } = await rigid;
-        const world = new Box2DV3PhysicsWorld(await makeHost(), {capacity:12,solverSubsteps:4});
+        const { Box2DPhysicsWorld } = await runtime;
+        const { Box2DRigidBody } = await rigid;
+        const world = new Box2DPhysicsWorld(await makeHost(), {capacity:12,solverSubsteps:4});
         const tasks=[];
         const drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:128,z:7},worldRotation:{x:0,y:0,z:0,w:1},
@@ -196,7 +196,7 @@ function registerWorldTests(makeHost) {
             setWorldRotationFromEuler(x,y,z){this.worldRotation={x:0,y:0,z:Math.sin(z*Math.PI/360),w:Math.cos(z*Math.PI/360)};}};
         const component={node,type:2,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,_getPhysicsInitialVelocity:()=>({linear:{x:2,y:0},angular:0})};
-        const body=new Box2DV3RigidBody(world,task=>tasks.push(task));
+        const body=new Box2DRigidBody(world,task=>tasks.push(task));
         try{
             body.initialize(component);
             assert.equal(body.impl,null);assert.equal(body.getLinearVelocity({x:0,y:0}).x,2);
@@ -223,18 +223,18 @@ function registerWorldTests(makeHost) {
             component.type=3;assert.throws(()=>body.setType(1),/Animated/);component.type=2;
             world.destroyShape(shape);body.onDestroy();drain();assert.equal(body.impl,null);
             body.onDestroy();drain();
-            const abandoned=new Box2DV3RigidBody(world,task=>tasks.push(task));
+            const abandoned=new Box2DRigidBody(world,task=>tasks.push(task));
             abandoned.initialize(component);abandoned.onEnable();abandoned.onDestroy();drain();assert.equal(abandoned.impl,null);
         }finally{world.close();}
     });
 
     test('configured colliders: real offset center of mass, material, collision and scaled geometry', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {projectBox2DV3Collider,projectBox2DV3WorldGeometry}=await import(url(source('physics-2d/box2d-v3/collider-geometry.ts')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const {projectPhysics2DCollider,projectPhysics2DWorldGeometry}=await import(url(source('physics-2d/box2d-v3/collider-geometry.ts')));
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const material={density:2,friction:.65,restitution:.3};
         const ratio=Number(ratioSource());
-        const project=(geometry,offset,scale)=>projectBox2DV3Collider({geometry,offset,scale,material});
+        const project=(geometry,offset,scale)=>projectPhysics2DCollider({geometry,offset,scale,material});
         try{
             assert.equal(world.supportsConfiguredShapes,true);
             world.setGravity({x:0,y:-10});
@@ -253,7 +253,7 @@ function registerWorldTests(makeHost) {
             for(let i=0;i<240;i++)world.step(1/60);
             near(world.readBody(body).position.y,ratio/2,ratio*.15);
             const box=project({kind:'box',width:ratio,height:2*ratio},{x:ratio/2,y:-ratio/2},{x:2,y:-1});
-            const corners=projectBox2DV3WorldGeometry(box,{position:{x:2*ratio,y:3*ratio},angle:Math.PI/2});
+            const corners=projectPhysics2DWorldGeometry(box,{position:{x:2*ratio,y:3*ratio},angle:Math.PI/2});
             near(corners.center.x,2.5*ratio,.001);near(corners.center.y,4*ratio,.001);
             near(corners.bounds.width,2*ratio,.001);near(corners.bounds.height,2*ratio,.001);
             assert.equal(corners.points.length,4);
@@ -277,32 +277,32 @@ function registerWorldTests(makeHost) {
     });
 
     test('concrete box/circle adapters: deferred association, apply, scale, standalone and body-first destroy', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
         const geometry=url(source('physics-2d/box2d-v3/collider-geometry.ts'));
         const filtering=url(source('physics-2d/box2d-v3/collision-filter.ts'));
         // Only engine value classes are structural fixtures; real adapter and solver run.
         const core=url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}} export class Rect {constructor(x=0,y=0,width=0,height=0){Object.assign(this,{x,y,width,height});}}');
-        const {Box2DV3BoxShape,Box2DV3CircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
+        const {Box2DBoxShape,Box2DCircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
             .replace("from '../../core';",'from '+JSON.stringify(core)+';')
-            .replace("import { Box2DV3UnsupportedError } from './physics-world';",'import { Box2DV3UnsupportedError } from '+JSON.stringify(worldUrl)+';')
+            .replace("import { Box2DUnsupportedError } from './physics-world';",'import { Box2DUnsupportedError } from '+JSON.stringify(worldUrl)+';')
             .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')
             .replace("from './collision-filter';",'from '+JSON.stringify(filtering)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const tasks=[], schedule=task=>tasks.push(task), drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:128,z:0},worldRotation:{x:0,y:0,z:0,w:1},worldScale:{x:1,y:1},
             setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}};
         const component={node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,_getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})};
-        const body=new Box2DV3RigidBody(world,schedule);
+        const body=new Box2DRigidBody(world,schedule);
         let parent;
         const make=()=>({node,group:1,sensor:false,density:2,friction:.2,restitution:0,offset:{x:0,y:0}});
         const boxComp={...make(),size:{width:32,height:32}};
         const circleComp={...make(),radius:16,offset:{x:32,y:0}};
         const masks={1:1,2:0,[-2147483648]:-1};
         const maskForGroup=group=>masks[group];
-        const box=new Box2DV3BoxShape(world,schedule,()=>parent,maskForGroup);
-        const circle=new Box2DV3CircleShape(world,schedule,()=>parent,maskForGroup);
+        const box=new Box2DBoxShape(world,schedule,()=>parent,maskForGroup);
+        const circle=new Box2DCircleShape(world,schedule,()=>parent,maskForGroup);
         try {
             box.initialize(boxComp);circle.initialize(circleComp);box.onEnable();circle.onEnable();drain();
             assert.equal(box.impl,null);
@@ -342,9 +342,9 @@ function registerWorldTests(makeHost) {
     });
 
     test('native collision filtering: mutual masks, runtime changes, high bit and stable handles', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {projectBox2DV3CollisionFilter}=await import(url(source('physics-2d/box2d-v3/collision-filter.ts')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const {projectPhysics2DCollisionFilter}=await import(url(source('physics-2d/box2d-v3/collision-filter.ts')));
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         try {
             assert.equal(world.supportsShapeFiltering,true);
@@ -355,8 +355,8 @@ function registerWorldTests(makeHost) {
             const shape=world.createCircle(body,ratio/2,1);
             const high=0x80000000;
             const mask=group=>({2:-2147483648,[-2147483648]:2})[group];
-            assert.deepEqual(projectBox2DV3CollisionFilter(1,-2147483648,mask),{categoryBits:high,maskBits:2});
-            assert.throws(()=>projectBox2DV3CollisionFilter(2,undefined,()=>undefined),/bits/);
+            assert.deepEqual(projectPhysics2DCollisionFilter(1,-2147483648,mask),{categoryBits:high,maskBits:2});
+            assert.throws(()=>projectPhysics2DCollisionFilter(2,undefined,()=>undefined),/bits/);
             world.setShapeFilter(floor,{categoryBits:2,maskBits:0});
             world.setShapeFilter(shape,{categoryBits:high,maskBits:2});
             for(let i=0;i<90;i++)world.step(1/60);
@@ -382,8 +382,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('native sensor and contact snapshots: real overlap, non-solid response, stale identity and tick replacement', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const pair=(e,a,b)=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a);
         const seen=[];
@@ -435,8 +435,8 @@ function registerWorldTests(makeHost) {
             assert.ok(Number.isFinite(manifold.separations[0]));
             assert.ok(Object.isFrozen(manifold)&&Object.isFrozen(manifold.points)&&Object.isFrozen(manifold.points[0]));
             assert.ok(seen.every(e=>e.manifold===undefined),'sensors have no contact manifold');
-            const {Box2DV3ContactSnapshot}=await import(contactUrl);
-            const contact=new Box2DV3ContactSnapshot({}, {}, begin.kind, manifold);
+            const {Physics2DContactSnapshot}=await import(contactUrl);
+            const contact=new Physics2DContactSnapshot({}, {}, begin.kind, manifold);
             assert.equal(contact.hasWorldManifold,true);
             const copy=contact.getWorldManifold();
             assert.deepEqual({x:copy.normal.x,y:copy.normal.y},manifold.normal);
@@ -455,8 +455,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('box-on-box native manifold has two points, detached from later ticks', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         try {
             world.enableStepEvents(32);
@@ -487,8 +487,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('native event capacity overflow rejects entire snapshot', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource());
         try {
             world.enableStepEvents(1);world.setGravity({x:0,y:0});
@@ -505,17 +505,17 @@ function registerWorldTests(makeHost) {
     });
 
     test('component event dispatch per tick, listener gating, sensor toggles and callback teardown', async () => {
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
         const geometry=url(source('physics-2d/box2d-v3/collider-geometry.ts'));
         const filtering=url(source('physics-2d/box2d-v3/collision-filter.ts'));
         const core=url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}} export class Rect {constructor(x=0,y=0,width=0,height=0){Object.assign(this,{x,y,width,height});}}');
-        const {Box2DV3BoxShape,Box2DV3CircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
+        const {Box2DBoxShape,Box2DCircleShape}=await import(url(source('physics-2d/box2d-v3/collider.ts')
             .replace("from '../../core';",'from '+JSON.stringify(core)+';')
-            .replace("import { Box2DV3UnsupportedError } from './physics-world';",'import { Box2DV3UnsupportedError } from '+JSON.stringify(worldUrl)+';')
+            .replace("import { Box2DUnsupportedError } from './physics-world';",'import { Box2DUnsupportedError } from '+JSON.stringify(worldUrl)+';')
             .replace("from './collider-geometry';",'from '+JSON.stringify(geometry)+';')
             .replace("from './collision-filter';",'from '+JSON.stringify(filtering)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const tasks=[], schedule=task=>tasks.push(task), drain=()=>{while(tasks.length)tasks.shift()();};
         const ratio=Number(ratioSource());
         const node=x=>({worldPosition:{x,y:0,z:0},worldRotation:{x:0,y:0,z:0,w:1},worldScale:{x:1,y:1},
@@ -524,14 +524,14 @@ function registerWorldTests(makeHost) {
         const triggerNode=node(0), visitorNode=node(-3*ratio);
         const rigidComp=(n,type,listen)=>({node:n,type,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:listen,_getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const aBody=new Box2DV3RigidBody(world,schedule), bBody=new Box2DV3RigidBody(world,schedule);
+        const aBody=new Box2DRigidBody(world,schedule), bBody=new Box2DRigidBody(world,schedule);
         const aRigid=rigidComp(triggerNode,0,true), bRigid=rigidComp(visitorNode,2,false);
         const make=(n,sensor)=>({node:n,group:1,sensor,density:sensor?0:1,friction:0,restitution:0,offset:{x:0,y:0},
             emit(type,self,other,contact){records.push({type,self,other,contact});}});
         const aComp={...make(triggerNode,true),size:{width:2*ratio,height:2*ratio}};
         const bComp={...make(visitorNode,false),radius:ratio/4};
-        const a=new Box2DV3BoxShape(world,schedule,()=>aBody,()=>1);
-        const b=new Box2DV3CircleShape(world,schedule,()=>bBody,()=>1);
+        const a=new Box2DBoxShape(world,schedule,()=>aBody,()=>1);
+        const b=new Box2DCircleShape(world,schedule,()=>bBody,()=>1);
         try {
             world.enableComponentEvents((...args)=>global.push(args),32);
             aBody.initialize(aRigid);bBody.initialize(bRigid);aBody.onEnable();bBody.onEnable();drain();
@@ -575,8 +575,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('real native pair lifecycle: body disable, rebuild, listener failure and recovery', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const events=[], global=[];
         const a={emit(type,self,other,contact){events.push(['a',type,contact.endReason]);}};
@@ -613,9 +613,9 @@ function registerWorldTests(makeHost) {
     });
 
     test('native queries: category-only mask, sensors, disabled bodies, component projection', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DPhysicsWorld}=await runtime;
         const {ERaycast2DType: R}=await import(types);
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource()), v=(x,y)=>({x:x*ratio,y:y*ratio});
         const a={},b={},c={};
         const bind=(shape,collider)=>world.bindColliderEvents(shape,{collider,isActive:()=>true,hasListener:()=>false});
@@ -661,8 +661,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('query index refresh after transform, step, category, and reused slot', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:128,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:128,solverSubsteps:4});
         const ratio=Number(ratioSource()), v=(x,y)=>({x:x*ratio,y:y*ratio});
         const point=(x,y,mask=0xffffffff)=>world.queryShapes({kind:'point',point:v(x,y)},mask).map(h=>h.shape);
         try{
@@ -688,8 +688,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('distance joint transport and dual-parent world ownership', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const desc={localAnchorA:{x:0,y:-ratio/2},localAnchorB:{x:0,y:ratio/2},length:2*ratio,collideConnected:false};
         try{
@@ -740,7 +740,7 @@ function registerWorldTests(makeHost) {
     });
 
     test('distance joint capabilities optional for custom hosts', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();
         // Preserve prototype methods and receiver for WASM hosts.
         const limited={};
@@ -748,7 +748,7 @@ function registerWorldTests(makeHost) {
             'destroyBody','destroyShape','setVelocity','readBodies','setGravity','setAllowSleep','setTransform']){
             limited[name]=host[name].bind(host);
         }
-        const world=new Box2DV3PhysicsWorld(limited,{capacity:4,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(limited,{capacity:4,solverSubsteps:4});
         try{
             assert.equal(world.supportsDistanceJoints,false);
             const a=world.createBody('static',scene(0,0));
@@ -760,11 +760,11 @@ function registerWorldTests(makeHost) {
     });
 
     test('Cocos DistanceJoint2D rope semantics and shared endpoint lifecycle', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DDistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:16,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
@@ -772,11 +772,11 @@ function registerWorldTests(makeHost) {
         const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
             fixedRotation:true,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
         const ac=bodyComp(node(0,0),0),bc=bodyComp(node(0,-ratio),2);
         let endpointB=b;
         const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},maxLength:3*ratio,collideConnected:false};
-        const joint=new Box2DV3DistanceJoint(world,schedule,()=>[a,endpointB]);
+        const joint=new Box2DDistanceJoint(world,schedule,()=>[a,endpointB]);
         try {
             assert.equal(world.supportsRopeJoints,true);
             joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
@@ -812,19 +812,19 @@ function registerWorldTests(makeHost) {
     });
 
     test('world-origin rope anchor is released with component and owning body', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3DistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DDistanceJoint}=await import(url(source('physics-2d/box2d-v3/distance-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:-ratio,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(){},setWorldRotationFromEuler(){}};
-        const body=new Box2DV3RigidBody(world,schedule);
+        const body=new Box2DRigidBody(world,schedule);
         const comp={node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})};
-        const joint=new Box2DV3DistanceJoint(world,schedule,()=>[body,null]);
+        const joint=new Box2DDistanceJoint(world,schedule,()=>[body,null]);
         try{
             body.initialize(comp);body.onEnable();drain();
             joint.initialize({anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},maxLength:2*ratio,collideConnected:false});
@@ -838,20 +838,20 @@ function registerWorldTests(makeHost) {
     });
 
     test('SpringJoint2D native solver, zero frequency, runtime tuning and shared lifecycle', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3SpringJoint}=await import(url(source('physics-2d/box2d-v3/spring-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DSpringJoint}=await import(url(source('physics-2d/box2d-v3/spring-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
         const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
             fixedRotation:true,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
         const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},distance:2*ratio,frequency:1,dampingRatio:0.7,collideConnected:false};
-        const joint=new Box2DV3SpringJoint(world,schedule,()=>[a,b]);
+        const joint=new Box2DSpringJoint(world,schedule,()=>[a,b]);
         const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
         try{
             assert.equal(world.supportsSpringJoints,true);
@@ -889,21 +889,21 @@ function registerWorldTests(makeHost) {
     });
 
     test('HingeJoint2D native motor, degree conversion, limit and shared ownership', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3HingeJoint}=await import(url(source('physics-2d/box2d-v3/hinge-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DHingeJoint}=await import(url(source('physics-2d/box2d-v3/hinge-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
         const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
         const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:ratio},collideConnected:false,
             enableLimit:false,lowerAngle:-15,upperAngle:35,enableMotor:true,motorSpeed:60,maxMotorTorque:10};
-        const joint=new Box2DV3HingeJoint(world,schedule,()=>[a,b]);
+        const joint=new Box2DHingeJoint(world,schedule,()=>[a,b]);
         const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
         try{
             assert.equal(world.supportsRevoluteJoints,true);
@@ -946,8 +946,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('prismatic transport, game-unit translation and native motor units', async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:ratio/2,y:0},localAxisAngle:Math.PI/2,
             collideConnected:false,enableLimit:false,lowerTranslation:-.75*ratio,upperTranslation:1.5*ratio,
@@ -1002,22 +1002,22 @@ function registerWorldTests(makeHost) {
     });
 
     test('SliderJoint2D adapter preserves units and shared endpoint lifecycle',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3SliderJoint}=await import(url(source('physics-2d/box2d-v3/slider-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DSliderJoint}=await import(url(source('physics-2d/box2d-v3/slider-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')
             .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
         const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
         const comp={anchor:{x:0,y:0},connectedAnchor:{x:ratio/2,y:0},angle:450,collideConnected:false,
             enableLimit:false,lowerLimit:-.75*ratio,upperLimit:1.5*ratio,enableMotor:true,motorSpeed:2,maxMotorForce:20};
-        const joint=new Box2DV3SliderJoint(world,schedule,()=>[a,b]);
+        const joint=new Box2DSliderJoint(world,schedule,()=>[a,b]);
         const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
         try{
             joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
@@ -1063,7 +1063,7 @@ function registerWorldTests(makeHost) {
     });
 
     test('prismatic capability is optional and requires all host operations',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();
         // Proxy a fresh facade, not the frozen Node host. Frozen own data
         // properties cannot legally be replaced by a proxy get trap.
@@ -1072,7 +1072,7 @@ function registerWorldTests(makeHost) {
             const value=Reflect.get(host,key,host);
             return typeof value==='function'?value.bind(host):value;
         }});
-        const world=new Box2DV3PhysicsWorld(limited,{capacity:4,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(limited,{capacity:4,solverSubsteps:4});
         try{
             assert.equal(world.supportsPrismaticJoints,false);
             assert.equal(world.supportsRevoluteJoints,true);
@@ -1085,8 +1085,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('weld transport preserves independent linear and angular tuning',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},collideConnected:false,
             linearFrequency:1,linearDampingRatio:.8,angularFrequency:0,angularDampingRatio:.5};
@@ -1140,20 +1140,20 @@ function registerWorldTests(makeHost) {
     });
 
     test('FixedJoint2D adapter preserves rigid translation and angular softness',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3FixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DFixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
         const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
             fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
             _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
-        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
         const comp={anchor:{x:0,y:0},connectedAnchor:{x:-ratio/2,y:0},frequency:1,dampingRatio:.8,collideConnected:false};
-        const joint=new Box2DV3FixedJoint(world,schedule,()=>[a,b]);
+        const joint=new Box2DFixedJoint(world,schedule,()=>[a,b]);
         const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
         try{
             joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
@@ -1193,16 +1193,16 @@ function registerWorldTests(makeHost) {
     });
 
     test('FixedJoint2D world-origin anchor releases all slots',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const {Box2DV3RigidBody}=await rigid;
-        const {Box2DV3FixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DFixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
             .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
         const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
         const node={worldPosition:{x:0,y:0,z:0},worldRotation:{x:0,y:0,z:0,w:1},
             setWorldPosition(){},setWorldRotationFromEuler(){}};
-        const body=new Box2DV3RigidBody(world,schedule);
-        const joint=new Box2DV3FixedJoint(world,schedule,()=>[body,null]);
+        const body=new Box2DRigidBody(world,schedule);
+        const joint=new Box2DFixedJoint(world,schedule,()=>[body,null]);
         try{
             body.initialize({node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
                 fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
@@ -1217,7 +1217,7 @@ function registerWorldTests(makeHost) {
     });
 
     test('weld capability is independent and requires all host operations',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();
         const facade=omitted=>new Proxy({},{get(_target,key){
             if(omitted.includes(key))return undefined;
@@ -1226,14 +1226,14 @@ function registerWorldTests(makeHost) {
         }});
         const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},collideConnected:false,
             linearFrequency:0,linearDampingRatio:.5,angularFrequency:0,angularDampingRatio:.5};
-        const missing=new Box2DV3PhysicsWorld(facade(['readWeldTuning']),{capacity:4,solverSubsteps:4});
+        const missing=new Box2DPhysicsWorld(facade(['readWeldTuning']),{capacity:4,solverSubsteps:4});
         try{
             assert.equal(missing.supportsWeldJoints,false);
             assert.equal(missing.supportsPrismaticJoints,true);
             const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
             assert.throws(()=>missing.createWeldJoint(a,b,desc),/does not support weld joints/);
         }finally{missing.close();}
-        const independent=new Box2DV3PhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint']),
+        const independent=new Box2DPhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint']),
             {capacity:4,solverSubsteps:4});
         try{
             assert.equal(independent.supportsDistanceJoints,false);
@@ -1247,8 +1247,8 @@ function registerWorldTests(makeHost) {
     });
 
     test('wheel transport preserves suspension, travel and rotational motor units',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
-        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
         const ratio=Number(ratioSource());
         const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},localAxisAngle:Math.PI/2,collideConnected:false,
             frequency:1,dampingRatio:.8,enableLimit:false,lowerTranslation:-.75*ratio,upperTranslation:.75*ratio,
@@ -1310,8 +1310,73 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('WheelJoint2D adapter normalizes degrees and preserves suspension lifecycle',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DWheelJoint}=await import(url(source('physics-2d/box2d-v3/wheel-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},angle:450,frequency:1,dampingRatio:.8,
+            enableMotor:true,motorSpeed:180,maxMotorTorque:10,collideConnected:false};
+        const joint=new Box2DWheelJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(0,0),0));b.initialize(bodyComp(node(0,0),2));
+            a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:5,y:-10});world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);ticks(180);
+            const initial=world.readWheelState(handle);
+            near(initial.motorSpeed,Math.PI,.001);near(initial.currentAngularSpeed,Math.PI,.1);
+            assert.equal(initial.enableLimit,false);assert.equal(initial.springEnabled,true);
+            near(world.readBody(b.impl).position.x,0,.05*ratio);
+            const sag=world.readBody(b.impl).position.y;
+            assert.ok(sag<-.1*ratio&&sag>-.5*ratio);
+            assert.throws(()=>joint.setMotorSpeed(Infinity),/motor speed/);
+            assert.throws(()=>joint.setFrequency(-1),/frequency/);
+            assert.throws(()=>joint.setDampingRatio(NaN),/damping/);
+            assert.throws(()=>joint.setMaxMotorTorque(-1),/motor torque/);
+            joint.setFrequency(2);joint.setDampingRatio(.7);joint.setMotorSpeed(-90);joint.setMaxMotorTorque(5);
+            drain();assert.equal(joint.impl,handle);ticks(180);
+            const reverse=world.readWheelState(handle);
+            near(reverse.motorSpeed,-Math.PI/2,.001);near(reverse.currentAngularSpeed,-Math.PI/2,.1);
+            near(reverse.frequency,2,.001);near(reverse.dampingRatio,.7,.001);near(reverse.maxMotorTorque,5,.001);
+            const recovered=world.readBody(b.impl).position.y;
+            assert.ok(recovered<-.02*ratio&&recovered>-.12*ratio);
+            joint.enableMotor(false);joint.setFrequency(0);drain();
+            assert.equal(world.readWheelState(handle).springEnabled,false);
+            assert.equal(world.readWheelState(handle).enableMotor,false);
+            joint.setFrequency(2);drain();
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();
+            assert.ok(joint.impl);assert.notEqual(joint.impl,handle);
+            assert.throws(()=>world.readWheelState(handle),/Stale/);
+            const resumed=world.readWheelState(joint.impl);
+            near(resumed.frequency,2,.001);near(resumed.motorSpeed,-Math.PI/2,.001);
+            assert.equal(resumed.enableMotor,false);
+            const previous=joint.impl;comp.angle=0;comp.frequency=3;comp.motorSpeed=90;
+            joint.apply();drain();assert.notEqual(joint.impl,previous);
+            const applied=world.readWheelState(joint.impl);
+            near(applied.frequency,3,.001);near(applied.motorSpeed,Math.PI/2,.001);
+            assert.equal(applied.enableMotor,true);assert.equal(applied.enableLimit,false);
+            ticks(180);
+            near(world.readBody(b.impl).position.y,0,.05*ratio);
+            near(world.readWheelState(joint.impl).currentAngularSpeed,Math.PI/2,.1);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
     test('wheel capability is optional and independent of other joint types',async()=>{
-        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();
         const facade=omitted=>new Proxy({},{get(_target,key){
             if(omitted.includes(key))return undefined;
@@ -1321,13 +1386,13 @@ function registerWorldTests(makeHost) {
         const desc={localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},localAxisAngle:0,collideConnected:false,
             frequency:0,dampingRatio:0,enableLimit:false,lowerTranslation:0,upperTranslation:0,
             enableMotor:false,motorSpeed:0,maxMotorTorque:0};
-        const missing=new Box2DV3PhysicsWorld(facade(['readWheelState']),{capacity:4,solverSubsteps:4});
+        const missing=new Box2DPhysicsWorld(facade(['readWheelState']),{capacity:4,solverSubsteps:4});
         try{
             assert.equal(missing.supportsWheelJoints,false);assert.equal(missing.supportsWeldJoints,true);
             const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
             assert.throws(()=>missing.createWheelJoint(a,b,desc),/does not support wheel joints/);
         }finally{missing.close();}
-        const independent=new Box2DV3PhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint','createWeldJoint']),
+        const independent=new Box2DPhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint','createWeldJoint']),
             {capacity:4,solverSubsteps:4});
         try{
             assert.equal(independent.supportsDistanceJoints,false);assert.equal(independent.supportsWeldJoints,false);
@@ -1340,16 +1405,16 @@ function registerWorldTests(makeHost) {
     });
 
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
-        const {createBox2DV3WorldPlugin,Box2DV3PhysicsWorld}=await runtime;
+        const {createBox2DWorldPlugin,Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();
         const options={capacity:8,solverSubsteps:4};
-        const plugin=createBox2DV3WorldPlugin(host,options);
+        const plugin=createBox2DWorldPlugin(host,options);
         assert.equal(plugin.id,'cocos.box2d-v3-world');
         assert.deepEqual(Object.keys(plugin.adapters),['PhysicsWorld']);
         assert.equal(plugin.operations.raycast,false);
         let allocated=false;
         const incomplete={createWorld(){allocated=true;}};
-        assert.throws(()=>new Box2DV3PhysicsWorld(incomplete,options),/scene controls/);
+        assert.throws(()=>new Box2DPhysicsWorld(incomplete,options),/scene controls/);
         assert.equal(allocated,false);
         const world=new plugin.adapters.PhysicsWorld();
         try{

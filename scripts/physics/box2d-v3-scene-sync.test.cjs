@@ -14,8 +14,8 @@ function fixture(){
     return {world,a,b,calls};
 }
 test('scene edits only; solver-authoritative batch readback and detached snapshot',async()=>{
-    const {Box2DV3SceneSync}=await runtime,{world,a,b,calls}=fixture();
-    const sync=new Box2DV3SceneSync(world);
+    const {Physics2DSceneSync}=await runtime,{world,a,b,calls}=fixture();
+    const sync=new Physics2DSceneSync(world);
     let scene=pose(0,0),written;
     sync.attach(a,{authority:'scene',readPose:()=>scene,writePose:()=>assert.fail('scene authority')});
     sync.attach(b,{authority:'solver',readPose:()=>pose(0,0),writePose:p=>{written=p;}});
@@ -29,9 +29,9 @@ test('scene edits only; solver-authoritative batch readback and detached snapsho
     sync.detach(b);sync.clear();calls.length=0;sync.syncSceneToPhysics();sync.syncPhysicsToScene();assert.deepEqual(calls,[]);
 });
 test('scene validation before writes and reentrant synchronization rejected',async()=>{
-    const {Box2DV3SceneSync}=await runtime,{world,a,b,calls}=fixture();
-    assert.throws(()=>new Box2DV3SceneSync({...world,supportsSceneControls:false}),/controls/);
-    const sync=new Box2DV3SceneSync(world);let changed=false;
+    const {Physics2DSceneSync}=await runtime,{world,a,b,calls}=fixture();
+    assert.throws(()=>new Physics2DSceneSync({...world,supportsSceneControls:false}),/controls/);
+    const sync=new Physics2DSceneSync(world);let changed=false;
     sync.attach(a,{authority:'scene',readPose:()=>pose(changed?1:0,0),writePose:()=>{}});
     sync.attach(b,{authority:'scene',readPose:()=>pose(changed?NaN:0,0),writePose:()=>{}});
     changed=true;calls.length=0;assert.throws(()=>sync.syncSceneToPhysics(),/pose/);assert.deepEqual(calls,[]);
