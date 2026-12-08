@@ -39,3 +39,11 @@ test('canonical request order and dedup are deterministic; invalid input fails c
     assert.throws(()=>plan({enable:null}),/Invalid enable/);
     assert.throws(()=>plan({assumeQualified:true}),/Invalid feature plan/);
 });
+test('2D physics debug is an explicit optional render dependency closure',()=>{
+    const game=plan({enable:['physics-2d']});
+    for(const id of ['physics-debug-2d','runtime-debug','render-core'])assert.ok(game.excluded.includes(id),id);
+    const debug=plan({enable:['physics-debug-2d']});
+    for(const id of ['physics-debug-2d','runtime-debug','physics-2d','render-core','core'])assert.ok(debug.included.includes(id),id);
+    assert.throws(()=>plan({enable:['physics-debug-2d'],disable:['runtime-debug']}),/physics-debug-2d.*runtime-debug/);
+    assert.equal(debug.buildQualified,false);
+});

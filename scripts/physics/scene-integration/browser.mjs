@@ -366,6 +366,18 @@ function qualifyDebugSnapshot(){
         localAnchorB:{x:0,y:0},length:64,collideConnected:false});
     const capture=()=>system.captureDebugSnapshot(7);
     const before=capture();
+    const frames=[];
+    const sink={replaceFrame:frame=>frames.push(frame)};
+    cc.submitPhysics2DDebugSnapshot(before,sink,{maxLines:33,circleSegments:16});
+    check(frames.length===1&&frames[0].lines.length===33
+        &&frames[0].lines.filter(line=>line.role==='sensor-outline').length===16
+        &&frames[0].lines.filter(line=>line.role==='geometry-aabb').length===8
+        &&frames[0].lines.filter(line=>line.role==='joint-link').length===1,
+        'Actual WASM snapshot projects to bounded render lines');
+    let lineOverflow=false;
+    try{cc.submitPhysics2DDebugSnapshot(before,sink,{maxLines:32,circleSegments:16});}
+    catch(error){lineOverflow=String(error).includes('line budget exceeded');}
+    check(lineOverflow&&frames.length===1,'Render line overflow does not submit partial frame');
     const byKind=(snapshot,kind)=>snapshot.primitives.filter(p=>p.kind===kind);
     const pointNear=(a,b)=>near(a.x,b.x,1e-6)&&near(a.y,b.y,1e-6);
     const state=world.readBody(dynamicBody);
@@ -400,7 +412,11 @@ function qualifyDebugSnapshot(){
     check(capture().primitives.length===7,'Debug capture includes re-enabled body');
     world.destroyJoint(joint);world.destroyShape(circle);world.destroyShape(box);
     world.destroyBody(dynamicBody);world.destroyBody(staticBody);
-    check(capture().primitives.length===0,'Debug capture excludes destroyed resources');
+    const empty=capture();
+    check(empty.primitives.length===0,'Debug capture excludes destroyed resources');
+    cc.submitPhysics2DDebugSnapshot(empty,sink);
+    check(frames.length===2&&frames[1].lines.length===0,'Physics debug line sink clears after teardown');
+    check(true,'Runtime debug line submission qualified');
     requireNoEngineErrors('Runtime debug snapshot');
     check(true,'Runtime debug snapshot qualified');
 }

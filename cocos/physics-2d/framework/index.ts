@@ -153,3 +153,7 @@ export type { Physics2DWasmStartupSettings } from '../box2d-v3/startup-config';
 export { registerAndSelectPhysics2DBackend } from './physics-selector';
 
 export type { Physics2DDebugPrimitive, Physics2DDebugSnapshot } from '../spec/physics2d-debug';
+
+export { buildPhysics2DDebugLineFrame, submitPhysics2DDebugSnapshot } from './physics-debug-lines';
+export type { Physics2DDebugLine, Physics2DDebugLineRole, Physics2DDebugLineFrame,
+    Physics2DDebugLineOptions, Physics2DDebugLineSink } from './physics-debug-lines';
