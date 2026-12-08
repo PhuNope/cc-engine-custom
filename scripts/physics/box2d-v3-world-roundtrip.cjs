@@ -20,7 +20,11 @@ const types = url('export const PHYSICS_2D_PTM_RATIO = ' + ratio[1] + ';\n' + en
 const ratioSource = () => ratio[1];
 const contactCore = url('export class Vec2 {constructor(x=0,y=0){this.x=x;this.y=y;}}');
 const contactUrl = url(source('physics-2d/box2d-v3/contact-events.ts').replace("from '../../core';", 'from '+JSON.stringify(contactCore)+';'));
+const geometryUrl = url(source('physics-2d/box2d-v3/collider-geometry.ts'));
+const debugUrl = url(source('physics-2d/box2d-v3/debug-snapshot.ts')
+    .replace("from './collider-geometry';", 'from ' + JSON.stringify(geometryUrl) + ';'));
 const worldUrl = url(source('physics-2d/box2d-v3/physics-world.ts')
+    .replace("from './debug-snapshot';", 'from ' + JSON.stringify(debugUrl) + ';')
     .replace("import { Vec2 } from '../../core';", 'import { Vec2 } from '+JSON.stringify(contactCore)+';')
     .replace("from '../framework/physics-types';\nimport type { Physics2DBackendPlugin }", 'from ' + JSON.stringify(types) + ';\nimport type { Physics2DBackendPlugin }')
     .replace("import { Box2DHostWorld } from './host-world';", 'import { Box2DHostWorld } from ' + JSON.stringify(hostWorld) + ';')
@@ -38,6 +42,77 @@ function scene(x,y,angle=0) {
 }
 
 function registerWorldTests(makeHost) {
+    test('runtime debug snapshot is bounded, detached and follows native resource lifecycle', async () => {
+        const { Box2DPhysicsWorld } = await runtime;
+        const world = new Box2DPhysicsWorld(await makeHost(), {capacity:8,solverSubsteps:4});
+        const ratio = Number(ratioSource());
+        const byKind = (snapshot, kind) => snapshot.primitives.filter(p => p.kind === kind);
+        const nearPoint = (actual, expected) => {
+            near(actual.x, expected.x, .001);
+            near(actual.y, expected.y, .001);
+        };
+        try {
+            const anchor = world.createBody('static', scene(0, 0));
+            const body = world.createBody('dynamic', scene(3*ratio, 0));
+            const box = world.createBox(anchor, ratio/2, ratio/4, 1);
+            const desc = {kind:'circle', center:{x:ratio/4,y:0}, radius:ratio/2,
+                density:1, friction:.3, restitution:0, sensor:true};
+            const circle = world.createConfiguredShape(body, desc);
+            const joint = world.createDistanceJoint(anchor, body, {
+                localAnchorA:{x:0,y:0}, localAnchorB:{x:0,y:0},
+                length:3*ratio, collideConnected:false,
+            });
+            desc.center.x = 9*ratio;
+            desc.radius = 9*ratio;
+            desc.sensor = false;
+            for (const invalid of [0,-1,1.5,65537,Infinity,NaN]) {
+                assert.throws(() => world.captureDebugSnapshot(invalid), /Invalid Physics2D debug primitive budget/);
+            }
+            assert.throws(() => world.captureDebugSnapshot(6), /debug primitive budget exceeded/);
+            const initial = world.captureDebugSnapshot(7);
+            assert.equal(initial.version, 1);
+            assert.equal(initial.units, 'game-units');
+            assert.equal(initial.primitives.length, 7);
+            assert.ok(Object.isFrozen(initial) && Object.isFrozen(initial.primitives));
+            assert.ok(initial.primitives.every(Object.isFrozen));
+            const [c] = byKind(initial, 'circle');
+            const [p] = byKind(initial, 'polygon');
+            const [link] = byKind(initial, 'joint-link');
+            nearPoint(c.center, {x:3.25*ratio,y:0});
+            near(c.radius, ratio/2, .001);
+            assert.equal(c.sensor, true);
+            assert.ok(Object.isFrozen(c.center) && Object.isFrozen(p.points));
+            assert.equal(p.points.length, 4);
+            assert.ok(p.points.every(Object.isFrozen));
+            assert.equal(byKind(initial, 'geometry-aabb').length, 2);
+            nearPoint(link.from, world.readBody(anchor).position);
+            nearPoint(link.to, world.readBody(body).position);
+            world.teleport(body, {position:{x:4*ratio,y:ratio},angle:Math.PI/2});
+            const pose = world.readBody(body);
+            const moved = world.captureDebugSnapshot();
+            nearPoint(byKind(moved, 'circle')[0].center, {
+                x:pose.position.x+Math.cos(pose.angle)*ratio/4,
+                y:pose.position.y+Math.sin(pose.angle)*ratio/4,
+            });
+            nearPoint(c.center, {x:3.25*ratio,y:0});
+            world.setBodyControl(body,{property:'enabled',value:false});
+            const disabled = world.captureDebugSnapshot(3);
+            assert.equal(disabled.primitives.length, 3);
+            assert.equal(byKind(disabled, 'circle').length, 0);
+            assert.equal(byKind(disabled, 'joint-link').length, 0);
+            world.setBodyControl(body,{property:'enabled',value:true});
+            assert.equal(world.captureDebugSnapshot(7).primitives.length, 7);
+            world.destroyJoint(joint);
+            world.destroyShape(circle);
+            world.destroyBody(body);
+            world.destroyShape(box);
+            world.destroyBody(anchor);
+            assert.deepEqual(world.captureDebugSnapshot(1).primitives, []);
+            assert.equal(initial.primitives.length, 7);
+        } finally { world.close(); }
+        assert.throws(() => world.captureDebugSnapshot(), /closed/i);
+    });
+
     test('real solver rotation input accuracy and strict ordered scene snapshot parity', async () => {
         const { Box2DPhysicsWorld } = await runtime;
         const world = new Box2DPhysicsWorld(await makeHost(), {capacity:4,solverSubsteps:4});
