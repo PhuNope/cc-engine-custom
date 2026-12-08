@@ -9,6 +9,7 @@ import { Box2DV3DistanceJoint } from './distance-joint';
 import { Box2DV3SpringJoint } from './spring-joint';
 import { Box2DV3HingeJoint } from './hinge-joint';
 import { Box2DV3SliderJoint } from './slider-joint';
+import { Box2DV3FixedJoint } from './fixed-joint';
 import type { Box2DV3JointResolver } from './joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
@@ -121,9 +122,14 @@ export function createBox2DV3ComponentPlugin<W extends object> (host: Box2DV3Hos
     }
     const slider = typeof host.destroyJoint === 'function' && typeof host.createPrismaticJoint === 'function'
         && typeof host.setPrismaticSettings === 'function' && typeof host.readPrismaticState === 'function';
+    class Fixed extends Box2DV3FixedJoint<W> {
+        constructor () { super(selected(), afterStep, resolveJoint); }
+    }
+    const fixed = typeof host.destroyJoint === 'function' && typeof host.createWeldJoint === 'function'
+        && typeof host.setWeldTuning === 'function' && typeof host.readWeldTuning === 'function';
     const queries = typeof host.queryShapes === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
         ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}), ...(hinge ? { HingeJoint: Hinge } : {}),
-        ...(slider ? { SliderJoint: Slider } : {}) },
+        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

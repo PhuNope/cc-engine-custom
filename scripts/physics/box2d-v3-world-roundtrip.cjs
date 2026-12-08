@@ -1139,6 +1139,83 @@ function registerWorldTests(makeHost) {
         }finally{world.close();}
     });
 
+    test('FixedJoint2D adapter preserves rigid translation and angular softness',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3FixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},setWorldRotationFromEuler(){}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:1,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DV3RigidBody(world,schedule),b=new Box2DV3RigidBody(world,schedule);
+        const comp={anchor:{x:0,y:0},connectedAnchor:{x:-ratio/2,y:0},frequency:1,dampingRatio:.8,collideConnected:false};
+        const joint=new Box2DV3FixedJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(0,0),0));b.initialize(bodyComp(node(ratio/2,0),2));
+            a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.setGravity({x:0,y:-10});world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);ticks(180);
+            const tuning=world.readWeldTuning(handle),pose=world.readBody(b.impl);
+            near(tuning.linearFrequency,0,.001);near(tuning.linearDampingRatio,0,.001);
+            near(tuning.angularFrequency,1,.001);near(tuning.angularDampingRatio,.8,.001);
+            assert.ok(Math.sin(pose.angle)<-.05);
+            near(pose.position.x,ratio/2*Math.cos(pose.angle),.05*ratio);
+            near(pose.position.y,ratio/2*Math.sin(pose.angle),.05*ratio);
+            assert.throws(()=>joint.setFrequency(-1),/frequency/);
+            assert.throws(()=>joint.setDampingRatio(Infinity),/damping/);
+            joint.setFrequency(0);joint.setDampingRatio(.6);drain();
+            assert.equal(joint.impl,handle);ticks(180);
+            near(world.readBody(b.impl).angle,0,.05);
+            near(world.readBody(b.impl).position.x,ratio/2,.05*ratio);
+            near(world.readBody(b.impl).position.y,0,.05*ratio);
+            near(world.readWeldTuning(handle).angularDampingRatio,.6,.001);
+            b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();assert.ok(joint.impl);
+            assert.notEqual(joint.impl,handle);assert.throws(()=>world.readWeldTuning(handle),/Stale/);
+            near(world.readWeldTuning(joint.impl).angularFrequency,0,.001);
+            near(world.readWeldTuning(joint.impl).angularDampingRatio,.6,.001);
+            const previous=joint.impl;
+            comp.frequency=2;comp.dampingRatio=.9;joint.apply();drain();
+            assert.notEqual(joint.impl,previous);
+            near(world.readWeldTuning(joint.impl).linearFrequency,0,.001);
+            near(world.readWeldTuning(joint.impl).angularFrequency,2,.001);
+            near(world.readWeldTuning(joint.impl).angularDampingRatio,.9,.001);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
+    test('FixedJoint2D world-origin anchor releases all slots',async()=>{
+        const {Box2DV3PhysicsWorld}=await runtime;
+        const {Box2DV3RigidBody}=await rigid;
+        const {Box2DV3FixedJoint}=await import(url(source('physics-2d/box2d-v3/fixed-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')));
+        const world=new Box2DV3PhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node={worldPosition:{x:0,y:0,z:0},worldRotation:{x:0,y:0,z:0,w:1},
+            setWorldPosition(){},setWorldRotationFromEuler(){}};
+        const body=new Box2DV3RigidBody(world,schedule);
+        const joint=new Box2DV3FixedJoint(world,schedule,()=>[body,null]);
+        try{
+            body.initialize({node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+                fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+                _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+            body.onEnable();drain();
+            joint.initialize({anchor:{x:0,y:0},connectedAnchor:{x:0,y:0},frequency:0,dampingRatio:0,collideConnected:false});
+            for(let i=0;i<3;i++){joint.onEnable();drain();assert.ok(joint.impl);joint.onDisable();drain();assert.equal(joint.impl,null);}
+            joint.onEnable();drain();body.onDestroy();drain();assert.equal(joint.impl,null);assert.equal(body.impl,null);
+            joint.onDestroy();drain();
+            for(let i=0;i<3;i++)world.createBody('static',scene(i*ratio,0));
+        }finally{world.close();}
+    });
+
     test('weld capability is independent and requires all host operations',async()=>{
         const {Box2DV3PhysicsWorld}=await runtime;
         const host=await makeHost();

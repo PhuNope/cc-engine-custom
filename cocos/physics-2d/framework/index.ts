@@ -130,3 +130,4 @@ export type { Box2DV3JointAnchors, Box2DV3RevoluteJointDesc, Box2DV3RevoluteSett
 export type { Box2DV3PrismaticJointDesc, Box2DV3PrismaticSettings, Box2DV3PrismaticState } from '../box2d-v3/host-world';
 export { Box2DV3SliderJoint } from '../box2d-v3/slider-joint';
 export type { Box2DV3WeldJointDesc, Box2DV3WeldTuning } from '../box2d-v3/host-world';
+export { Box2DV3FixedJoint } from '../box2d-v3/fixed-joint';
