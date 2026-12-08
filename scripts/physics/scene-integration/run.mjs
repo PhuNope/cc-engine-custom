@@ -74,6 +74,13 @@ try {
                 if(name.endsWith('.wasm'))wasmRequests++;
                 res.setHeader('Content-Type',mime[extname(name)]||'text/plain');res.end(bytes);return;
             }
+            const assetFixture=url.pathname==='/fixtures/physics.scene'?'physics.scene':
+                url.pathname==='/fixtures/physics.prefab'?'physics.prefab':null;
+            if(assetFixture){
+                res.setHeader('Content-Type','application/json');
+                res.end(await readFile(resolve(here,'fixtures',assetFixture)));
+                return;
+            }
             const file=url.pathname==='/browser.mjs'?resolve(here,'browser.mjs'):
                 url.pathname.startsWith('/engine/')?inside(out,decodeURIComponent(url.pathname.slice(8))):null;
             if(!file||!(await stat(file)).isFile()){res.writeHead(404).end();return;}
@@ -93,7 +100,8 @@ try {
     const result=await resultPromise;
     console.log(JSON.stringify(result,null,2));
     assert.equal(result.status,'pass',result.error||'Scene qualification failed');
-    assert.ok(Array.isArray(result.checks)&&result.checks.length>=18,'Incomplete scene qualification');
+    assert.ok(Array.isArray(result.checks)&&result.checks.includes('Serialized assets and both prefab policies qualified')
+        &&result.checks.includes('Scene teardown releases all 48 resource slots'),'Incomplete scene and asset qualification');
     assert.ok(wasmRequests>=1,'Actual packaged WASM binary was not requested');
 }finally{
     clearTimeout(deadline);

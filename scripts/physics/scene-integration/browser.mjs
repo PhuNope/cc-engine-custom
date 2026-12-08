@@ -34,6 +34,106 @@ function checkDestroyed(resource){
     check(resource.adapter.impl===null,resource.label+' adapter released native handle');
 }
 let cc, scene, system, world;
+async function readAsset(name,Type){
+    const response=await fetch('/fixtures/'+name);
+    check(response.ok,'Read fixture '+name);
+    const details=new cc.Details();
+    const asset=cc.deserialize(await response.text(),details,{
+        reportMissingClass:id=>{throw Error('Unknown serialized class '+id);},
+    });
+    check(asset instanceof Type&&asset.validate(),'Deserialize actual '+name+' asset');
+    check(details.uuidList.length===0,'Fixture '+name+' has no unresolved external dependencies');
+    requireNoEngineErrors('Deserialize '+name);
+    return asset;
+}
+function inspectPair(root,label){
+    const anchorNode=root.getChildByName('Anchor'),mover=root.getChildByName('Mover');
+    const anchor=anchorNode?.getComponent(cc.RigidBody2D),body=mover?.getComponent(cc.RigidBody2D);
+    const collider=mover?.getComponent(cc.CircleCollider2D),joint=mover?.getComponent(cc.SpringJoint2D);
+    check(anchor&&body&&collider&&joint&&joint.connectedBody===anchor&&body.node===mover
+        &&anchor.node===anchorNode&&joint.node===mover&&collider.node===mover,label+' restores component and node references');
+    check(anchor.type===cc.ERigidBody2DType.Static&&body.type===cc.ERigidBody2DType.Dynamic
+        &&body.gravityScale===0&&near(body.linearDamping,.25,1e-7)&&body.enabledContactListener
+        &&near(body.linearVelocity.x,.5,1e-7)&&near(body.linearVelocity.y,-.25,1e-7)
+        &&collider.radius===8&&collider.density===2&&near(collider.friction,.4,1e-7)
+        &&near(collider.restitution,.1,1e-7)&&collider.offset.x===2
+        &&!joint.autoCalcDistance&&joint.distance===64&&joint.frequency===4&&near(joint.dampingRatio,.6,1e-7)
+        &&mover.position.x===64,label+' restores serialized physics settings');
+    check(!root.activeInHierarchy&&[anchor,body,collider,joint].every(c=>c.impl===null),
+        label+' has no solver resources before activation');
+    return {root,anchor,body,collider,joint};
+}
+function inspectLivePair(pair,label,ratio){
+    const resources=[captureResource(pair.anchor,label+' anchor'),captureResource(pair.body,label+' body'),
+        captureResource(pair.collider,label+' collider'),captureResource(pair.joint,label+' spring')];
+    const properties=world.readBodyProperties(resources[1].handle);
+    const state=world.readBody(resources[1].handle);
+    const material=world.readShapeMaterial(resources[2].handle);
+    const tuning=world.readSpringTuning(resources[3].handle);
+    check(properties.gravityScale===0&&near(properties.linearDamping,.25,1e-6)
+        &&near(state.velocity.x,.5*ratio,.001)&&near(state.velocity.y,-.25*ratio,.001)
+        &&near(material.density,2,1e-6)&&near(material.friction,.4,1e-6)&&near(material.restitution,.1,1e-6)
+        &&near(tuning.frequency,4,1e-6)&&near(tuning.dampingRatio,.6,1e-6)
+        &&near(world.readDistanceJoint(resources[3].handle).restLength,64,.001),
+        label+' projects serialized values into actual native solver');
+    return resources;
+}
+function verifyPairDestroyed(resources){
+    for(const resource of resources)checkDestroyed(resource);
+    checkStale(()=>world.readBody(resources[0].handle),'body',resources[0].label+' stale');
+    checkStale(()=>world.readBody(resources[1].handle),'body',resources[1].label+' stale');
+    checkStale(()=>world.readShapeFilter(resources[2].handle),'shape',resources[2].label+' stale');
+    checkStale(()=>world.readSpringTuning(resources[3].handle),'joint',resources[3].label+' stale');
+}
+async function qualifyAssets(ratio,step){
+    const sceneAsset=await readAsset('physics.scene',cc.SceneAsset);
+    scene=sceneAsset.scene;
+    const fromScene=inspectPair(scene,'SceneAsset');
+    const prefab=await readAsset('physics.prefab',cc.Prefab);
+    prefab.onLoaded();
+    const template=inspectPair(prefab.data,'Prefab template');
+    const instances=[];
+    for(const policy of [cc.Prefab.OptimizationPolicy.SINGLE_INSTANCE,cc.Prefab.OptimizationPolicy.MULTI_INSTANCE]){
+        prefab.optimizationPolicy=policy;
+        const root=cc.instantiate(prefab);
+        const pair=inspectPair(root,'Prefab policy '+policy);
+        check(root!==template.root&&pair.anchor!==template.anchor&&pair.body!==template.body
+            &&pair.joint!==template.joint&&pair.collider!==template.collider,'Prefab policy '+policy+' isolates references from template');
+        root.setPosition((instances.length+1)*20*ratio,0,0);
+        root.parent=scene;
+        root.active=true;
+        instances.push(pair);
+    }
+    check(instances[0].anchor!==instances[1].anchor&&instances[0].joint!==instances[1].joint
+        &&instances[0].joint.connectedBody===instances[0].anchor&&instances[1].joint.connectedBody===instances[1].anchor,
+        'Prefab instances have independent connectedBody references');
+    scene._load();
+    cc.director._nodeActivator.activateNode(scene,true);
+    cc.director._compScheduler.startPhase();
+    requireNoEngineErrors('Serialized assets activation');
+    const sceneResources=inspectLivePair(fromScene,'SceneAsset',ratio);
+    const first=inspectLivePair(instances[0],'Single-instance Prefab',ratio);
+    const second=inspectLivePair(instances[1],'Multi-instance Prefab',ratio);
+    check(new Set([...sceneResources,...first,...second].map(r=>r.handle)).size===12,'Serialized assets own distinct native handles');
+    instances[0].joint.frequency=7;
+    check(near(world.readSpringTuning(first[3].handle).frequency,7,1e-6)
+        &&near(world.readSpringTuning(second[3].handle).frequency,4,1e-6)
+        &&template.joint.frequency===4,'Prefab runtime tuning does not mutate other instance or template');
+    const before=instances[0].body.node.worldPosition.x;
+    step(2);
+    const after=instances[0].body.node.worldPosition.x;
+    check(Number.isFinite(after)&&Math.abs(after-before)>1e-5,'Serialized Prefab solver step moves Node');
+    instances[0].root.destroy();cc.CCObject._deferredDestroy();
+    verifyPairDestroyed(first);
+    check(!!world.readBody(second[1].handle)&&near(world.readSpringTuning(second[3].handle).frequency,4,1e-6),
+        'Destroy one Prefab instance preserves other instance');
+    scene.destroy();cc.CCObject._deferredDestroy();scene=null;
+    verifyPairDestroyed(sceneResources);verifyPairDestroyed(second);
+    check(!template.body.impl&&!template.collider.impl&&!template.joint.impl,'Prefab asset template never owns native resources');
+    prefab.data.destroy();prefab.destroy();sceneAsset.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Serialized assets teardown');
+    check(true,'Serialized assets and both prefab policies qualified');
+}
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
@@ -209,6 +309,7 @@ async function run(){
     for(const resource of [...sceneBodies,...sceneShapes])checkDestroyed(resource);
     for(const resource of sceneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
     for(const resource of sceneShapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' handle rejected');
+    await qualifyAssets(ratio,step);
     const reused=[];
     for(let i=0;i<48;i++)reused.push(world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}}));
     check(new Set(reused).size===48,'Scene teardown releases all 48 resource slots');
