@@ -3,12 +3,27 @@
 // initialize the physics system explicitly and drive its fixed step.
 import createModule from '/solver/cocos-box2d-wasm-host.mjs';
 const checks=[];
+const engineErrors=[];
+const originalConsoleError=console.error;
+// The real ComponentScheduler reports some lifecycle exceptions through
+// the Engine logger and continues. Retain the first errors for CI, instead
+// of reporting only a later world-fault exception.
+console.error=(...args)=>{
+    if(engineErrors.length<16)engineErrors.push(args.map(value=>String(value?.stack||value)).join(' ').slice(0,4096));
+    originalConsoleError.apply(console,args);
+};
+function requireNoEngineErrors(stage){
+    if(engineErrors.length)throw Error(stage+': '+engineErrors[0]);
+}
 function check(value,label){if(!value)throw Error(label);checks.push(label);}
 function near(a,b,t){return Number.isFinite(a)&&Math.abs(a-b)<=t;}
 let cc, scene, system, world;
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
+    // Bind the actual debug error channel to the observed browser console.
+    // No scheduler, component, solver or Engine source is substituted.
+    cc._resetDebugSetting(cc.DebugMode.ERROR);
     check(typeof cc.Node==='function'&&typeof cc.Scene==='function'&&typeof cc.PhysicsSystem2D==='function','Compiled public Engine exports');
     check(typeof cc.createBox2DComponentPlugin==='function'&&typeof cc.Box2DWasmHost==='function','Compiled backend exports');
     const module=await createModule();
@@ -21,6 +36,19 @@ async function run(){
     check(cc.director.getSystem(cc.PhysicsSystem2D.ID)===system,'Real Director system registration');
     check(world instanceof cc.Box2DPhysicsWorld,'Selected concrete PhysicsWorld');
     const ratio=cc.PHYSICS_2D_PTM_RATIO;
+    // Probe the compiled bridge independently of Component activation.
+    // Each handle must be read and released before entering the Scene test.
+    for(const type of ['static','dynamic']){
+        const probe=world.createBody(type,{
+            readPose:()=>({position:{x:ratio,y:2*ratio},angle:0}),
+            writePose(){},
+        });
+        const state=world.readBody(probe);
+        check(near(state.position.x,ratio,.001*ratio)&&near(state.position.y,2*ratio,.001*ratio),
+            'Compiled bridge '+type+' body pose roundtrip');
+        world.destroyBody(probe);
+    }
+    requireNoEngineErrors('Compiled bridge preflight');
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};
     scene=new cc.Scene('Physics qualification');
     const floor=new cc.Node('Floor'),ball=new cc.Node('Ball');
@@ -42,7 +70,9 @@ async function run(){
     // activates render globals requiring an initialized graphics device).
     scene._load();
     cc.director._nodeActivator.activateNode(scene,true);
+    requireNoEngineErrors('Scene activation');
     cc.director._compScheduler.startPhase();
+    requireNoEngineErrors('Component start');
     check(scene.activeInHierarchy&&body.enabledInHierarchy&&!!body.impl.impl,'Real Scene activation creates body');
     check(!!box.impl.impl&&!!circle.impl.impl,'Real Collider Component activation');
     step(180);
@@ -101,11 +131,15 @@ async function run(){
     world.close();world=null;
 }
 let result;
-try{await run();result={status:'pass',checks};}
+try{await run();requireNoEngineErrors('Scene qualification');result={status:'pass',checks};}
 catch(error){result={status:'fail',checks,error:String(error?.stack||error)};}
 finally{
     try{if(scene){scene.destroy();cc.CCObject._deferredDestroy();}if(world)world.close();}
     catch(error){result={status:'fail',checks,error:(result.error||'')+'\nCleanup: '+String(error?.stack||error)};}
 }
+if(engineErrors.length){
+    result={...result,status:'fail',error:result.error||'Engine logged lifecycle errors',engineErrors};
+}
+console.error=originalConsoleError;
 document.body.textContent=JSON.stringify(result,null,2);
 await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)});
