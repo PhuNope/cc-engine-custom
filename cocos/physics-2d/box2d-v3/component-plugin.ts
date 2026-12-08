@@ -11,6 +11,10 @@ import { Box2DHingeJoint } from './hinge-joint';
 import { Box2DSliderJoint } from './slider-joint';
 import { Box2DFixedJoint } from './fixed-joint';
 import { Box2DWheelJoint } from './wheel-joint';
+import { Box2DMouseJoint } from './mouse-joint';
+import { subscribeMouseInput } from './mouse-input';
+import type { Physics2DPointerSource } from '../spec/physics2d-pointer';
+import { Vec2 } from '../../core';
 import type { Physics2DJointResolver } from './joint';
 import type { Joint2D } from '../framework/components/joints/joint-2d';
 import { RigidBody2D } from '../framework/components/rigid-body-2d';
@@ -61,7 +65,7 @@ export function createBox2DRigidBodyPlugin<W extends object> (host: Physics2DHos
 /** Experimental component backend with begin/end contact and sensor events.
  * Manifold and pre/post solve operations remain unsupported. */
 export function createBox2DComponentPlugin<W extends object> (host: Physics2DHost<W>,
-    options: Physics2DWorldOptions): Physics2DBackendPlugin {
+    options: Physics2DWorldOptions, pointerSource: Physics2DPointerSource = subscribeMouseInput): Physics2DBackendPlugin {
     if (typeof host.createConfiguredShape !== 'function' || typeof host.readShapeMaterial !== 'function'
         || typeof host.setShapeFilter !== 'function' || typeof host.readShapeFilter !== 'function'
         || typeof host.createSensorShape !== 'function' || typeof host.enableStepEvents !== 'function'
@@ -134,8 +138,24 @@ export function createBox2DComponentPlugin<W extends object> (host: Physics2DHos
     const wheel = typeof host.destroyJoint === 'function' && typeof host.createWheelJoint === 'function'
         && typeof host.setWheelSettings === 'function' && typeof host.readWheelState === 'function';
     const queries = typeof host.queryShapes === 'function';
+    class Mouse extends Box2DMouseJoint<W> {
+        constructor () {
+            const world = selected();
+            super(world, afterStep, point => {
+                const bodies: Box2DRigidBody<W>[] = [];
+                for (const collider of world.testPoint(new Vec2(point.x, point.y))) {
+                    if (collider.sensor) continue;
+                    const body = resolveJointBody(collider.body);
+                    if (body && !bodies.includes(body)) bodies.push(body);
+                }
+                return bodies;
+            }, pointerSource);
+        }
+    }
+    const mouse = queries && typeof host.destroyJoint === 'function' && typeof host.createMouseJoint === 'function'
+        && typeof host.setMouseSettings === 'function' && typeof host.readMouseState === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
         ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}), ...(hinge ? { HingeJoint: Hinge } : {}),
-        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}), ...(wheel ? { WheelJoint: Wheel } : {}) },
+        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}), ...(wheel ? { WheelJoint: Wheel } : {}), ...(mouse ? { MouseJoint: Mouse } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }

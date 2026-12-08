@@ -134,3 +134,6 @@ export { Box2DFixedJoint } from '../box2d-v3/fixed-joint';
 export type { Physics2DWheelJointDesc, Physics2DWheelSettings, Physics2DWheelState } from '../spec/physics2d-host';
 export { Box2DWheelJoint } from '../box2d-v3/wheel-joint';
 export type { Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState } from '../spec/physics2d-host';
+export { Box2DMouseJoint } from '../box2d-v3/mouse-joint';
+export type { Physics2DMousePicker } from '../box2d-v3/mouse-joint';
+export type { Physics2DPointerEvent, Physics2DPointerSource } from '../spec/physics2d-pointer';

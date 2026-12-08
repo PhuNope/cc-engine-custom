@@ -101,7 +101,7 @@ export class MouseJoint2D extends Joint2D {
     }
 
     update (dt: number): void {
-        this._joint!.update!(dt);
+        this._joint?.update?.(dt);
     }
 
     @serializable
