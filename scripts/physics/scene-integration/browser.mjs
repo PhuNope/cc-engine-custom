@@ -294,6 +294,66 @@ async function qualifyEditorJoints(step){
     requireNoEngineErrors('Rust joint prefab teardown');
     check(true,'Actual Rust-exported all-Joint Prefab qualified');
 }
+async function qualifyEditorCollisionMatrix(step){
+    const prefab=await readAsset('editor-collision.prefab',cc.Prefab);
+    prefab.onLoaded();
+    const root=cc.instantiate(prefab);
+    scene=new cc.Scene('Rust collision matrix qualification');
+    const pairs=['Allowed','Blocked'].map(name=>{
+        const anchor=root.getChildByName(name+'Anchor'),mover=root.getChildByName(name+'Mover');
+        const a=anchor?.getComponent(cc.RigidBody2D),b=mover?.getComponent(cc.RigidBody2D);
+        const ac=anchor?.getComponent(cc.CircleCollider2D),bc=mover?.getComponent(cc.CircleCollider2D);
+        check(a&&b&&ac&&bc&&a.type===cc.ERigidBody2DType.Static&&b.type===cc.ERigidBody2DType.Dynamic
+            &&a.group===2&&(b.group>>>0)===2147483648&&ac.group===1&&bc.group===(name==='Allowed'?1:4)
+            &&ac.radius===8&&bc.radius===8&&mover.position.x-anchor.position.x===12
+            &&[a,b,ac,bc].every(c=>c.impl===null),name+' restores serialized groups and overlapping geometry');
+        return {name,a,b,ac,bc,begin:0};
+    });
+    const listener=(a,b)=>{
+        for(const pair of pairs){
+            if((a===pair.ac&&b===pair.bc)||(a===pair.bc&&b===pair.ac))pair.begin++;
+        }
+    };
+    system.on(cc.Contact2DType.BEGIN_CONTACT,listener);
+    let resources;
+    try{
+        root.parent=scene;root.active=true;
+        scene._load();cc.director._nodeActivator.activateNode(scene,true);
+        cc.director._compScheduler.startPhase();
+        requireNoEngineErrors('Rust collision prefab activation');
+        resources=pairs.map(pair=>{
+            const bodies=[captureResource(pair.a,pair.name+' static body'),captureResource(pair.b,pair.name+' dynamic body')];
+            const shapes=[captureResource(pair.ac,pair.name+' anchor collider'),captureResource(pair.bc,pair.name+' mover collider')];
+            assertNativeFields(world.readShapeFilter(shapes[0].handle),{categoryBits:2,maskBits:2147483648},pair.name+' inherited anchor group');
+            assertNativeFields(world.readShapeFilter(shapes[1].handle),pair.name==='Allowed'?
+                {categoryBits:2147483648,maskBits:2}:{categoryBits:4,maskBits:0},pair.name+' mover effective group');
+            // Both geometric pairs really overlap prior to stepping;
+            // the blocked case is not merely a distant non-contact.
+            const x=pair.a.node.worldPosition.x+6;
+            const hits=system.testPoint(new cc.Vec2(x,pair.a.node.worldPosition.y));
+            // Query filters can omit a zero-mask shape. Native geometry is
+            // still authored/activated; use the public worldRadius and poses
+            // to prove geometric overlap independently of query filtering.
+            check(pair.ac.worldRadius>6&&pair.bc.worldRadius>6
+                &&Math.abs(pair.a.node.worldPosition.x-pair.b.node.worldPosition.x)<pair.ac.worldRadius+pair.bc.worldRadius,
+                pair.name+' actual world geometry overlaps before step');
+            if(pair.name==='Allowed')check(hits.includes(pair.ac)&&hits.includes(pair.bc),'Allowed pair is queryable');
+            return {bodies,shapes};
+        });
+        step(12);
+        check(pairs[0].begin>0&&pairs[1].begin===0,'Native collision matrix emits only allowed pair contact');
+        requireNoEngineErrors('Rust collision matrix step');
+    }finally{system.off(cc.Contact2DType.BEGIN_CONTACT,listener);}
+    scene.destroy();cc.CCObject._deferredDestroy();scene=null;
+    for(const {bodies,shapes} of resources){
+        for(const resource of [...bodies,...shapes])checkDestroyed(resource);
+        for(const resource of bodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' stale');
+        for(const resource of shapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' stale');
+    }
+    prefab.data.destroy();prefab.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Rust collision matrix teardown');
+    check(true,'Actual Rust-exported collision matrix qualified');
+}
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
@@ -330,7 +390,7 @@ async function run(){
     let selectedConfig=startupConfig;
     if(config.editorBootstrap){
         const {preparePhysicsPlayer}=await import('/physics-player-bootstrap.mjs');
-        const original={overrideSettings:{physics:{gravity:{x:0,y:-10}},launch:{testSentinel:true}}};
+        const original={overrideSettings:{physics:{gravity:{x:0,y:-10},collisionMatrix:{0:0,7:128}},launch:{testSentinel:true}}};
         const prepared=preparePhysicsPlayer(cc,original,{allowLoopbackHttp:true});
         const physics=prepared.overrideSettings.physics;
         selectedConfig=physics.box2DWasm;
@@ -342,6 +402,13 @@ async function run(){
             &&prepared.overrideSettings.launch.testSentinel===true
             &&original.overrideSettings.physics.backend2D===undefined,
             'Actual Editor bootstrap prepared Engine settings');
+        const expected=Object.fromEntries(Array.from({length:32},(_,i)=>[i,0]));
+        Object.assign(expected,{0:1,1:2147483648,31:2});
+        check(Object.keys(physics.collisionMatrix).length===32
+            &&Object.entries(expected).every(([i,mask])=>physics.collisionMatrix[i]===mask)
+            &&original.overrideSettings.physics.collisionMatrix[0]===0
+            &&original.overrideSettings.physics.collisionMatrix[7]===128,
+            'Actual Editor bootstrap replaces matrix without mutating input');
         await cc.settings.init('',prepared.overrideSettings);
     }else{
         cc.installBox2DWasmStartup({factory,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
@@ -369,6 +436,12 @@ async function run(){
     system=cc.PhysicsSystem2D.instance;world=system.physicsWorld;
     check(cc.director.getSystem(cc.PhysicsSystem2D.ID)===system,'Real Director system registration');
     check(world instanceof cc.Box2DPhysicsWorld,'Selected concrete PhysicsWorld');
+    if(config.editorBootstrap){
+        const expected=Object.fromEntries(Array.from({length:32},(_,i)=>[i,0]));
+        Object.assign(expected,{0:1,1:2147483648,31:2});
+        check(Object.entries(expected).every(([i,mask])=>system.collisionMatrix[1<<Number(i)]===mask),
+            'Engine Settings restore all 32 matrix rows including signed category key');
+    }
     const ratio=cc.PHYSICS_2D_PTM_RATIO;
     // Probe the compiled bridge independently of Component activation.
     // Each handle must be read and released before entering the Scene test.
@@ -528,7 +601,11 @@ async function run(){
     for(const resource of sceneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
     for(const resource of sceneShapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' handle rejected');
     await qualifyAssets(ratio,step);
-    if(config.editorBootstrap){await qualifyEditorScene(ratio,step);await qualifyEditorJoints(step);}
+    if(config.editorBootstrap){
+        await qualifyEditorScene(ratio,step);
+        await qualifyEditorJoints(step);
+        await qualifyEditorCollisionMatrix(step);
+    }
     const reused=[];
     for(let i=0;i<48;i++)reused.push(world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}}));
     check(new Set(reused).size===48,'Scene teardown releases all 48 resource slots');

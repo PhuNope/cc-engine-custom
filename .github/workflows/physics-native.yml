@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b0fbeab46c5a4b07e983881f161e657d2d6cb119
+          ref: 41fb71b3c342ab94642033c70d0532f100f381ce
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -143,6 +143,7 @@ jobs:
           test -f "$output/physics-settings.json"
           test -f "$output/scenes/current.cocos.scene"
           test -f "$output/native-prefabs/AllJoints.prefab"
+          test -f "$output/native-prefabs/CollisionPairs.prefab"
           echo "COCOS_PHYSICS_EDITOR_OUTPUT=$output" >> "$GITHUB_ENV"
       - name: Actual Editor export and Engine physics interoperability
         env:

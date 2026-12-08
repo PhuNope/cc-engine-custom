@@ -56,8 +56,19 @@ if(editorOutput){
     assert.equal(prefabTable.filter(record=>record?.__type__==='cc.RigidBody2D').length,8);
     assert.equal(prefabTable.filter(record=>record?.__type__==='cc.CircleCollider2D').length,7);
     editorFiles.set('fixtures/editor-joints.prefab',prefabBytes);
+    const collisionPath=resolve(editorOutput,'native-prefabs/CollisionPairs.prefab');
+    const collisionInfo=await stat(collisionPath);
+    assert.ok(collisionInfo.isFile()&&collisionInfo.size>0&&collisionInfo.size<=1024*1024,'Invalid Editor collision prefab output');
+    const collisionBytes=await readFile(collisionPath);
+    const collisionTable=JSON.parse(collisionBytes.toString('utf8'));
+    assert.ok(Array.isArray(collisionTable)&&collisionTable[0]?.__type__==='cc.Prefab','Expected actual collision Prefab table');
+    assert.equal(collisionTable.filter(record=>record?.__type__==='cc.RigidBody2D').length,4);
+    assert.equal(collisionTable.filter(record=>record?.__type__==='cc.CircleCollider2D').length,4);
+    editorFiles.set('fixtures/editor-collision.prefab',collisionBytes);
+    const collisionMatrix=Object.fromEntries(Array.from({length:32},(_,i)=>[i,0]));
+    Object.assign(collisionMatrix,{0:1,1:2147483648,31:2});
     const exportedSettings=JSON.parse(editorFiles.get('physics-settings.json').toString('utf8'));
-    assert.deepEqual(exportedSettings,{physics:{backend2D:'cocos.box2d-v3-components',box2DWasm:{
+    assert.deepEqual(exportedSettings,{physics:{backend2D:'cocos.box2d-v3-components',collisionMatrix,box2DWasm:{
         baseUrl:'./physics/',expectedManifestSha256:digest,capacity:48,solverSubsteps:4,timeoutMs:30000,
     }}},'Editor settings contract mismatch');
     // Serve the verified published output rather than original source bytes.
@@ -66,7 +77,7 @@ if(editorOutput){
 }
 const temp = await mkdtemp(resolve(tmpdir(), 'cocos-physics-scene-'));
 const out = resolve(temp,'engine');
-let server, browser, deadline, stderr = '', wasmRequests = 0, editorWasmRequests = 0, bootstrapRequests = 0, editorSceneRequests = 0, editorPrefabRequests = 0;
+let server, browser, deadline, stderr = '', wasmRequests = 0, editorWasmRequests = 0, bootstrapRequests = 0, editorSceneRequests = 0, editorPrefabRequests = 0, editorCollisionRequests = 0;
 
 function inside(root, name) {
     const file = resolve(root, name), rel = relative(root, file);
@@ -118,6 +129,7 @@ try {
                 if(url.pathname==='/physics-player-bootstrap.mjs')bootstrapRequests++;
                 if(url.pathname==='/fixtures/editor-physics.scene')editorSceneRequests++;
                 if(url.pathname==='/fixtures/editor-joints.prefab')editorPrefabRequests++;
+                if(url.pathname==='/fixtures/editor-collision.prefab')editorCollisionRequests++;
                 res.setHeader('Content-Type',mime[extname(url.pathname)]||'application/json');res.end(editorFile);return;
             }
             const prefix=url.pathname.startsWith('/solver/')?'/solver/':
@@ -170,6 +182,8 @@ try {
         assert.equal(editorSceneRequests,1,'Expected exactly one actual Editor scene request');
         assert.ok(result.checks.includes('Actual Rust-exported all-Joint Prefab qualified'),'Missing actual Rust all-Joint Prefab qualification');
         assert.equal(editorPrefabRequests,1,'Expected exactly one actual Editor prefab request');
+        assert.ok(result.checks.includes('Actual Rust-exported collision matrix qualified'),'Missing actual Rust collision matrix qualification');
+        assert.equal(editorCollisionRequests,1,'Expected exactly one actual Editor collision prefab request');
         assert.equal(bootstrapRequests,1,'Expected exactly one published Editor bootstrap import');
         assert.equal(editorWasmRequests,1,'Expected one WASM fetch from Editor package URL');
     }
