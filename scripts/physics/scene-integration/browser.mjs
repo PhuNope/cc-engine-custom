@@ -17,6 +17,22 @@ function requireNoEngineErrors(stage){
 }
 function check(value,label){if(!value)throw Error(label);checks.push(label);}
 function near(a,b,t){return Number.isFinite(a)&&Math.abs(a-b)<=t;}
+function checkStale(read,kind,label){
+    let error;
+    try{read();}catch(cause){error=cause;}
+    check(error instanceof Error&&error.message==='Stale or foreign Box2D '+kind,
+        label+(error?' (actual: '+String(error)+')':' (handle still readable)'));
+}
+function captureResource(component,label){
+    const adapter=component.impl,handle=adapter?.impl;
+    check(!!adapter&&!!handle,label+' owns a live adapter and handle');
+    return {component,adapter,handle,label};
+}
+function checkDestroyed(resource){
+    check(!cc.isValid(resource.component)&&resource.component.impl===null,
+        resource.label+' Component destroyed and reference cleared');
+    check(resource.adapter.impl===null,resource.label+' adapter released native handle');
+}
 let cc, scene, system, world;
 async function run(){
     const config=await(await fetch('/config.json')).json();
@@ -118,12 +134,16 @@ async function run(){
     check(near(ball.worldPosition.y,0,.15*ratio),'Real solver gravity and Node transform writeback');
     check(begin>0&&drained===begin&&!system.stepping,'Contact and deferred after-step lifecycle');
     check(system.testPoint(new cc.Vec2(ball.worldPosition.x,ball.worldPosition.y)).includes(circle),'Point query returns actual Collider');
-    const old=body.impl.impl;
+    const old=body.impl.impl,oldCircle=circle.impl.impl;
     ball.active=false;
     check(!body.enabledInHierarchy&&circle.impl.impl===null,'Node inactive releases collider');
+    check(body.impl.impl===old&&!world.readBodyProperties(old).enabled,'Inactive body retains disabled native identity');
+    checkStale(()=>world.readShapeFilter(oldCircle),'shape','Disabled collider handle rejected');
     ball.active=true;
     step(1);
-    check(body.enabledInHierarchy&&!!body.impl.impl&&!!circle.impl.impl,'Node reactivation restores resource');
+    check(body.enabledInHierarchy&&body.impl.impl===old&&!!circle.impl.impl
+        &&circle.impl.impl!==oldCircle&&world.readBodyProperties(old).enabled,'Node reactivation restores resource');
+    checkStale(()=>world.readShapeFilter(oldCircle),'shape','Reactivated collider does not revive old handle');
     // Public enabled property uses the actual ComponentScheduler.
     circle.enabled=false;check(circle.impl.impl===null,'Component disable releases shape');
     circle.enabled=true;step(1);check(!!circle.impl.impl,'Component re-enable restores shape');
@@ -156,17 +176,46 @@ async function run(){
     check(!cloneA.impl&&!cloneB.impl&&!cloneSpring.impl,'Clone has no solver resources before activation');
     clone.parent=scene;clone.active=true;step(1);
     check(!!cloneSpring.impl.impl&&!!cloneB.impl.impl,'Cloned components activate through scene graph');
-    const handle=relative.impl.impl;
-    moving.destroy();cc.CCObject._deferredDestroy();
-    check(relative.impl.impl===null,'Deferred Node destruction releases joint');
-    let stale=false;try{world.readRelativeState(handle);}catch{stale=true;}
-    check(stale,'Destroyed joint handle is stale');
+    // CCObject._destruct clears Component references after onDestroy. Keep
+    // the actual adapters and opaque handles independently to prove disposal,
+    // rather than dereferencing a destroyed Component or accepting null alone.
+    const jointResource=captureResource(relative,'RelativeJoint2D');
+    const shapeResource=captureResource(shape,'Moving collider');
+    const bodyResource=captureResource(movingBody,'Moving rigid body');
+    const cloneJoint=captureResource(cloneSpring,'Cloned spring joint');
+    const cloneBodies=[captureResource(cloneA,'Clone body A'),captureResource(cloneB,'Clone body B')];
+    const sceneBodies=[captureResource(ground,'Floor body'),captureResource(body,'Ball body'),captureResource(anchor,'Joint anchor')];
+    const sceneShapes=[captureResource(box,'Floor collider'),captureResource(circle,'Ball collider')];
+    check(moving.destroy(),'Queue moving Node destruction');
+    cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Moving Node destruction');
+    check(!cc.isValid(moving),'Moving Node destroyed');
+    for(const resource of [jointResource,shapeResource,bodyResource])checkDestroyed(resource);
+    checkStale(()=>world.readRelativeState(jointResource.handle),'joint','Destroyed relative joint handle rejected');
+    checkStale(()=>world.readShapeFilter(shapeResource.handle),'shape','Destroyed moving collider handle rejected');
+    checkStale(()=>world.readBody(bodyResource.handle),'body','Destroyed moving body handle rejected');
+    check(!!world.readBody(anchor.impl.impl),'Other joint endpoint remains live');
     clone.destroy();group.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Clone destruction');
+    for(const resource of [cloneJoint,...cloneBodies])checkDestroyed(resource);
+    checkStale(()=>world.readSpringTuning(cloneJoint.handle),'joint','Destroyed clone spring handle rejected');
+    for(const resource of cloneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
     // Destroy actual scene (including active body/shape components) before
-    // closing backend. Every slot must become available again.
-    scene.destroy();cc.CCObject._deferredDestroy();scene=null;
-    for(let i=0;i<48;i++)world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}});
-    check(true,'Scene teardown releases all 48 resource slots');
+    // closing backend. Check capacity reuse without closing/recreating world.
+    scene.destroy();cc.CCObject._deferredDestroy();
+    requireNoEngineErrors('Scene destruction');
+    check(!cc.isValid(scene),'Scene destroyed');
+    scene=null;
+    for(const resource of [...sceneBodies,...sceneShapes])checkDestroyed(resource);
+    for(const resource of sceneBodies)checkStale(()=>world.readBody(resource.handle),'body',resource.label+' handle rejected');
+    for(const resource of sceneShapes)checkStale(()=>world.readShapeFilter(resource.handle),'shape',resource.label+' handle rejected');
+    const reused=[];
+    for(let i=0;i<48;i++)reused.push(world.createBody('static',{readPose:()=>({position:{x:i*ratio,y:0},angle:0}),writePose(){}}));
+    check(new Set(reused).size===48,'Scene teardown releases all 48 resource slots');
+    checkStale(()=>world.readRelativeState(jointResource.handle),'joint','Relative joint remains stale after capacity reuse');
+    checkStale(()=>world.readBody(bodyResource.handle),'body','Moving body remains stale after capacity reuse');
+    checkStale(()=>world.readShapeFilter(shapeResource.handle),'shape','Moving collider remains stale after capacity reuse');
+    for(const resource of reused)world.destroyBody(resource);
     world.close();world=null;
 }
 let result;
