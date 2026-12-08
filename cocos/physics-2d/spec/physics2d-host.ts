@@ -84,6 +84,10 @@ export interface Physics2DHost<W extends object> {
         desc: Physics2DMouseJointDesc): Physics2DHostResult<Physics2DNativeHandle>;
     setMouseSettings? (world: W, joint: Physics2DNativeHandle, settings: Physics2DMouseSettings): number;
     readMouseState? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DMouseState>;
+    createRelativeJoint? (world: W, a: Physics2DNativeHandle, b: Physics2DNativeHandle,
+        desc: Physics2DRelativeJointDesc): Physics2DHostResult<Physics2DNativeHandle>;
+    setRelativeSettings? (world: W, joint: Physics2DNativeHandle, settings: Physics2DRelativeSettings): number;
+    readRelativeState? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DRelativeState>;
     destroyJoint? (world: W, joint: Physics2DNativeHandle): number;
     setDistanceJointLength? (world: W, joint: Physics2DNativeHandle, length: number): number;
     readDistanceJoint? (world: W, joint: Physics2DNativeHandle): Physics2DHostResult<Physics2DDistanceJointState>;
@@ -224,6 +228,27 @@ export interface Physics2DMouseState extends Physics2DMouseSettings {
     readonly localGrabPoint: Physics2DVec2;
     /** Last-step solver force, not a newly computed force after a settings update. */
     readonly currentForce: Physics2DVec2;
+}
+
+/** Desired B origin in A-local axes. Offsets are game units in World and
+ * meters in Host; angles radians, force N, torque N*m. Correction [0,1]
+ * controls pose correction per outer physics tick; zero controls only velocity. */
+export interface Physics2DRelativeSettings {
+    readonly linearOffset: Physics2DVec2;
+    readonly angularOffset: number;
+    readonly maxForce: number;
+    readonly maxTorque: number;
+    readonly correctionFactor: number;
+}
+export interface Physics2DRelativeJointDesc extends Physics2DRelativeSettings {
+    readonly collideConnected: boolean;
+}
+export interface Physics2DRelativeState extends Physics2DRelativeSettings {
+    readonly currentLinearOffset: Physics2DVec2;
+    readonly currentAngularOffset: number;
+    /** Last-step solver force in world axes, and direct motor torque. */
+    readonly currentForce: Physics2DVec2;
+    readonly currentTorque: number;
 }
 
 export interface Physics2DSpringTuning {

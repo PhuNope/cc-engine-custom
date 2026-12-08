@@ -137,3 +137,4 @@ export type { Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseSta
 export { Box2DMouseJoint } from '../box2d-v3/mouse-joint';
 export type { Physics2DMousePicker } from '../box2d-v3/mouse-joint';
 export type { Physics2DPointerEvent, Physics2DPointerSource } from '../spec/physics2d-pointer';
+export type { Physics2DRelativeJointDesc, Physics2DRelativeSettings, Physics2DRelativeState } from '../spec/physics2d-host';

@@ -383,6 +383,34 @@ EMSCRIPTEN_KEEPALIVE int ccb2w_read_mouse_state(ccb2_world* world, const uint32_
     }
     return code;
 }
+EMSCRIPTEN_KEEPALIVE int ccb2w_create_relative_joint(ccb2_world* world, const uint32_t* a, const uint32_t* b,
+    float x, float y, float angle, float force, float torque, float correction, uint32_t collide, uint32_t* out) {
+    if (!a || !b || !out) return CCB2_INVALID_ARGUMENT;
+    const ccb2_relative_joint_desc desc{{{x, y}, angle, force, torque, correction}, collide};
+    ccb2_handle handle{};
+    const auto code = ccb2_create_relative_joint(world, decode(a), decode(b), &desc, &handle);
+    if (code == CCB2_OK) encode(handle, out);
+    return code;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_set_relative_settings(ccb2_world* world, const uint32_t* joint,
+    float x, float y, float angle, float force, float torque, float correction) {
+    const ccb2_relative_settings settings{{x, y}, angle, force, torque, correction};
+    return joint ? ccb2_set_relative_settings(world, decode(joint), &settings) : CCB2_INVALID_ARGUMENT;
+}
+EMSCRIPTEN_KEEPALIVE int ccb2w_read_relative_state(ccb2_world* world, const uint32_t* joint, float* out) {
+    if (!joint || !out) return CCB2_INVALID_ARGUMENT;
+    ccb2_relative_state state{};
+    const auto code = ccb2_read_relative_state(world, decode(joint), &state);
+    if (code == CCB2_OK) {
+        const auto& s = state.settings;
+        out[0] = s.linear_offset.x; out[1] = s.linear_offset.y; out[2] = s.angular_offset;
+        out[3] = s.max_force; out[4] = s.max_torque; out[5] = s.correction_factor;
+        out[6] = state.current_linear_offset.x; out[7] = state.current_linear_offset.y;
+        out[8] = state.current_angular_offset; out[9] = state.current_force.x;
+        out[10] = state.current_force.y; out[11] = state.current_torque;
+    }
+    return code;
+}
 EMSCRIPTEN_KEEPALIVE int ccb2w_destroy_joint(ccb2_world* world, const uint32_t* joint) {
     return joint ? ccb2_destroy_joint(world, decode(joint)) : CCB2_INVALID_ARGUMENT;
 }

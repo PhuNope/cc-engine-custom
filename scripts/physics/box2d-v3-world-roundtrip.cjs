@@ -1565,6 +1565,110 @@ function registerWorldTests(makeHost) {
         }finally{joint.onDestroy();drain();world.close();}
     });
 
+    test('relative transport preserves local pose, correction and SI force/torque',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:8,solverSubsteps:4});
+        const ratio=Number(ratioSource());
+        const desc={linearOffset:{x:2*ratio,y:0},angularOffset:.5,maxForce:.5,maxTorque:.02,
+            correctionFactor:.3,collideConnected:false};
+        const ticks=(n,dt=1/60)=>{for(let i=0;i<n;i++)world.step(dt);};
+        const force=s=>Math.hypot(s.currentForce.x,s.currentForce.y);
+        try{
+            assert.equal(world.supportsRelativeJoints,true);
+            const a=world.createBody('static',scene(ratio,-ratio,Math.PI/2));
+            const b=world.createBody('dynamic',scene(ratio,-ratio));
+            const shape=world.createCircle(b,ratio/4,1);
+            world.setGravity({x:0,y:0});
+            assert.throws(()=>world.createRelativeJoint(a,a,desc),/distinct/);
+            assert.throws(()=>world.createRelativeJoint(a,b,{...desc,correctionFactor:1.1}),/correction factor/);
+            assert.throws(()=>world.createRelativeJoint(a,b,{...desc,angularOffset:NaN}),/angular offset/);
+            const joint=world.createRelativeJoint(a,b,desc);
+            assert.throws(()=>world.destroyBody(a),/owns joints/);
+            assert.throws(()=>world.readMouseState(joint),/mouse joint/);
+            assert.throws(()=>world.readDistanceJoint(joint),/distance joint/);
+            assert.throws(()=>world.readSpringTuning(joint),/spring joint/);
+            assert.throws(()=>world.readRevoluteState(joint),/revolute joint/);
+            assert.throws(()=>world.readPrismaticState(joint),/prismatic joint/);
+            assert.throws(()=>world.readWeldTuning(joint),/weld joint/);
+            assert.throws(()=>world.readWheelState(joint),/wheel joint/);
+            near(world.readBody(b).position.y,-ratio,.001*ratio);
+            ticks(1);
+            const loaded=world.readRelativeState(joint);
+            assert.ok(Object.isFrozen(loaded)&&Object.isFrozen(loaded.linearOffset)
+                &&Object.isFrozen(loaded.currentLinearOffset)&&Object.isFrozen(loaded.currentForce));
+            near(loaded.linearOffset.x,2*ratio,.001*ratio);near(loaded.angularOffset,.5,.001);
+            near(loaded.maxForce,.5,.001);near(loaded.maxTorque,.02,.001);
+            near(loaded.correctionFactor,.3,.001);
+            assert.ok(force(loaded)>.1&&force(loaded)<=.51);
+            assert.ok(Math.abs(loaded.currentTorque)>.005&&Math.abs(loaded.currentTorque)<=.021);
+            const strong={...desc,maxForce:20,maxTorque:2};
+            world.setRelativeSettings(joint,strong);ticks(180);
+            let state=world.readRelativeState(joint);
+            near(state.currentLinearOffset.x,2*ratio,.05*ratio);near(state.currentLinearOffset.y,0,.05*ratio);
+            near(state.currentAngularOffset,.5,.05);
+            near(world.readBody(b).position.x,ratio,.05*ratio);near(world.readBody(b).position.y,ratio,.05*ratio);
+            assert.throws(()=>world.setRelativeSettings(joint,{...strong,linearOffset:{x:-2*ratio,y:0},maxTorque:NaN}),/max torque/);
+            near(world.readRelativeState(joint).linearOffset.x,2*ratio,.001*ratio);
+            const reverse={...strong,linearOffset:{x:-ratio,y:0},angularOffset:-.7};
+            world.setRelativeSettings(joint,{...reverse,correctionFactor:0});ticks(180);
+            state=world.readRelativeState(joint);
+            near(state.currentLinearOffset.x,2*ratio,.05*ratio);near(state.currentAngularOffset,.5,.05);
+            world.setRelativeSettings(joint,reverse);ticks(360,1/120);
+            state=world.readRelativeState(joint);
+            near(state.currentLinearOffset.x,-ratio,.05*ratio);near(state.currentAngularOffset,-.7,.05);
+            const target={...strong,linearOffset:{x:3*ratio,y:0},angularOffset:1};
+            world.setRelativeSettings(joint,target);ticks(1);
+            world.setRelativeSettings(joint,{...target,maxForce:0,maxTorque:0});
+            world.setVelocity(b,{x:0,y:0});world.setBodyControl(b,{property:'angularVelocity',value:0});
+            const released=world.readRelativeState(joint);ticks(180);
+            state=world.readRelativeState(joint);
+            near(force(state),0,.001);near(state.currentTorque,0,.001);
+            near(state.currentLinearOffset.x,released.currentLinearOffset.x,.01*ratio);
+            near(state.currentLinearOffset.y,released.currentLinearOffset.y,.01*ratio);
+            near(state.currentAngularOffset,released.currentAngularOffset,.01);
+            world.setRelativeSettings(joint,strong);ticks(180);
+            near(world.readRelativeState(joint).currentLinearOffset.x,2*ratio,.05*ratio);
+            world.setBodyControl(b,{property:'enabled',value:false});
+            assert.throws(()=>world.setRelativeSettings(joint,strong),/dependency/);
+            world.setBodyControl(b,{property:'enabled',value:true});
+            world.setRelativeSettings(joint,strong);
+            world.destroyShape(shape);assert.throws(()=>world.destroyBody(b),/owns joints/);
+            world.destroyJoint(joint);assert.throws(()=>world.readRelativeState(joint),/Stale/);
+            const rope=world.createRopeJoint(a,b,{localAnchorA:{x:0,y:0},localAnchorB:{x:0,y:0},length:ratio,collideConnected:false});
+            assert.throws(()=>world.readRelativeState(rope),/relative joint/);
+            assert.throws(()=>world.setRelativeSettings(rope,strong),/relative joint/);
+            world.destroyJoint(rope);world.destroyBody(b);world.destroyBody(a);
+            const c=world.createBody('static',scene(0,0)),d=world.createBody('dynamic',scene(0,0));
+            world.createRelativeJoint(c,d,strong);
+        }finally{world.close();}
+    });
+
+    test('relative capability is optional and independent of other joints',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const host=await makeHost();
+        const facade=omitted=>new Proxy({},{get(_target,key){
+            if(omitted.includes(key))return undefined;
+            const value=Reflect.get(host,key,host);
+            return typeof value==='function'?value.bind(host):value;
+        }});
+        const desc={linearOffset:{x:0,y:0},angularOffset:0,maxForce:20,maxTorque:2,correctionFactor:.3,collideConnected:false};
+        const missing=new Box2DPhysicsWorld(facade(['readRelativeState']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(missing.supportsRelativeJoints,false);assert.equal(missing.supportsMouseJoints,true);
+            const a=missing.createBody('static',scene(0,0)),b=missing.createBody('dynamic',scene(0,0));
+            assert.throws(()=>missing.createRelativeJoint(a,b,desc),/does not support relative joints/);
+        }finally{missing.close();}
+        const independent=new Box2DPhysicsWorld(facade(['createDistanceJoint','createRevoluteJoint','createPrismaticJoint',
+            'createWeldJoint','createWheelJoint','createMouseJoint']),{capacity:4,solverSubsteps:4});
+        try{
+            assert.equal(independent.supportsDistanceJoints,false);assert.equal(independent.supportsMouseJoints,false);
+            assert.equal(independent.supportsRelativeJoints,true);
+            const a=independent.createBody('static',scene(0,0)),b=independent.createBody('dynamic',scene(0,0));
+            const joint=independent.createRelativeJoint(a,b,desc);
+            near(independent.readRelativeState(joint).correctionFactor,.3,.001);
+        }finally{independent.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DWorldPlugin,Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();

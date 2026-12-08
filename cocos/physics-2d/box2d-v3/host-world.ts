@@ -1,8 +1,8 @@
 import { PhysicsWorldOwner } from '../../physics-shared/world-lifecycle';
 import type { PhysicsHandle } from '../../physics-shared/world-lifecycle';
 
-import type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
-export type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
+import type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DRelativeJointDesc, Physics2DRelativeSettings, Physics2DRelativeState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
+export type { Physics2DNativeHandle, Physics2DVec2, Physics2DNativeState, Physics2DHostResult, Physics2DHost, Physics2DWorldConfig, Physics2DBodyType, Physics2DBodyState, Physics2DBodyProperties, Physics2DBodyControl, Physics2DBodyAction, Physics2DBodyQuery, Physics2DJointAnchors, Physics2DDistanceJointDesc, Physics2DRevoluteSettings, Physics2DRevoluteJointDesc, Physics2DRevoluteState, Physics2DPrismaticSettings, Physics2DPrismaticJointDesc, Physics2DPrismaticState, Physics2DWeldTuning, Physics2DWeldJointDesc, Physics2DWheelSettings, Physics2DWheelJointDesc, Physics2DWheelState, Physics2DMouseJointDesc, Physics2DMouseSettings, Physics2DMouseState, Physics2DRelativeJointDesc, Physics2DRelativeSettings, Physics2DRelativeState, Physics2DSpringTuning, Physics2DSpringJointDesc, Physics2DDistanceJointState, Physics2DQuery, Physics2DNativeQueryHit, Physics2DQueryHit, Physics2DNativeStepEvent, Physics2DWorldManifold, Physics2DStepEvent, Physics2DShapeFilter, Physics2DShapeMaterial, Physics2DShapeDesc, Physics2DNativeShapeDesc } from '../spec/physics2d-host';
 
 function validateShapeFilter (filter: Physics2DShapeFilter): Physics2DShapeFilter {
     const { categoryBits, maskBits } = filter;
@@ -26,7 +26,7 @@ interface ShapeResource {
 }
 interface JointResource {
     readonly kind: 'joint';
-    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel' | 'mouse';
+    readonly jointKind: 'rigid' | 'rope' | 'spring' | 'revolute' | 'prismatic' | 'weld' | 'wheel' | 'mouse' | 'relative';
     readonly native: Physics2DNativeHandle;
     readonly a: BodyResource;
     readonly b: BodyResource;
@@ -574,6 +574,73 @@ export class Box2DHostWorld<W extends object> {
                     });
                     return Object.freeze({ ...settings, target: this.fromMeters(settings.target), localGrabPoint,
                         currentForce: Object.freeze({ x: state.currentForce.x, y: state.currentForce.y }) });
+                });
+            });
+            return result!;
+        });
+    }
+
+    get supportsRelativeJoints (): boolean {
+        return typeof this.host.destroyJoint === 'function' && typeof this.host.createRelativeJoint === 'function'
+            && typeof this.host.setRelativeSettings === 'function' && typeof this.host.readRelativeState === 'function';
+    }
+
+    private relativeSettings (s: Physics2DRelativeSettings, unitsPerMeter: number): Physics2DRelativeSettings {
+        check(s && s.linearOffset, 'Missing Box2D relative linear offset');
+        return { linearOffset: {
+            x: scalar(s.linearOffset.x / unitsPerMeter, -10000, 10000, 'relative linear offset x'),
+            y: scalar(s.linearOffset.y / unitsPerMeter, -10000, 10000, 'relative linear offset y'),
+        }, angularOffset: scalar(s.angularOffset, -Math.PI, Math.PI, 'relative angular offset'),
+        maxForce: scalar(s.maxForce, 0, 1000000, 'relative max force'),
+        maxTorque: scalar(s.maxTorque, 0, 1000000, 'relative max torque'),
+        correctionFactor: scalar(s.correctionFactor, 0, 1, 'relative correction factor') };
+    }
+
+    createRelativeJoint (bodyA: PhysicsHandle, bodyB: PhysicsHandle, desc: Physics2DRelativeJointDesc): PhysicsHandle {
+        return this.run(() => {
+            check(this.supportsRelativeJoints, 'Box2D host does not support relative joints');
+            check(desc && typeof desc.collideConnected === 'boolean', 'Invalid Box2D relative collision flag');
+            const native = { ...this.relativeSettings(desc, this.scale), collideConnected: desc.collideConnected };
+            return this.createJointResource(bodyA, bodyB, 'relative', 'createRelativeJoint',
+                (world, a, b) => this.host.createRelativeJoint!(world, a, b, native));
+        });
+    }
+
+    private requireRelative (joint: PhysicsHandle, updating: boolean): void {
+        check(this.supportsRelativeJoints, 'Box2D host does not support relative joints');
+        this.owner.readResource(joint, (_, resource) => {
+            check(resource.kind === 'joint' && resource.jointKind === 'relative', 'Expected Box2D relative joint handle');
+            if (updating) check(resource.a.enabled && resource.b.enabled
+                && (resource.a.type === 'dynamic' || resource.b.type === 'dynamic'), 'Box2D relative joint body dependency');
+        });
+    }
+
+    setRelativeSettings (joint: PhysicsHandle, settings: Physics2DRelativeSettings): void {
+        this.run(() => {
+            this.requireRelative(joint, true);
+            const value = this.relativeSettings(settings, this.scale);
+            this.owner.mutateResource(joint, (world, resource) => this.call('setRelativeSettings', () => {
+                this.status(this.host.setRelativeSettings!(world, resource.native, value), 'setRelativeSettings');
+            }));
+        });
+    }
+
+    readRelativeState (joint: PhysicsHandle): Physics2DRelativeState {
+        return this.run(() => {
+            this.requireRelative(joint, false);
+            let result: Physics2DRelativeState | undefined;
+            this.owner.readResource(joint, (world, resource) => {
+                result = this.call('readRelativeState', () => {
+                    const state = this.value(this.host.readRelativeState!(world, resource.native), 'readRelativeState');
+                    const settings = this.relativeSettings(state, 1);
+                    check(state.currentLinearOffset && state.currentForce && Number.isFinite(state.currentForce.x)
+                        && Number.isFinite(state.currentForce.y) && Number.isFinite(state.currentTorque),
+                    'Invalid Box2D relative state');
+                    return Object.freeze({ ...settings, linearOffset: this.fromMeters(settings.linearOffset),
+                        currentLinearOffset: this.fromMeters(state.currentLinearOffset),
+                        currentAngularOffset: scalar(state.currentAngularOffset, -Math.PI, Math.PI, 'relative current angle'),
+                        currentForce: Object.freeze({ x: state.currentForce.x, y: state.currentForce.y }),
+                        currentTorque: state.currentTorque });
                 });
             });
             return result!;

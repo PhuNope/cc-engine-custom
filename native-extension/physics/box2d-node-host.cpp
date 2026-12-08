@@ -89,7 +89,7 @@ Context* context(napi_env env, napi_value value) {
 // handles are four exact uint32 words and read batches use Uint32Array.
 enum Op : uint32_t {
     abi, create_world, destroy_world, step, create_body, create_circle,
-    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state, create_weld_joint, set_weld_tuning, read_weld_tuning, create_wheel_joint, set_wheel_settings, read_wheel_state, create_mouse_joint, set_mouse_settings, read_mouse_state
+    create_box, destroy_body, destroy_shape, set_velocity, read_bodies, set_gravity, set_allow_sleep, set_transform, set_body_property, read_body_properties, apply_body_action, query_body_vector, set_body_type, create_configured_shape, read_shape_material, set_shape_filter, read_shape_filter, create_sensor_shape, enable_step_events, read_step_events, read_step_manifolds, query_shapes, create_distance_joint, destroy_joint, set_distance_joint_length, read_distance_joint, create_rope_joint, create_spring_joint, set_spring_tuning, read_spring_tuning, create_revolute_joint, set_revolute_settings, read_revolute_state, create_prismatic_joint, set_prismatic_settings, read_prismatic_state, create_weld_joint, set_weld_tuning, read_weld_tuning, create_wheel_joint, set_wheel_settings, read_wheel_state, create_mouse_joint, set_mouse_settings, read_mouse_state, create_relative_joint, set_relative_settings, read_relative_state
 };
 
 napi_value dispatch(napi_env env, napi_callback_info info) {
@@ -449,6 +449,30 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
                     state.local_grab_point.x, state.local_grab_point.y, state.current_force.x, state.current_force.y};
                 auto out = array(env, 9);
                 for (uint32_t i = 0; i < 9; ++i) put_number(env, out, i, values[i]);
+                return result(env, code, out);
+            }
+            case create_relative_joint: {
+                arity(17);
+                const ccb2_relative_joint_desc desc{{{f(10), f(11)}, f(12), f(13), f(14), f(15)}, u(16)};
+                const auto code = ccb2_create_relative_joint(world, h(2), h(6), &desc, &created);
+                return handle_result(env, code, created);
+            }
+            case set_relative_settings: {
+                arity(12);
+                const ccb2_relative_settings settings{{f(6), f(7)}, f(8), f(9), f(10), f(11)};
+                return number(env, ccb2_set_relative_settings(world, h(2), &settings));
+            }
+            case read_relative_state: {
+                arity(6);
+                ccb2_relative_state state{};
+                const auto code = ccb2_read_relative_state(world, h(2), &state);
+                if (code != CCB2_OK) return result(env, code);
+                const auto& s = state.settings;
+                const double values[] = {s.linear_offset.x, s.linear_offset.y, s.angular_offset, s.max_force,
+                    s.max_torque, s.correction_factor, state.current_linear_offset.x, state.current_linear_offset.y,
+                    state.current_angular_offset, state.current_force.x, state.current_force.y, state.current_torque};
+                auto out = array(env, 12);
+                for (uint32_t i = 0; i < 12; ++i) put_number(env, out, i, values[i]);
                 return result(env, code, out);
             }
             case destroy_joint:
