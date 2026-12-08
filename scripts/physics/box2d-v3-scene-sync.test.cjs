@@ -40,3 +40,35 @@ test('scene validation before writes and reentrant synchronization rejected',asy
     assert.throws(()=>sync.syncPhysicsToScene(),/Reentrant/);
     sync.clear();
 });
+
+test('ordered multi-body writeback excludes disabled and scene-authoritative bodies',async()=>{
+    const {Physics2DSceneSync}=await runtime;
+    const a={},b={},disabled={},ground={},calls=[],writes=[];
+    const values=new Map([[a,pose(10,-20,.3)],[b,pose(-40,50,-.6)],[disabled,pose(7,8)],[ground,pose(9,10)]]);
+    const sync=new Physics2DSceneSync({supportsSceneControls:true,
+        readBodies:handles=>{calls.push(handles.slice());return handles.map(handle=>values.get(handle));},
+        setTransform:()=>assert.fail('unexpected write to solver')});
+    const attach=(handle,authority)=>sync.attach(handle,{authority,readPose:()=>values.get(handle),
+        writePose:value=>writes.push([handle,value])});
+    attach(a,'solver');attach(disabled,'solver');attach(ground,'scene');attach(b,'solver');
+    sync.setActive(disabled,false);calls.length=0;sync.syncPhysicsToScene();
+    assert.deepEqual(calls,[[a,b]]);
+    assert.deepEqual(writes.map(([handle,value])=>[handle,value.position]),[[a,{x:10,y:-20}],[b,{x:-40,y:50}]]);
+    assert.ok(Math.abs(writes[0][1].angle-.3)<1e-12);
+    assert.ok(Math.abs(writes[1][1].angle+.6)<1e-12);
+    sync.setActive(disabled,true);sync.detach(a);calls.length=0;writes.length=0;
+    sync.syncPhysicsToScene();assert.deepEqual(calls,[[disabled,b]]);
+    assert.deepEqual(writes.map(([handle])=>handle),[disabled,b]);
+});
+
+test('invalid later batch row or count fails before any scene writeback',async()=>{
+    const {Physics2DSceneSync}=await runtime;
+    const a={},b={},writes=[];let mode='valid';
+    const sync=new Physics2DSceneSync({supportsSceneControls:true,
+        readBodies:handles=>mode==='short'?[pose(1,2)]:handles.map(h=>h===b&&mode==='invalid'?pose(NaN,3):pose(1,2)),
+        setTransform:()=>{}});
+    for(const handle of [a,b])sync.attach(handle,{authority:'solver',readPose:()=>pose(0,0),writePose:p=>writes.push(p)});
+    mode='short';assert.throws(()=>sync.syncPhysicsToScene(),/state count/);assert.deepEqual(writes,[]);
+    mode='invalid';assert.throws(()=>sync.syncPhysicsToScene(),/pose/);assert.deepEqual(writes,[]);
+    mode='valid';sync.syncPhysicsToScene();assert.equal(writes.length,2);
+});

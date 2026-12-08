@@ -60,14 +60,25 @@ async function run(){
         writePose:pose=>{written[index]=pose;},
     }));
     probes.forEach((handle,index)=>world.setVelocity(handle,expected[index].velocity));
+    const matchesPose=(actual,target)=>actual&&near(actual.position.x,target.position.x,.001*ratio)
+        &&near(actual.position.y,target.position.y,.001*ratio)&&near(actual.angle,target.angle,.001);
+    const readback=probes.map(handle=>world.readBody(handle));
+    for(let index=0;index<probes.length;index++){
+        const state=readback[index],target=expected[index];
+        check(matchesPose(state,target)&&near(state.velocity.x,target.velocity.x,.001*ratio)
+            &&near(state.velocity.y,target.velocity.y,.001*ratio),
+            'Compiled bridge individual row '+index+' expected='+JSON.stringify(target)+' actual='+JSON.stringify(state));
+    }
     world.syncPhysicsToScene();
     for(let index=0;index<probes.length;index++){
-        const pose=written[index],target=expected[index],state=world.readBody(probes[index]);
-        check(pose&&near(pose.position.x,target.position.x,.001*ratio)
-            &&near(pose.position.y,target.position.y,.001*ratio)&&near(pose.angle,target.angle,.001)
-            &&near(state.velocity.x,target.velocity.x,.001*ratio)&&near(state.velocity.y,target.velocity.y,.001*ratio),
-            'Compiled bridge batch row '+index+' position, rotation and velocity');
+        check(matchesPose(written[index],readback[index]),
+            'Compiled bridge batch row '+index+' expected='+JSON.stringify(readback[index])
+            +' actual='+JSON.stringify(written[index])+' allWrites='+JSON.stringify(written));
     }
+    written.length=0;
+    world.setBodyControl(probes[0],{property:'enabled',value:false});
+    world.syncPhysicsToScene();
+    check(written[0]===undefined&&matchesPose(written[1],readback[1]),'Compiled bridge excludes disabled body from batch');
     probes.forEach(handle=>world.destroyBody(handle));
     requireNoEngineErrors('Compiled bridge preflight');
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};

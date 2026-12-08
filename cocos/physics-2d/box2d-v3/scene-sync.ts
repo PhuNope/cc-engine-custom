@@ -98,13 +98,24 @@ export class Physics2DSceneSync<W extends object> {
 
     syncPhysicsToScene (): void {
         this.run(() => {
-            const entries = Array.from(this.bindings).filter(([, binding]) => binding.active && binding.port.authority === 'solver');
-            if (!entries.length) return;
-            const states = this.world.readBodies(entries.map(([body]) => body));
-            // Entire native batch is validated before any scene write.
-            for (let i = 0; i < entries.length; i++) {
-                const binding = entries[i][1];
-                const pose = snapshot(states[i]);
+            // Project handles and bindings together, in insertion order. Avoid
+            // tuple destructuring and iterator lowering in the bundled path.
+            const handles: PhysicsHandle[] = [];
+            const targets: Binding[] = [];
+            this.bindings.forEach((binding, body) => {
+                if (binding.active && binding.port.authority === 'solver') {
+                    handles.push(body);
+                    targets.push(binding);
+                }
+            });
+            if (!handles.length) return;
+            const states = this.world.readBodies(handles);
+            check(states.length === targets.length, 'Invalid Box2D scene state count');
+            // Validate and detach every pose before any scene callback runs.
+            const poses = states.map(snapshot);
+            for (let targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+                const binding = targets[targetIndex];
+                const pose = poses[targetIndex];
                 binding.port.writePose(pose);
                 binding.last = pose;
             }
