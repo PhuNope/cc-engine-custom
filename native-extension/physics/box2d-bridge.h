@@ -295,6 +295,36 @@ ccb2_status ccb2_create_weld_joint(ccb2_world* world, ccb2_handle body_a, ccb2_h
     const ccb2_weld_joint_desc* desc, ccb2_handle* out);
 ccb2_status ccb2_set_weld_tuning(ccb2_world* world, ccb2_handle joint, const ccb2_weld_tuning* tuning);
 ccb2_status ccb2_read_weld_tuning(ccb2_world* world, ccb2_handle joint, ccb2_weld_tuning* out);
+// Wheel: suspension along body A's local axis; rotation remains free unless
+// driven by the motor. Frequency zero disables the spring (not a rigid lock).
+// Anchors/translation in meters, axis in radians, motor rad/s and N*m.
+typedef struct ccb2_wheel_settings {
+    float frequency;
+    float damping_ratio;
+    uint32_t enable_limit;
+    float lower_translation;
+    float upper_translation;
+    uint32_t enable_motor;
+    float motor_speed;
+    float max_motor_torque;
+} ccb2_wheel_settings;
+typedef struct ccb2_wheel_joint_desc {
+    ccb2_vec2 local_anchor_a;
+    ccb2_vec2 local_anchor_b;
+    float local_axis_angle;
+    uint32_t collide_connected;
+    ccb2_wheel_settings settings;
+} ccb2_wheel_joint_desc;
+typedef struct ccb2_wheel_state {
+    ccb2_wheel_settings settings;
+    uint32_t spring_enabled;
+    float current_angular_speed;
+    float current_motor_torque;
+} ccb2_wheel_state;
+ccb2_status ccb2_create_wheel_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_wheel_joint_desc* desc, ccb2_handle* out);
+ccb2_status ccb2_set_wheel_settings(ccb2_world* world, ccb2_handle joint, const ccb2_wheel_settings* settings);
+ccb2_status ccb2_read_wheel_state(ccb2_world* world, ccb2_handle joint, ccb2_wheel_state* out);
 ccb2_status ccb2_destroy_joint(ccb2_world* world, ccb2_handle joint);
 ccb2_status ccb2_set_distance_joint_length(ccb2_world* world, ccb2_handle joint, float length);
 ccb2_status ccb2_read_distance_joint(ccb2_world* world, ccb2_handle joint, ccb2_distance_joint_state* out);

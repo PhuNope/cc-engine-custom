@@ -14,7 +14,7 @@ constexpr float max_position = 10000.0f;
 constexpr float max_speed = 1000.0f;
 constexpr float max_extent = 100.0f;
 enum class Kind { empty, body, shape, joint };
-enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld };
+enum class JointKind { none, distance, rope, spring, revolute, prismatic, weld, wheel };
 
 struct Slot {
     Kind kind = Kind::empty;
@@ -1100,6 +1100,93 @@ ccb2_status ccb2_read_weld_tuning(ccb2_world* world, ccb2_handle joint, ccb2_wel
         b2WeldJoint_GetAngularDampingRatio(native)};
     if (!weld_tuning_valid(&tuning)) return CCB2_SOLVER_FAILURE;
     *out = tuning;
+    return CCB2_OK;
+}
+
+static bool wheel_settings_valid(const ccb2_wheel_settings* settings) {
+    return settings && std::isfinite(settings->frequency)
+        && settings->frequency >= 0 && settings->frequency <= 1000
+        && std::isfinite(settings->damping_ratio) && settings->damping_ratio >= 0 && settings->damping_ratio <= 10
+        && settings->enable_limit <= 1 && settings->enable_motor <= 1
+        && bounded(settings->lower_translation, 1000.0f) && bounded(settings->upper_translation, 1000.0f)
+        && settings->lower_translation <= settings->upper_translation
+        && bounded(settings->motor_speed, max_speed) && std::isfinite(settings->max_motor_torque)
+        && settings->max_motor_torque >= 0 && settings->max_motor_torque <= 1000000.0f;
+}
+
+ccb2_status ccb2_create_wheel_joint(ccb2_world* world, ccb2_handle body_a, ccb2_handle body_b,
+    const ccb2_wheel_joint_desc* desc, ccb2_handle* out) {
+    constexpr float pi = 3.14159265358979323846f;
+    if (!world || !desc || !out || !bounded(desc->local_anchor_a, max_extent)
+        || !bounded(desc->local_anchor_b, max_extent) || !bounded(desc->local_axis_angle, pi)
+        || desc->collide_connected > 1 || !wheel_settings_valid(&desc->settings)) return CCB2_INVALID_ARGUMENT;
+    Slot* a = nullptr;
+    Slot* b = nullptr;
+    const auto endpoints = validate_joint_endpoints(world, body_a, body_b, a, b);
+    if (endpoints != CCB2_OK) return endpoints;
+
+    auto def = b2DefaultWheelJointDef();
+    def.base.bodyIdA = a->body;
+    def.base.bodyIdB = b->body;
+    def.base.localFrameA.p = {desc->local_anchor_a.x, desc->local_anchor_a.y};
+    def.base.localFrameB.p = {desc->local_anchor_b.x, desc->local_anchor_b.y};
+    def.base.localFrameA.q = b2MakeRot(desc->local_axis_angle);
+    def.base.localFrameB.q = b2MakeRot(0.0f);
+    def.base.collideConnected = desc->collide_connected != 0;
+    const auto& s = desc->settings;
+    def.enableSpring = s.frequency > 0;
+    def.hertz = s.frequency;
+    def.dampingRatio = s.damping_ratio;
+    def.enableLimit = s.enable_limit != 0;
+    def.lowerTranslation = s.lower_translation;
+    def.upperTranslation = s.upper_translation;
+    def.enableMotor = s.enable_motor != 0;
+    def.motorSpeed = s.motor_speed;
+    def.maxMotorTorque = s.max_motor_torque;
+    return publish_joint(world, body_a, body_b, b2CreateWheelJoint(world->native, &def), JointKind::wheel, out);
+}
+
+ccb2_status ccb2_set_wheel_settings(ccb2_world* world, ccb2_handle joint, const ccb2_wheel_settings* settings) {
+    if (!world || !wheel_settings_valid(settings)) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::wheel) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    b2WheelJoint_SetSpringHertz(native, settings->frequency);
+    b2WheelJoint_SetSpringDampingRatio(native, settings->damping_ratio);
+    b2WheelJoint_EnableSpring(native, settings->frequency > 0);
+    b2WheelJoint_SetLimits(native, settings->lower_translation, settings->upper_translation);
+    b2WheelJoint_EnableLimit(native, settings->enable_limit != 0);
+    b2WheelJoint_SetTargetMotorSpeed(native, settings->motor_speed);
+    b2WheelJoint_SetMaxMotorTorque(native, settings->max_motor_torque);
+    b2WheelJoint_EnableMotor(native, settings->enable_motor != 0);
+    b2Joint_WakeBodies(native);
+    return CCB2_OK;
+}
+
+ccb2_status ccb2_read_wheel_state(ccb2_world* world, ccb2_handle joint, ccb2_wheel_state* out) {
+    if (!world || !out) return CCB2_INVALID_ARGUMENT;
+    auto* slot = lookup(world, joint, Kind::joint);
+    if (!slot || slot->joint_kind != JointKind::wheel) return CCB2_INVALID_HANDLE;
+    if (!b2Joint_IsValid(slot->joint)) return CCB2_SOLVER_FAILURE;
+    const auto native = slot->joint;
+    const auto a = world->slots[slot->parent].body;
+    const auto b = world->slots[slot->second_parent].body;
+    if (!b2Body_IsValid(a) || !b2Body_IsValid(b)) return CCB2_SOLVER_FAILURE;
+    const ccb2_wheel_state state{
+        {b2WheelJoint_GetSpringHertz(native), b2WheelJoint_GetSpringDampingRatio(native),
+            b2WheelJoint_IsLimitEnabled(native) ? 1u : 0u,
+            b2WheelJoint_GetLowerLimit(native), b2WheelJoint_GetUpperLimit(native),
+            b2WheelJoint_IsMotorEnabled(native) ? 1u : 0u,
+            b2WheelJoint_GetTargetMotorSpeed(native), b2WheelJoint_GetMaxMotorTorque(native)},
+        b2WheelJoint_IsSpringEnabled(native) ? 1u : 0u,
+        b2Body_GetAngularVelocity(b) - b2Body_GetAngularVelocity(a),
+        b2WheelJoint_GetCurrentMotorTorque(native)
+    };
+    if (!wheel_settings_valid(&state.settings)
+        || (state.spring_enabled != (state.settings.frequency > 0 ? 1u : 0u))
+        || !std::isfinite(state.current_angular_speed) || !std::isfinite(state.current_motor_torque)) return CCB2_SOLVER_FAILURE;
+    *out = state;
     return CCB2_OK;
 }
 
