@@ -21,7 +21,7 @@ export function jointLength (value: number): number {
 }
 
 /** Shared ownership, scheduling, deferred endpoint resolution, and rebuild policy. */
-export abstract class Box2DJoint<W extends object, C extends Joint2D, D extends Physics2DJointAnchors> implements IJoint2D {
+export abstract class Box2DJoint<W extends object, C extends Joint2D, D extends { readonly collideConnected: boolean }> implements IJoint2D {
     protected component: C | undefined;
     private handle: PhysicsHandle | null = null;
     private origin: PhysicsHandle | null = null;
@@ -56,7 +56,7 @@ export abstract class Box2DJoint<W extends object, C extends Joint2D, D extends 
         this.schedule();
     }
     protected abstract resetOverrides (): void;
-    protected abstract describe (): D;
+    protected abstract describe (a: Endpoint<W>, b: Endpoint<W> | null): D;
     protected abstract create (a: PhysicsHandle, b: PhysicsHandle, desc: D): PhysicsHandle;
     protected abstract update (handle: PhysicsHandle): void;
     protected abstract onCreated (desc: D): void;
@@ -128,7 +128,7 @@ export abstract class Box2DJoint<W extends object, C extends Joint2D, D extends 
             this.update(this.handle);
             return;
         }
-        const desc = this.describe(); // validate before releasing old joint
+        const desc = this.describe(a, b); // validate before releasing old joint
         this.release();
         const release = (): void => this.release();
         try {

@@ -1669,6 +1669,107 @@ function registerWorldTests(makeHost) {
         }finally{independent.close();}
     });
 
+    test('RelativeJoint2D adapter captures local auto offsets and preserves runtime overrides',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DRelativeJoint}=await import(url(source('physics-2d/box2d-v3/relative-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')
+            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:12,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node=(x,y,angle)=>({worldPosition:{x,y,z:0},worldRotation:{x:0,y:0,z:Math.sin(angle/2),w:Math.cos(angle/2)},
+            setWorldPosition(x,y,z){this.worldPosition={x,y,z};},
+            setWorldRotationFromEuler(_x,_y,z){const r=z*Math.PI/360;this.worldRotation={x:0,y:0,z:Math.sin(r),w:Math.cos(r)};}});
+        const bodyComp=(n,type)=>({node:n,type,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+            fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+            _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+        const a=new Box2DRigidBody(world,schedule),b=new Box2DRigidBody(world,schedule);
+        // The auto path must not read the legacy getters (which mutate
+        // serialized fields and return a world-space linear delta).
+        const comp={autoCalcOffset:true,maxForce:20,maxTorque:2,correctionFactor:.3,collideConnected:false,
+            get linearOffset(){if(this.autoCalcOffset)throw Error('legacy auto linear getter used');return this.manualLinear;},
+            get angularOffset(){if(this.autoCalcOffset)throw Error('legacy auto angular getter used');return this.manualAngle;},
+            manualLinear:{x:ratio,y:0},manualAngle:450};
+        const joint=new Box2DRelativeJoint(world,schedule,()=>[a,b]);
+        const ticks=n=>{for(let i=0;i<n;i++)world.step(1/60);};
+        try{
+            world.setGravity({x:0,y:0});
+            joint.initialize(comp);joint.onEnable();drain();assert.equal(joint.impl,null);
+            a.initialize(bodyComp(node(ratio,-ratio,Math.PI/2),0));
+            b.initialize(bodyComp(node(ratio,ratio,Math.PI/2+.5),2));
+            a.onEnable();b.onEnable();drain();
+            const shape=world.createCircle(b.impl,ratio/4,1);
+            world.syncSceneToPhysics();
+            const handle=joint.impl;assert.ok(handle);
+            let state=world.readRelativeState(handle);
+            near(state.linearOffset.x,2*ratio,.001*ratio);near(state.linearOffset.y,0,.001*ratio);
+            near(state.angularOffset,.5,.001);ticks(180);
+            near(world.readBody(b.impl).position.y,ratio,.05*ratio);
+            const target={x:-ratio,y:0};
+            joint.setLinearOffset(target);target.x=100*ratio;
+            joint.setAngularOffset(-450);joint.setMaxForce(30);joint.setMaxTorque(3);joint.setCorrectionFactor(.4);
+            assert.throws(()=>joint.setLinearOffset({x:Infinity,y:0}),/linear offset/);
+            assert.throws(()=>joint.setAngularOffset(NaN),/angular offset/);
+            assert.throws(()=>joint.setMaxForce(-1),/max force/);
+            assert.throws(()=>joint.setMaxTorque(-1),/max torque/);
+            assert.throws(()=>joint.setCorrectionFactor(1.1),/correction factor/);
+            drain();assert.equal(joint.impl,handle);ticks(180);
+            state=world.readRelativeState(handle);
+            near(state.linearOffset.x,-ratio,.001*ratio);near(state.currentLinearOffset.x,-ratio,.05*ratio);
+            near(state.angularOffset,-Math.PI/2,.001);near(state.currentAngularOffset,-Math.PI/2,.05);
+            near(state.maxForce,30,.001);near(state.maxTorque,3,.001);near(state.correctionFactor,.4,.001);
+            world.syncPhysicsToScene();b.onDisable();drain();assert.equal(joint.impl,null);
+            b.onEnable();drain();world.syncSceneToPhysics();assert.ok(joint.impl);assert.notEqual(joint.impl,handle);
+            assert.throws(()=>world.readRelativeState(handle),/Stale/);
+            state=world.readRelativeState(joint.impl);
+            near(state.linearOffset.x,-ratio,.001*ratio);near(state.angularOffset,-Math.PI/2,.001);
+            near(state.maxForce,30,.001);
+            const previous=joint.impl;comp.autoCalcOffset=false;joint.apply();drain();
+            assert.notEqual(joint.impl,previous);ticks(180);
+            state=world.readRelativeState(joint.impl);
+            near(state.linearOffset.x,ratio,.001*ratio);near(state.currentLinearOffset.x,ratio,.05*ratio);
+            near(state.angularOffset,Math.PI/2,.001);near(state.currentAngularOffset,Math.PI/2,.05);
+            near(state.maxForce,20,.001);near(state.maxTorque,2,.001);near(state.correctionFactor,.3,.001);
+            // Re-enable auto and capture the current scene pose on apply.
+            world.syncPhysicsToScene();comp.autoCalcOffset=true;joint.apply();drain();
+            state=world.readRelativeState(joint.impl);
+            near(state.linearOffset.x,ratio,.05*ratio);near(state.angularOffset,Math.PI/2,.05);
+            world.destroyShape(shape);b.onDestroy();drain();assert.equal(joint.impl,null);
+            joint.onDestroy();a.onDestroy();drain();
+        }finally{world.close();}
+    });
+
+    test('RelativeJoint2D world-origin auto capture and lifecycle release all slots',async()=>{
+        const {Box2DPhysicsWorld}=await runtime;
+        const {Box2DRigidBody}=await rigid;
+        const {Box2DRelativeJoint}=await import(url(source('physics-2d/box2d-v3/relative-joint.ts')
+            .replaceAll("from './joint';",'from '+JSON.stringify(jointBase)+';')
+            .replace("from '../framework/physics-types';",'from '+JSON.stringify(types)+';')));
+        const world=new Box2DPhysicsWorld(await makeHost(),{capacity:3,solverSubsteps:4});
+        const ratio=Number(ratioSource()),tasks=[],schedule=task=>tasks.push(task),drain=()=>{while(tasks.length)tasks.shift()();};
+        const node={worldPosition:{x:ratio,y:0,z:0},worldRotation:{x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2},
+            setWorldPosition(){},setWorldRotationFromEuler(){}};
+        const body=new Box2DRigidBody(world,schedule);
+        const joint=new Box2DRelativeJoint(world,schedule,()=>[body,null]);
+        try{
+            body.initialize({node,type:2,group:1,allowSleep:true,gravityScale:0,linearDamping:0,angularDamping:0,
+                fixedRotation:false,bullet:false,awakeOnLoad:true,enabledContactListener:false,
+                _getPhysicsInitialVelocity:()=>({linear:{x:0,y:0},angular:0})});
+            body.onEnable();drain();
+            joint.initialize({autoCalcOffset:true,maxForce:20,maxTorque:2,correctionFactor:.3,collideConnected:false});
+            for(let i=0;i<3;i++){
+                joint.onEnable();drain();assert.ok(joint.impl);
+                const state=world.readRelativeState(joint.impl);
+                near(state.linearOffset.x,0,.001*ratio);near(state.linearOffset.y,ratio,.001*ratio);
+                near(state.angularOffset,-Math.PI/2,.001);
+                joint.onDisable();drain();assert.equal(joint.impl,null);
+            }
+            joint.onEnable();drain();body.onDestroy();drain();assert.equal(joint.impl,null);assert.equal(body.impl,null);
+            joint.onDestroy();drain();
+            for(let i=0;i<3;i++)world.createBody('static',scene(i*ratio,0));
+        }finally{world.close();}
+    });
+
     test('world-only plugin makes missing capabilities explicit and rejects older host before allocation',async()=>{
         const {createBox2DWorldPlugin,Box2DPhysicsWorld}=await runtime;
         const host=await makeHost();

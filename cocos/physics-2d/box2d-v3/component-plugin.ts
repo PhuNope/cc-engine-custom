@@ -12,6 +12,7 @@ import { Box2DSliderJoint } from './slider-joint';
 import { Box2DFixedJoint } from './fixed-joint';
 import { Box2DWheelJoint } from './wheel-joint';
 import { Box2DMouseJoint } from './mouse-joint';
+import { Box2DRelativeJoint } from './relative-joint';
 import { subscribeMouseInput } from './mouse-input';
 import type { Physics2DPointerSource } from '../spec/physics2d-pointer';
 import { Vec2 } from '../../core';
@@ -152,10 +153,15 @@ export function createBox2DComponentPlugin<W extends object> (host: Physics2DHos
             }, pointerSource);
         }
     }
+    class Relative extends Box2DRelativeJoint<W> {
+        constructor () { super(selected(), afterStep, resolveJoint); }
+    }
+    const relative = typeof host.destroyJoint === 'function' && typeof host.createRelativeJoint === 'function'
+        && typeof host.setRelativeSettings === 'function' && typeof host.readRelativeState === 'function';
     const mouse = queries && typeof host.destroyJoint === 'function' && typeof host.createMouseJoint === 'function'
         && typeof host.setMouseSettings === 'function' && typeof host.readMouseState === 'function';
     return { ...base, id: 'cocos.box2d-v3-components', adapters: { ...base.adapters, BoxShape: Box, CircleShape: Circle,
         ...(rope ? { DistanceJoint: Distance } : {}), ...(spring ? { SpringJoint: Spring } : {}), ...(hinge ? { HingeJoint: Hinge } : {}),
-        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}), ...(wheel ? { WheelJoint: Wheel } : {}), ...(mouse ? { MouseJoint: Mouse } : {}) },
+        ...(slider ? { SliderJoint: Slider } : {}), ...(fixed ? { FixedJoint: Fixed } : {}), ...(wheel ? { WheelJoint: Wheel } : {}), ...(mouse ? { MouseJoint: Mouse } : {}), ...(relative ? { RelativeJoint: Relative } : {}) },
         operations: { ...base.operations, raycast: queries, testPoint: queries, testAABB: queries } };
 }
