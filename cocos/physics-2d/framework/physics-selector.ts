@@ -75,6 +75,7 @@ const operationSlots = {
     raycast: 'PhysicsWorld',
     testPoint: 'PhysicsWorld',
     testAABB: 'PhysicsWorld',
+    debugSnapshot: 'PhysicsWorld',
     softBody: null,
     cloth: null,
     rigidDeformableCoupling: null,

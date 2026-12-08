@@ -54,7 +54,7 @@ function createRigidBodyPlugin<W extends object> (host: Physics2DHost<W>,
         id: 'cocos.box2d-v3-rigidbody',
         version: '0.1.0',
         adapters: { PhysicsWorld: World, RigidBody },
-        operations: { raycast: false, testPoint: false, testAABB: false, softBody: false, cloth: false, rigidDeformableCoupling: false },
+        operations: { raycast: false, testPoint: false, testAABB: false, debugSnapshot: true, softBody: false, cloth: false, rigidDeformableCoupling: false },
     };
 }
 

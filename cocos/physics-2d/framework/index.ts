@@ -151,3 +151,5 @@ export type { Physics2DWasmStartupDependencies } from '../box2d-v3/wasm-startup'
 export { BOX2D_COMPONENT_BACKEND_ID, parseBox2DWasmStartupSettings } from '../box2d-v3/startup-config';
 export type { Physics2DWasmStartupSettings } from '../box2d-v3/startup-config';
 export { registerAndSelectPhysics2DBackend } from './physics-selector';
+
+export type { Physics2DDebugPrimitive, Physics2DDebugSnapshot } from '../spec/physics2d-debug';

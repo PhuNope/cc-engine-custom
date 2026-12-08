@@ -25,6 +25,8 @@
 import { IVec2Like, Rect, Vec2 } from '../../core';
 import { ERaycast2DType, RaycastResult2D, Collider2D } from '../framework';
 
+import type { Physics2DDebugSnapshot } from './physics2d-debug';
+
 export interface IPhysicsWorld {
     readonly impl: any;
     debugDrawFlags: number;
@@ -38,4 +40,6 @@ export interface IPhysicsWorld {
     testPoint (p: Vec2): readonly Collider2D[];
     testAABB (rect: Rect): readonly Collider2D[];
     drawDebug (): void;
+    /** Optional on-demand read-only snapshot. Reject unsupported/over-budget requests. */
+    captureDebugSnapshot? (maxPrimitives?: number): Physics2DDebugSnapshot;
 }

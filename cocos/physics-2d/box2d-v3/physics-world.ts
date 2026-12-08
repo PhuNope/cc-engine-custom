@@ -1,6 +1,8 @@
 import { Vec2 } from '../../core';
 import type { IVec2Like, Rect } from '../../core';
 import type { IPhysicsWorld } from '../spec/i-physics-world';
+import type { Physics2DDebugPrimitive, Physics2DDebugSnapshot } from '../spec/physics2d-debug';
+import { admittedDebugShape, appendDebugShape } from './debug-snapshot';
 import type { Collider2D } from '../framework/components/colliders/collider-2d';
 import type { RaycastResult2D } from '../framework/physics-types';
 import { ERaycast2DType, PHYSICS_2D_PTM_RATIO } from '../framework/physics-types';
@@ -20,6 +22,7 @@ export interface Physics2DWorldOptions {
 export type Physics2DBodyScenePort = Pick<Physics2DSceneBinding, 'readPose' | 'writePose'>;
 interface BodyEntry {
     type: Physics2DBodyType;
+    enabled: boolean;
     readonly shapes: Set<PhysicsHandle>;
     readonly joints: Set<PhysicsHandle>;
 }
@@ -43,7 +46,7 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
     private readonly hostWorld: Box2DHostWorld<W>;
     private readonly sync: Physics2DSceneSync<W>;
     private readonly bodies = new Map<PhysicsHandle, BodyEntry>();
-    private readonly shapes = new Map<PhysicsHandle, PhysicsHandle>();
+    private readonly shapes = new Map<PhysicsHandle, { readonly body: PhysicsHandle; readonly geometry: Physics2DShapeDesc }>();
     private readonly joints = new Map<PhysicsHandle, readonly [PhysicsHandle, PhysicsHandle]>();
     private phase: Phase = 'idle';
     private readonly scenePreparations = new Set<() => void>();
@@ -178,6 +181,51 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
     }
     drawDebug (): void { throw new Box2DUnsupportedError('debugDraw'); }
 
+    /** Read solver poses in one bounded batch. Shape geometry comes from
+     * admitted descriptors, not a live Component or scene transform.
+     * Internal world-origin bodies are included if enabled. */
+    captureDebugSnapshot (maxPrimitives = 4096): Physics2DDebugSnapshot {
+        check(!this.preparingScene && !this.dispatchingContacts, 'Cannot capture debug snapshot during Box2D preparation or contact dispatch');
+        check(Number.isInteger(maxPrimitives) && maxPrimitives >= 1 && maxPrimitives <= 65536,
+            'Invalid Physics2D debug primitive budget');
+        return this.run(() => {
+            let count = 0;
+            const add = (n: number): void => {
+                count += n;
+                check(count <= maxPrimitives, 'Physics2D debug primitive budget exceeded');
+            };
+            const handles: PhysicsHandle[] = [];
+            this.bodies.forEach((entry, handle) => {
+                if (!entry.enabled) return;
+                add(1);
+                handles.push(handle);
+            });
+            this.shapes.forEach(entry => { if (this.body(entry.body).enabled) add(2); });
+            this.joints.forEach(pair => { if (this.body(pair[0]).enabled && this.body(pair[1]).enabled) add(1); });
+            const states = this.hostWorld.readBodies(handles);
+            check(states.length === handles.length, 'Invalid debug body snapshot count');
+            const poses = new Map<PhysicsHandle, Physics2DBodyState>();
+            const primitives: Physics2DDebugPrimitive[] = [];
+            handles.forEach((handle, i) => {
+                const state = states[i];
+                poses.set(handle, state);
+                primitives.push(Object.freeze({ kind: 'body-origin', position: Object.freeze({ ...state.position }),
+                    bodyType: this.body(handle).type }));
+            });
+            this.shapes.forEach(entry => {
+                const pose = poses.get(entry.body);
+                if (pose) appendDebugShape(primitives, entry.geometry, pose);
+            });
+            this.joints.forEach(pair => {
+                const a = poses.get(pair[0]), b = poses.get(pair[1]);
+                if (a && b) primitives.push(Object.freeze({ kind: 'joint-link',
+                    from: Object.freeze({ ...a.position }), to: Object.freeze({ ...b.position }) }));
+            });
+            check(primitives.length === count, 'Invalid debug primitive count');
+            return Object.freeze({ version: 1, units: 'game-units', primitives: Object.freeze(primitives) });
+        });
+    }
+
     /** Static is scene-authoritative. Dynamic and velocity-driven kinematic
      * bodies are solver-authoritative. Animated bodies are not supported. */
     createBody (type: Physics2DBodyType, scene: Physics2DBodyScenePort): PhysicsHandle {
@@ -189,7 +237,7 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
             const initial = { position: { x: pose.position.x, y: pose.position.y },
                 angle: Math.atan2(Math.sin(pose.angle), Math.cos(pose.angle)) };
             const body = this.hostWorld.createBody(type, initial.position, initial.angle);
-            const entry: BodyEntry = { type, shapes: new Set(), joints: new Set() };
+            const entry: BodyEntry = { type, enabled: true, shapes: new Set(), joints: new Set() };
             this.bodies.set(body, entry);
             try {
                 this.sync.attach(body, {
@@ -213,22 +261,28 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
         });
     }
 
-    private createShape (body: PhysicsHandle, create: () => PhysicsHandle): PhysicsHandle {
+    private createShape (body: PhysicsHandle, desc: Physics2DShapeDesc, create: (input: Physics2DShapeDesc) => PhysicsHandle): PhysicsHandle {
         return this.run(() => {
             const entry = this.body(body);
-            const shape = create();
+            // Read caller-owned data once, before any host call. Preserve
+            // admission validation of the original descriptor by the host.
+            const input = { ...desc, center: { x: desc.center.x, y: desc.center.y } } as Physics2DShapeDesc;
+            const geometry = admittedDebugShape(input, PHYSICS_2D_PTM_RATIO);
+            const shape = create(input);
             entry.shapes.add(shape);
-            this.shapes.set(shape, body);
+            this.shapes.set(shape, { body, geometry });
             return shape;
         });
     }
 
     createCircle (body: PhysicsHandle, radius: number, density: number): PhysicsHandle {
-        return this.createShape(body, () => this.hostWorld.createCircle(body, radius, density));
+        return this.createShape(body, { kind: 'circle', center: { x: 0, y: 0 }, radius, density, friction: 0, restitution: 0 },
+            () => this.hostWorld.createCircle(body, radius, density));
     }
 
     createBox (body: PhysicsHandle, halfWidth: number, halfHeight: number, density: number): PhysicsHandle {
-        return this.createShape(body, () => this.hostWorld.createBox(body, halfWidth, halfHeight, density));
+        return this.createShape(body, { kind: 'box', center: { x: 0, y: 0 }, halfWidth, halfHeight, density, friction: 0, restitution: 0 },
+            () => this.hostWorld.createBox(body, halfWidth, halfHeight, density));
     }
 
     get supportsStepEvents (): boolean { return this.hostWorld.supportsStepEvents; }
@@ -257,7 +311,7 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
     get supportsConfiguredShapes (): boolean { return this.hostWorld.supportsConfiguredShapes; }
 
     createConfiguredShape (body: PhysicsHandle, desc: Physics2DShapeDesc): PhysicsHandle {
-        return this.createShape(body, () => this.hostWorld.createConfiguredShape(body, desc));
+        return this.createShape(body, desc, input => this.hostWorld.createConfiguredShape(body, input));
     }
 
     readShapeMaterial (shape: PhysicsHandle): Physics2DShapeMaterial {
@@ -285,10 +339,10 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
 
     destroyShape (shape: PhysicsHandle): void {
         this.run(() => {
-            const body = this.shapes.get(shape);
-            check(body, 'Stale or foreign Box2D shape');
+            const entry = this.shapes.get(shape);
+            check(entry, 'Stale or foreign Box2D shape');
             this.hostWorld.destroyShape(shape);
-            this.body(body).shapes.delete(shape);
+            this.body(entry.body).shapes.delete(shape);
             this.shapes.delete(shape);
             this.contactDispatcher?.unbind(shape);
             this.colliderBindings.delete(shape);
@@ -516,6 +570,7 @@ export class Box2DPhysicsWorld<W extends object> implements IPhysicsWorld {
             this.body(body);
             this.hostWorld.setBodyControl(body, control);
             if (control.property === 'enabled') {
+                this.body(body).enabled = control.value;
                 this.sync.setActive(body, control.value);
                 if (!control.value) {
                     for (const shape of this.body(body).shapes) this.contactDispatcher?.retire(shape);
@@ -597,6 +652,6 @@ export function createBox2DWorldPlugin<W extends object> (host: Physics2DHost<W>
         id: 'cocos.box2d-v3-world',
         version: '0.1.0',
         adapters: { PhysicsWorld: World },
-        operations: { raycast: false, testPoint: false, testAABB: false, softBody: false, cloth: false, rigidDeformableCoupling: false },
+        operations: { raycast: false, testPoint: false, testAABB: false, debugSnapshot: true, softBody: false, cloth: false, rigidDeformableCoupling: false },
     };
 }

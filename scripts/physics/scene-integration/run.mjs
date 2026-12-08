@@ -173,6 +173,7 @@ try {
         &&result.checks.includes('Scene teardown releases all 48 resource slots'),'Incomplete scene and asset qualification');
     assert.ok(result.checks.includes('Runtime loader verified package and initialized real host'),'Missing runtime loader qualification');
     assert.ok(result.checks.includes('Runtime bounded package transport completed'),'Missing transport qualification');
+    assert.ok(result.checks.includes('Runtime debug snapshot qualified'),'Missing runtime debug snapshot qualification');
     assert.ok(result.checks.includes('Startup delegate coalesces and does not create world'),'Missing settings startup qualification');
     assert.equal(wasmRequests,2,'Expected two explicit bounded WASM fetches (tamper probe and startup), no factory refetch');
     if(editorOutput){

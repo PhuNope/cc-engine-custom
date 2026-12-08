@@ -354,6 +354,56 @@ async function qualifyEditorCollisionMatrix(step){
     requireNoEngineErrors('Rust collision matrix teardown');
     check(true,'Actual Rust-exported collision matrix qualified');
 }
+function qualifyDebugSnapshot(){
+    check(cc.getPhysics2DOperation('debugSnapshot').state==='declared-supported','Debug snapshot backend capability');
+    const staticBody=world.createBody('static',{readPose:()=>({position:{x:0,y:0},angle:0}),writePose:()=>{}});
+    const dynamicBody=world.createBody('dynamic',{readPose:()=>({position:{x:64,y:32},angle:.4}),writePose:()=>{}});
+    const desc={kind:'circle',radius:8,center:{x:3,y:4},density:1,friction:.2,restitution:0,sensor:true};
+    const circle=world.createConfiguredShape(dynamicBody,desc);
+    desc.radius=80;desc.center.x=300;desc.sensor=false; // caller mutation must not leak
+    const box=world.createBox(staticBody,12,16,1);
+    const joint=world.createDistanceJoint(staticBody,dynamicBody,{localAnchorA:{x:0,y:0},
+        localAnchorB:{x:0,y:0},length:64,collideConnected:false});
+    const capture=()=>system.captureDebugSnapshot(7);
+    const before=capture();
+    const byKind=(snapshot,kind)=>snapshot.primitives.filter(p=>p.kind===kind);
+    const pointNear=(a,b)=>near(a.x,b.x,1e-6)&&near(a.y,b.y,1e-6);
+    const state=world.readBody(dynamicBody);
+    const expectedCenter={x:state.position.x+Math.cos(state.angle)*3-Math.sin(state.angle)*4,
+        y:state.position.y+Math.sin(state.angle)*3+Math.cos(state.angle)*4};
+    const c=byKind(before,'circle')[0],p=byKind(before,'polygon')[0],bounds=byKind(before,'geometry-aabb');
+    check(before.version===1&&before.units==='game-units'&&before.primitives.length===7
+        &&byKind(before,'body-origin').length===2&&byKind(before,'joint-link').length===1,
+        'Runtime debug snapshot bounded primitive contract');
+    check(c.radius===8&&c.sensor&&pointNear(c.center,expectedCenter),'Debug circle uses native pose and admitted detached geometry');
+    check(p.points.length===4&&pointNear(p.points[0],{x:-12,y:-16})&&pointNear(p.points[2],{x:12,y:16}),
+        'Debug polygon restores static box corners');
+    check(pointNear(bounds[0].min,{x:expectedCenter.x-8,y:expectedCenter.y-8})
+        &&pointNear(bounds[0].max,{x:expectedCenter.x+8,y:expectedCenter.y+8})
+        &&pointNear(bounds[1].min,{x:-12,y:-16})&&pointNear(bounds[1].max,{x:12,y:16}),
+        'Debug geometric AABBs enclose admitted shapes');
+    const link=byKind(before,'joint-link')[0];
+    check(pointNear(link.from,{x:0,y:0})&&pointNear(link.to,state.position),'Debug joint link uses solver body origins');
+    check(Object.isFrozen(before)&&Object.isFrozen(before.primitives)&&before.primitives.every(Object.isFrozen)
+        &&Object.isFrozen(c.center)&&Object.isFrozen(p.points)&&p.points.every(Object.isFrozen),
+        'Debug snapshot deeply frozen');
+    let rejected=false;
+    try{system.captureDebugSnapshot(6);}catch(error){rejected=String(error).includes('budget exceeded');}
+    check(rejected,'Debug budget overflow rejected without partial result');
+    world.teleport(dynamicBody,{position:{x:128,y:96},angle:0});
+    const moved=capture();
+    check(pointNear(byKind(moved,'circle')[0].center,{x:131,y:100})
+        &&pointNear(c.center,expectedCenter),'New debug capture reflects native teleport; prior snapshot remains detached');
+    world.setBodyControl(dynamicBody,{property:'enabled',value:false});
+    check(capture().primitives.length===3,'Debug capture excludes disabled body, shape and joint');
+    world.setBodyControl(dynamicBody,{property:'enabled',value:true});
+    check(capture().primitives.length===7,'Debug capture includes re-enabled body');
+    world.destroyJoint(joint);world.destroyShape(circle);world.destroyShape(box);
+    world.destroyBody(dynamicBody);world.destroyBody(staticBody);
+    check(capture().primitives.length===0,'Debug capture excludes destroyed resources');
+    requireNoEngineErrors('Runtime debug snapshot');
+    check(true,'Runtime debug snapshot qualified');
+}
 async function run(){
     const config=await(await fetch('/config.json')).json();
     cc=await import(config.entry);
@@ -495,6 +545,7 @@ async function run(){
     check(written[0]===undefined&&matchesPose(written[1],readback[1],1e-6,1e-7),'Compiled bridge excludes disabled body from batch');
     probes.forEach(handle=>world.destroyBody(handle));
     requireNoEngineErrors('Compiled bridge preflight');
+    qualifyDebugSnapshot();
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};
     scene=new cc.Scene('Physics qualification');
     const floor=new cc.Node('Floor'),ball=new cc.Node('Ball');

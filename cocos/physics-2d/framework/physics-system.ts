@@ -33,6 +33,7 @@ import { ERaycast2DType, RaycastResult2D, PHYSICS_2D_PTM_RATIO, PhysicsGroup2D }
 import { Collider2D } from './components/colliders/collider-2d';
 import { director, DirectorEvent } from '../../game';
 import type { IPhysicsWorld } from '../spec/i-physics-world';
+import type { Physics2DDebugSnapshot } from '../spec/physics2d-debug';
 import { drainPhysics2DTasks, runPhysics2DStepScope } from './step-scheduler';
 
 let instance: PhysicsSystem2D | null = null;
@@ -124,6 +125,20 @@ export class PhysicsSystem2D extends Eventify(System) {
 
     set autoSimulation (value: boolean) {
         this._autoSimulation = value;
+    }
+
+    /** On-demand runtime data; independent of the legacy automatic draw flags. */
+    public captureDebugSnapshot (maxPrimitives = 4096): Physics2DDebugSnapshot {
+        if (this._steping) throw new Error('Cannot capture Physics2D debug snapshot during a step');
+        if (!Number.isInteger(maxPrimitives) || maxPrimitives < 1 || maxPrimitives > 65536) {
+            throw new Error('Invalid Physics2D debug primitive budget');
+        }
+        requirePhysics2DOperation('debugSnapshot');
+        const world = this.physicsWorld;
+        if (typeof world?.captureDebugSnapshot !== 'function') {
+            throw new Error('Physics2D backend does not support debug snapshots');
+        }
+        return world.captureDebugSnapshot(maxPrimitives);
     }
 
     get debugDrawFlags (): number {
