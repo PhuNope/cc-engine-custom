@@ -1,0 +1,67 @@
+'use strict';
+// Narrow CDP request/reply client over inherited private pipes. Not a
+// network DevTools server, arbitrary command bridge or event queue.
+const MAX_MESSAGE=1024*1024;
+
+class ChromiumDebugPipe {
+    constructor(input,output){
+        this.input=input;this.output=output;
+        this.chunks=[];this.bytes=0;this.pending=null;this.nextId=1;this.closed=false;
+        output.on('data',chunk=>this.read(chunk));
+        for(const stream of [input,output]){
+            stream.on('error',()=>this.close());
+            stream.on('close',()=>this.close());
+        }
+        output.on('end',()=>this.close());
+    }
+    read(chunk){
+        if(this.closed)return;
+        if(!Buffer.isBuffer(chunk)){this.close();return;}
+        let offset=0;
+        while(offset<chunk.length&&!this.closed){
+            const end=chunk.indexOf(0,offset);
+            const part=chunk.subarray(offset,end===-1?chunk.length:end);
+            if(part.length>MAX_MESSAGE-this.bytes){this.close();return;}
+            this.chunks.push(part);this.bytes+=part.length;
+            if(end===-1)return;
+            let message;
+            try{message=JSON.parse(Buffer.concat(this.chunks,this.bytes).toString('utf8'));}
+            catch{this.close();return;}
+            this.chunks=[];this.bytes=0;offset=end+1;
+            // Events have no request ID; do not retain or log them.
+            if(!message||typeof message!=='object'){this.close();return;}
+            if(!Object.hasOwn(message,'id'))continue;
+            const pending=this.pending;
+            if(!pending||message.id!==pending.id||message.sessionId!==pending.sessionId){
+                this.close();return;
+            }
+            this.pending=null;clearTimeout(pending.timer);
+            if(message.error||!message.result||typeof message.result!=='object'){
+                pending.reject(new Error('Chromium debug command failed'));
+            }else pending.resolve(message.result);
+        }
+    }
+    command(method,params={},sessionId,timeoutMs=2000){
+        if(this.closed||this.pending)return Promise.reject(new Error('Chromium debug pipe unavailable'));
+        if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000)return Promise.reject(new Error('Invalid Chromium deadline'));
+        const id=this.nextId++;
+        const data=JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})});
+        if(Buffer.byteLength(data)>MAX_MESSAGE)return Promise.reject(new Error('Chromium command exceeds budget'));
+        return new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>this.close(),timeoutMs);
+            this.pending={id,sessionId,resolve,reject,timer};
+            try{this.input.write(data+'\0',error=>{if(error)this.close();});}
+            catch{this.close();}
+        });
+    }
+    close(){
+        if(this.closed)return;
+        this.closed=true;this.chunks=[];this.bytes=0;
+        if(this.pending){
+            const pending=this.pending;this.pending=null;clearTimeout(pending.timer);
+            pending.reject(new Error('Chromium debug pipe closed'));
+        }
+        this.input.destroy();this.output.destroy();
+    }
+}
+module.exports={ChromiumDebugPipe};
