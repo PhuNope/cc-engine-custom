@@ -160,3 +160,5 @@ export type { Physics2DDebugLine, Physics2DDebugLineRole, Physics2DDebugLineFram
 
 export { encodePhysics2DDebugPacket, PHYSICS_DEBUG_WIRE_MAX_LINES,
     PHYSICS_DEBUG_WIRE_MAX_BYTES, PHYSICS_DEBUG_WIRE_MAX_COORDINATE } from './physics-debug-wire';
+
+export { createPhysics2DDebugStreamPreamble, encodePhysics2DDebugStreamFrame } from './physics-debug-stream';
