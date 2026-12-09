@@ -19,7 +19,9 @@ async function simulate(options){
         const system=cc.PhysicsSystem2D.instance;
         check(system.physicsWorld instanceof cc.Box2DPhysicsWorld);
         const ratio=cc.PHYSICS_2D_PTM_RATIO;
-        system.gravity=new cc.Vec2(0,-10);
+        // PhysicsSystem2D gravity is expressed in game units; the world
+        // converts it to solver meters using PTM_RATIO.
+        system.gravity=new cc.Vec2(0,-10*ratio);
         scene=new cc.Scene('Compiled debug preview');
         const ball=new cc.Node('Ball');ball.parent=scene;ball.setPosition(0,4*ratio,0);
         const body=ball.addComponent(cc.RigidBody2D);body.type=cc.ERigidBody2DType.Dynamic;

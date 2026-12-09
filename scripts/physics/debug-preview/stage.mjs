@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 const here=dirname(fileURLToPath(import.meta.url));
 const engine=resolve(here,'../../..');
 const require=createRequire(resolve(engine,'package.json'));
-const {verifyPackage}=require('../package-box2d-wasm.cjs');
+// Local tooling is relative to this script, not the root package.json.
+const {verifyPackage}=require(resolve(here,'../package-box2d-wasm.cjs'));
 const MAX_FILE=32*1024*1024,MAX_TOTAL=128*1024*1024,MAX_FILES=4096;
 function validName(name){
     return name.length<=511&&name.split('/').every(part=>part!=='.'&&part!=='..'&&/^[A-Za-z0-9_.-]+$/.test(part))
