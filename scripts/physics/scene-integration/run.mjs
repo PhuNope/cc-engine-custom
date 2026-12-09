@@ -175,6 +175,7 @@ try {
     assert.ok(result.checks.includes('Runtime bounded package transport completed'),'Missing transport qualification');
     assert.ok(result.checks.includes('Runtime debug snapshot qualified'),'Missing runtime debug snapshot qualification');
     assert.ok(result.checks.includes('Runtime debug line submission qualified'),'Missing runtime debug line submission qualification');
+    assert.ok(result.checks.includes('Runtime debug sampling qualified'),'Missing runtime debug sampling qualification');
     assert.ok(result.checks.includes('Startup delegate coalesces and does not create world'),'Missing settings startup qualification');
     assert.equal(wasmRequests,2,'Expected two explicit bounded WASM fetches (tamper probe and startup), no factory refetch');
     if(editorOutput){

@@ -162,3 +162,7 @@ export { encodePhysics2DDebugPacket, PHYSICS_DEBUG_WIRE_MAX_LINES,
     PHYSICS_DEBUG_WIRE_MAX_BYTES, PHYSICS_DEBUG_WIRE_MAX_COORDINATE } from './physics-debug-wire';
 
 export { createPhysics2DDebugStreamPreamble, encodePhysics2DDebugStreamFrame } from './physics-debug-stream';
+
+export { Physics2DDebugSampler } from './physics-debug-sampler';
+export type { Physics2DDebugCaptureSource, Physics2DDebugFrameSender, Physics2DDebugSamplingOptions,
+    Physics2DDebugSamplingResult } from './physics-debug-sampler';

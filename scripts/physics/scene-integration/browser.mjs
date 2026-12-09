@@ -354,7 +354,7 @@ async function qualifyEditorCollisionMatrix(step){
     requireNoEngineErrors('Rust collision matrix teardown');
     check(true,'Actual Rust-exported collision matrix qualified');
 }
-function qualifyDebugSnapshot(){
+async function qualifyDebugSnapshot(){
     check(cc.getPhysics2DOperation('debugSnapshot').state==='declared-supported','Debug snapshot backend capability');
     const staticBody=world.createBody('static',{readPose:()=>({position:{x:0,y:0},angle:0}),writePose:()=>{}});
     const dynamicBody=world.createBody('dynamic',{readPose:()=>({position:{x:64,y:32},angle:.4}),writePose:()=>{}});
@@ -378,6 +378,20 @@ function qualifyDebugSnapshot(){
     try{cc.submitPhysics2DDebugSnapshot(before,sink,{maxLines:32,circleSegments:16});}
     catch(error){lineOverflow=String(error).includes('line budget exceeded');}
     check(lineOverflow&&frames.length===1,'Render line overflow does not submit partial frame');
+    // Exercise the real WASM capture behind the sampling gate; the sender
+    // encodes actual wire packets, not a substituted capture implementation.
+    let sampleCaptures=0;
+    const sampled=[];
+    const sampler=new cc.Physics2DDebugSampler({
+        captureDebugSnapshot:max=>{sampleCaptures++;return system.captureDebugSnapshot(max);},
+    },{
+        send:async frame=>{sampled.push(JSON.parse(cc.encodePhysics2DDebugPacket(
+            '0123456789abcdef0123456789abcdef',sampled.length+1,frame)));},
+    },{samplesPerSecond:10,maxPrimitives:7,maxLines:33});
+    check(await sampler.tick(0)==='sent'&&sampleCaptures===1&&sampled[0].frame.lines.length===33,
+        'Runtime sampler sends actual WASM wire frame');
+    check(await sampler.tick(16)==='throttled'&&sampleCaptures===1,
+        'Runtime sampler throttles before capture');
     const byKind=(snapshot,kind)=>snapshot.primitives.filter(p=>p.kind===kind);
     const pointNear=(a,b)=>near(a.x,b.x,1e-6)&&near(a.y,b.y,1e-6);
     const state=world.readBody(dynamicBody);
@@ -416,6 +430,12 @@ function qualifyDebugSnapshot(){
     check(empty.primitives.length===0,'Debug capture excludes destroyed resources');
     cc.submitPhysics2DDebugSnapshot(empty,sink);
     check(frames.length===2&&frames[1].lines.length===0,'Physics debug line sink clears after teardown');
+    check(await sampler.tick(100)==='sent'&&sampleCaptures===2&&sampled[1].frame.lines.length===0,
+        'Runtime sampler sends empty frame after teardown');
+    sampler.stop();
+    check(await sampler.tick(200)==='stopped'&&sampleCaptures===2&&sampled.length===2,
+        'Stopped runtime sampler does not capture');
+    check(true,'Runtime debug sampling qualified');
     check(true,'Runtime debug line submission qualified');
     requireNoEngineErrors('Runtime debug snapshot');
     check(true,'Runtime debug snapshot qualified');
@@ -561,7 +581,7 @@ async function run(){
     check(written[0]===undefined&&matchesPose(written[1],readback[1],1e-6,1e-7),'Compiled bridge excludes disabled body from batch');
     probes.forEach(handle=>world.destroyBody(handle));
     requireNoEngineErrors('Compiled bridge preflight');
-    qualifyDebugSnapshot();
+    await qualifyDebugSnapshot();
     const step=n=>{for(let i=0;i<n;i++)system.postUpdate(1/60+1e-8);};
     scene=new cc.Scene('Physics qualification');
     const floor=new cc.Node('Floor'),ball=new cc.Node('Ball');
