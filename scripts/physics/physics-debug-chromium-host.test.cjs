@@ -8,9 +8,10 @@ const {spawn}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const os=require('node:os');
 const {stripTypeScriptTypes}=require('node:module');
 const {ChromiumDebugPipe}=require('./physics-debug-chromium-pipe.cjs');
-const {readyExpression,injectionExpression}=require('./physics-debug-chromium-host.cjs');
+const {readyExpression,injectionExpression,stopRequested}=require('./physics-debug-chromium-host.cjs');
 
 test('private pipe fragmented replies, events, single flight and generic failure',async()=>{
     const input=new PassThrough(),output=new PassThrough();
@@ -47,7 +48,23 @@ test('credential injection checks exact top-level document and removes sink befo
     }
 });
 
-test('actual Chromium private-pipe host injects credentials and sends browser wire frames',{timeout:25000},async t=>{
+test('stop marker accepts only an empty regular file in an explicit directory',()=>{
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-debug-stop-test-'));
+    try{
+        const marker=path.join(dir,'stop');
+        assert.equal(stopRequested(marker),false);
+        assert.throws(()=>stopRequested('stop'),/Invalid browser stop marker/);
+        fs.mkdirSync(marker);
+        assert.throws(()=>stopRequested(marker),/Invalid browser stop marker/);
+        fs.rmdirSync(marker);
+        fs.writeFileSync(marker,'unexpected');
+        assert.throws(()=>stopRequested(marker),/Invalid browser stop marker/);
+        fs.writeFileSync(marker,'');
+        assert.equal(stopRequested(marker),true);
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+for(const managed of [false,true])test('actual Chromium private-pipe host frames and '+(managed?'marker':'signal')+' shutdown',{timeout:25000},async t=>{
     const chrome=process.env.COCOS_TEST_CHROME;
     assert.ok(chrome&&path.isAbsolute(chrome),'Explicit Chromium executable required');
     const base=path.join(__dirname,'../../cocos/physics-2d/framework');
@@ -92,10 +109,13 @@ test('actual Chromium private-pipe host injects credentials and sends browser wi
     const bytes=Buffer.alloc(54);
     bytes.write('CDB1');bytes.writeUInt16BE(server.address().port,4);
     Buffer.from(fixture.session,'hex').copy(bytes,6);token.copy(bytes,22);
-    const child=spawn(process.execPath,[path.join(__dirname,'physics-debug-chromium-host.cjs'),chrome,'--headless'],
-        {stdio:['pipe','ignore','ignore']});
+    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-debug-host-test-'));
+    const marker=path.join(directory,'stop');
+    const child=spawn(process.execPath,[path.join(__dirname,'physics-debug-chromium-host.cjs'),chrome,'--headless',
+        ...(managed?[marker]:[])],{stdio:['pipe','ignore','ignore']});
     const exit=once(child,'exit');
-    t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await exit;}});
+    t.after(async()=>{try{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await exit;}}
+        finally{fs.rmSync(directory,{recursive:true,force:true});}});
     child.stdin.end(bytes);
     let timer;
     try{
@@ -103,6 +123,6 @@ test('actual Chromium private-pipe host injects credentials and sends browser wi
             new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Browser frame deadline')),15000);})]);
     }finally{clearTimeout(timer);}
     assert.deepEqual(frames,[fixture,{...fixture,sequence:2,frame:{...fixture.frame,lines:[]}}]);
-    child.kill('SIGTERM');
+    if(managed)fs.writeFileSync(marker,'');else child.kill('SIGTERM');
     assert.deepEqual(await exit,[0,null]);
 });

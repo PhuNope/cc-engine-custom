@@ -3,6 +3,7 @@
 // storage, stdout/stderr or listening DevTools port. The page must be
 // explicitly staged by the caller and install a synchronous one-shot sink.
 const fs=require('node:fs/promises');
+const {lstatSync}=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {spawn}=require('node:child_process');
@@ -35,7 +36,7 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal}={}){
     if(!path.isAbsolute(chrome)||(await fs.stat(chrome)).isFile()===false)throw Error('Explicit Chromium executable required');
     const bootstrap=await createPhysicsDebugBootstrapReader(input);
     if(bootstrap.port===80)throw Error('Invalid browser debug port');
-    if(signal?.aborted)throw Error('Browser debug launch cancelled');
+    if(signal?.aborted)return; // Valid bootstrap consumed; no browser started.
     const page='http://127.0.0.1:'+bootstrap.port+'/';
     const profile=await fs.mkdtemp(path.join(os.tmpdir(),'cocos-physics-browser-'));
     let child,pipe,exited;
@@ -79,6 +80,10 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal}={}){
             const result=await Promise.race([exited,delay(100).then(()=>null)]);
             if(!result||result.code!==0)throw Error('Chromium debug host disconnected');
         }
+    }catch(error){
+        // Explicit cancellation can interrupt startup/CDP. Cleanup errors
+        // in finally still propagate and are never masked as success.
+        if(!signal?.aborted)throw error;
     }finally{
         signal?.removeEventListener('abort',abort);
         if(child){
@@ -87,23 +92,58 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal}={}){
             }
             pipe?.close();
             if(child.exitCode===null&&child.signalCode===null)child.kill();
-            await Promise.race([exited,delay(2000)]);
+            const result=await Promise.race([exited,delay(2000).then(()=>null)]);
+            if(!result)throw Error('Chromium direct child did not exit');
         }
         await fs.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
     }
 }
 
-module.exports={run,readyExpression,injectionExpression};
-if(require.main===module){
+// Optional local lifecycle signal from the trusted Rust owner. No file
+// content is read; an empty regular marker is the only accepted signal.
+// Not an authentication boundary against hostile local processes.
+function stopRequested(marker){
+    if(typeof marker!=='string'||!path.isAbsolute(marker)||path.basename(marker)!=='stop')
+        throw Error('Invalid browser stop marker');
+    const parent=lstatSync(path.dirname(marker));
+    if(!parent.isDirectory())throw Error('Invalid browser stop directory');
+    let info;
+    try{info=lstatSync(marker);}
+    catch(error){if(error.code==='ENOENT')return false;throw error;}
+    if(!info.isFile()||info.size!==0)throw Error('Invalid browser stop marker');
+    return true;
+}
+
+async function main(args,input){
+    const [chrome,mode,marker]=args;
+    if(!chrome||![2,3].includes(args.length)||!['--headless','--windowed'].includes(mode))
+        throw Error('Invalid browser host arguments');
     const controller=new AbortController();
-    process.once('SIGINT',()=>controller.abort());
-    process.once('SIGTERM',()=>controller.abort());
-    const [chrome,mode]=process.argv.slice(2);
-    if(!chrome||process.argv.length!==4||!['--headless','--windowed'].includes(mode)){
-        process.exitCode=1;
-    }else{
-        run(process.stdin,chrome,{headless:mode==='--headless',
-            noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',signal:controller.signal})
-            .catch(()=>{if(!controller.signal.aborted)process.exitCode=1;});
+    const abort=()=>controller.abort();
+    let timer,markerFailure=false;
+    const poll=()=>{
+        try{if(stopRequested(marker))abort();}
+        catch{markerFailure=true;abort();}
+    };
+    process.once('SIGINT',abort);
+    process.once('SIGTERM',abort);
+    try{
+        if(marker!==undefined){
+            // A stop requested immediately after spawn is valid too.
+            if(stopRequested(marker))abort();
+            else timer=setInterval(poll,25);
+        }
+        await run(input,chrome,{headless:mode==='--headless',
+            noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',signal:controller.signal});
+        if(markerFailure)throw Error('Browser stop marker failed');
+    }finally{
+        clearInterval(timer);
+        process.removeListener('SIGINT',abort);
+        process.removeListener('SIGTERM',abort);
     }
+}
+
+module.exports={run,readyExpression,injectionExpression,stopRequested};
+if(require.main===module){
+    main(process.argv.slice(2),process.stdin).catch(()=>{process.exitCode=1;});
 }
