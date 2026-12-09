@@ -4,3 +4,6 @@ Developer/CI fixture, not a shipping player. Invoke `node scripts/physics/debug-
 
 ## Producer preflight
 The local packager is resolved from the script directory; ccbuild from the Engine package root. `node --test scripts/physics/debug-preview/stage.test.mjs` checks CLI startup from an unrelated working directory without installing build dependencies or compiling WASM. The fixture sets gravity in game units (`-10 * PHYSICS_2D_PTM_RATIO`).
+
+## Rust acceptance
+Engine WASM CI passes the exact staged output via `COCOS_COMPILED_DEBUG_PREVIEW`, sets `COCOS_PHYSICS_DEBUG_ENGINE_ROOT`, `COCOS_PHYSICS_DEBUG_NODE` and `COCOS_TEST_CHROME`, and runs the pinned Editor `actual_compiled_wasm_chromium_roundtrip` ignored test explicitly. The Node qualification remains required. The Rust gate is not optional and uses actual compiled bytes. Acceptance pending the new CI run.
