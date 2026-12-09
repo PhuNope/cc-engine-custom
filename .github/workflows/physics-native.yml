@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c75847278fe4d47c3055b538b314c3dee57278e2
+          ref: 42b43eada001405fc9f727a643e606e427583c46
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -157,6 +157,14 @@ jobs:
           export COCOS_PHYSICS_DEBUG_NODE="$(command -v node)"
           test -f "$COCOS_COMPILED_DEBUG_PREVIEW/inventory.json"
           cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 infrastructure::physics_debug_browser_launcher::tests::actual_compiled_wasm_chromium_roundtrip -- --ignored --exact
+      - name: Actual compiled WASM debug preview through managed Rust worker
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_PHYSICS_DEBUG_ENGINE_ROOT="$GITHUB_WORKSPACE"
+          export COCOS_PHYSICS_DEBUG_NODE="$(command -v node)"
+          test -f "$COCOS_COMPILED_DEBUG_PREVIEW/inventory.json"
+          cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 infrastructure::physics_debug_worker::tests::actual_compiled_browser_worker_managed_roundtrip -- --ignored --exact
       - name: Export real solver through production Rust staged Web build
         run: |
           cargo +1.100.1 run --locked --manifest-path .physics-editor/Cargo.toml --features eframe/x11 --example export_physics_player -- "$RUNNER_TEMP/cocos-physics-player-project" "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256"

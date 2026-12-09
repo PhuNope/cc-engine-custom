@@ -7,3 +7,6 @@ The local packager is resolved from the script directory; ccbuild from the Engin
 
 ## Rust acceptance
 Engine WASM CI passes the exact staged output via `COCOS_COMPILED_DEBUG_PREVIEW`, sets `COCOS_PHYSICS_DEBUG_ENGINE_ROOT`, `COCOS_PHYSICS_DEBUG_NODE` and `COCOS_TEST_CHROME`, and runs the pinned Editor `actual_compiled_wasm_chromium_roundtrip` ignored test explicitly. The Node qualification remains required. The Rust gate is not optional and uses actual compiled bytes. Acceptance pending the new CI run.
+
+## Managed worker acceptance (2026-12-10)
+Engine WASM CI also explicitly invokes pinned Editor `actual_compiled_browser_worker_managed_roundtrip` after the direct receiver gate. It loads the same compiled inventory on the worker thread and invokes the actual Engine host CLI with managed stop. Latest-only observation must see connected empty sequence 3 and successful stop/join; earlier frames may be skipped by the observer. Direct receiver still verifies every frame and solver movement. New gate acceptance pending CI.
