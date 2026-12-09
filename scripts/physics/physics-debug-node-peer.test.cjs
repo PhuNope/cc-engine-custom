@@ -112,3 +112,78 @@ test('actual Node child accepts credentials exclusively through stdin and sends 
     assert.deepEqual(frames,[fixture]);
     assert.deepEqual(await exit,[0,null]);
 });
+
+test('actual Node sampled child sends moving origins and an empty replacement',{timeout:10000},async t=>{
+    const listener=await server(t);
+    const incoming=once(listener,'connection');
+    const child=spawn(process.execPath,[path.join(__dirname,'physics-debug-sampled-probe.cjs')],{stdio:['pipe','ignore','ignore']});
+    t.after(()=>child.kill());
+    const exit=once(child,'exit');
+    child.stdin.end(bootstrap(listener.address().port));
+    const [socket]=await incoming;
+    const frames=await receive(socket,3);
+    assert.deepEqual(frames.map(f=>f.sequence),[1,2,3]);
+    assert.ok(frames.every(f=>f.session===fixture.session&&f.version===1&&f.kind==='physics-debug-2d'
+        &&f.frame.version===1&&f.frame.units==='game-units'));
+    for(let i=0;i<2;i++){
+        const x=10*(i+1);
+        assert.deepEqual(frames[i].frame.lines,[
+            {from:{x:x-2,y:20},to:{x:x+2,y:20},role:'dynamic-origin'},
+            {from:{x,y:18},to:{x,y:22},role:'dynamic-origin'},
+        ]);
+    }
+    assert.deepEqual(frames[2].frame.lines,[]);
+    assert.deepEqual(await exit,[0,null]);
+});
+
+test('sampled child hold mode keeps latest geometry until explicit clear marker',{timeout:10000},async t=>{
+    const os=require('node:os');
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-debug-sample-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const marker=path.join(root,'clear');
+    const listener=await server(t);
+    const incoming=once(listener,'connection');
+    const child=spawn(process.execPath,[path.join(__dirname,'physics-debug-sampled-probe.cjs'),'--hold-until-stop',marker],{stdio:['pipe','ignore','ignore']});
+    t.after(()=>child.kill());
+    const exit=once(child,'exit');
+    child.stdin.end(bootstrap(listener.address().port));
+    const [socket]=await incoming;
+    // Keep one stream iterator for the whole connection. The one-shot
+    // receive helper would destroy the socket on early iterator return.
+    let buffer=Buffer.alloc(0),preamble=false,previous=0,nonempty=0,empty=0;
+    for await(const chunk of socket){
+        buffer=Buffer.concat([buffer,chunk]);
+        if(!preamble){
+            if(buffer.length<36)continue;
+            assert.equal(buffer.subarray(0,4).toString(),'CPD1');
+            assert.deepEqual(buffer.subarray(4,36),token);
+            buffer=buffer.subarray(36);preamble=true;
+        }
+        while(buffer.length>=4){
+            const length=buffer.readUInt32BE(0);
+            assert.ok(length>0&&length<=2*1024*1024);
+            if(buffer.length<length+4)break;
+            const packet=JSON.parse(buffer.subarray(4,4+length));
+            buffer=buffer.subarray(4+length);
+            assert.equal(packet.session,fixture.session);
+            assert.equal(packet.sequence,++previous);
+            if(packet.frame.lines.length){
+                assert.equal(empty,0);
+                assert.equal(packet.frame.lines.length,2);
+                nonempty++;
+                if(nonempty===2)fs.writeFileSync(marker,'');
+            }else{
+                assert.ok(nonempty>=2);
+                empty++;
+            }
+            if(empty===2){
+                child.kill();
+                break;
+            }
+        }
+        if(empty===2)break;
+    }
+    assert.equal(empty,2);
+    assert.ok(nonempty>=2);
+    await exit;
+});
