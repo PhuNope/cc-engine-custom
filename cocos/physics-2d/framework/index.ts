@@ -157,3 +157,6 @@ export type { Physics2DDebugPrimitive, Physics2DDebugSnapshot } from '../spec/ph
 export { buildPhysics2DDebugLineFrame, submitPhysics2DDebugSnapshot } from './physics-debug-lines';
 export type { Physics2DDebugLine, Physics2DDebugLineRole, Physics2DDebugLineFrame,
     Physics2DDebugLineOptions, Physics2DDebugLineSink } from './physics-debug-lines';
+
+export { encodePhysics2DDebugPacket, PHYSICS_DEBUG_WIRE_MAX_LINES,
+    PHYSICS_DEBUG_WIRE_MAX_BYTES, PHYSICS_DEBUG_WIRE_MAX_COORDINATE } from './physics-debug-wire';
