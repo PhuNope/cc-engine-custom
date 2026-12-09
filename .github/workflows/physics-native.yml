@@ -122,6 +122,13 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
       - name: Generate Engine debug info
         run: npm run build:debug-infos
+      - name: Stage compiled debug preview and qualify private-pipe WASM frames
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          output="$RUNNER_TEMP/cocos-compiled-debug-preview"
+          node scripts/physics/debug-preview/stage.mjs "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256" "$output"
+          node scripts/physics/debug-preview/qualify.mjs "$output"
       - name: Actual Engine scene graph and physics qualification
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
