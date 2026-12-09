@@ -166,3 +166,6 @@ export { createPhysics2DDebugStreamPreamble, encodePhysics2DDebugStreamFrame } f
 export { Physics2DDebugSampler } from './physics-debug-sampler';
 export type { Physics2DDebugCaptureSource, Physics2DDebugFrameSender, Physics2DDebugSamplingOptions,
     Physics2DDebugSamplingResult } from './physics-debug-sampler';
+
+export { Physics2DBrowserDebugPeer, PHYSICS_DEBUG_BROWSER_PATH } from './physics-debug-browser';
+export type { Physics2DBrowserDebugOptions } from './physics-debug-browser';

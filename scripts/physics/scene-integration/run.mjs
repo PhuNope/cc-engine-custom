@@ -112,9 +112,38 @@ try {
         +'<script type="module" src="/browser.mjs"></script>';
     let receive, reject;
     const resultPromise=new Promise((ok,fail)=>{receive=ok;reject=fail;});
+    const debugPackets=[];
     server=createServer(async(req,res)=>{
         try {
             const url=new URL(req.url,'http://127.0.0.1');
+            // Isolated CI endpoint, not a production Rust server or
+            // bootstrap implementation. Real Chromium fetch and WASM data.
+            if(req.method==='POST'&&req.url==='/__cocos_debug/physics-2d/v1/frame'){
+                const host='127.0.0.1:'+server.address().port;
+                assert.equal(req.headers.host,host);
+                assert.equal(req.headers.origin,'http://'+host);
+                assert.equal(req.headers.authorization,'Bearer '+'ab'.repeat(32));
+                assert.equal(req.headers['content-type'],'application/json');
+                assert.equal(req.headers.cookie,undefined);
+                assert.equal(req.headers.referer,undefined);
+                assert.ok(debugPackets.length<2);
+                let size=0;const chunks=[];
+                for await(const chunk of req){
+                    size+=chunk.length;
+                    assert.ok(size<=2*1024*1024);
+                    chunks.push(chunk);
+                }
+                const packet=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                assert.equal(packet.version,1);
+                assert.equal(packet.kind,'physics-debug-2d');
+                assert.equal(packet.session,'0123456789abcdef0123456789abcdef');
+                assert.equal(packet.sequence,debugPackets.length+1);
+                assert.equal(packet.frame.version,1);
+                assert.equal(packet.frame.units,'game-units');
+                assert.equal(packet.frame.lines.length,debugPackets.length===0?33:0);
+                debugPackets.push(packet);
+                res.writeHead(204,{'Cache-Control':'no-store'}).end();return;
+            }
             if(req.method==='POST'&&url.pathname==='/result'){
                 let size=0,body='';
                 for await(const chunk of req){size+=chunk.length;if(size>128*1024)throw Error('Result too large');body+=chunk.toString();}
@@ -176,6 +205,12 @@ try {
     assert.ok(result.checks.includes('Runtime debug snapshot qualified'),'Missing runtime debug snapshot qualification');
     assert.ok(result.checks.includes('Runtime debug line submission qualified'),'Missing runtime debug line submission qualification');
     assert.ok(result.checks.includes('Runtime debug sampling qualified'),'Missing runtime debug sampling qualification');
+    assert.ok(result.checks.includes('Runtime debug browser transport qualified'),'Missing runtime debug browser transport qualification');
+    assert.deepEqual(debugPackets.map(p=>p.sequence),[1,2]);
+    assert.equal(debugPackets[0].frame.lines.filter(l=>l.role==='sensor-outline').length,16);
+    assert.equal(debugPackets[0].frame.lines.filter(l=>l.role==='geometry-aabb').length,8);
+    assert.equal(debugPackets[0].frame.lines.filter(l=>l.role==='joint-link').length,1);
+    assert.deepEqual(debugPackets[1].frame.lines,[]);
     assert.ok(result.checks.includes('Startup delegate coalesces and does not create world'),'Missing settings startup qualification');
     assert.equal(wasmRequests,2,'Expected two explicit bounded WASM fetches (tamper probe and startup), no factory refetch');
     if(editorOutput){
