@@ -30,6 +30,10 @@ test('compiled preview CLI resolves local packager independently of cwd',async()
         assert.match(invalid.stderr,/Trusted manifest SHA-256 required/);
         assert.doesNotMatch(invalid.stderr,/MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND/);
         await assert.rejects(stat(output),{code:'ENOENT'});
+        const invalidMode=run([resolve(cwd,'missing-package'),'invalid-digest',output,resolve(cwd,'native'),'--unknown']);
+        assert.equal(invalidMode.status,1);
+        assert.match(invalidMode.stderr,/Invalid authored preview mode/);
+        await assert.rejects(stat(output),{code:'ENOENT'});
     }finally{
         await rm(cwd,{recursive:true,force:true});
     }
@@ -86,5 +90,11 @@ test('authored input is explicit native scene and verified solver settings',asyn
         await writeFile(resolve(root,'inventory.json'),JSON.stringify({version:1,files:['index.html','authored.scene']}));
         await writePreviewReceipt(root,'physics-debug-2d-authored-native');
         assert.equal(JSON.parse(await readFile(resolve(root,'receipt.json'))).kind,'physics-debug-2d-authored-native');
+        await rm(resolve(root,'receipt.json'));
+        await assert.rejects(writePreviewReceipt(root,'physics-debug-2d-authored-continuous'),/Missing continuous preview clock/);
+        await writeFile(resolve(root,'assets/preview-clock.mjs'),'clock');
+        await writeFile(resolve(root,'inventory.json'),JSON.stringify({version:1,files:['index.html','authored.scene','preview-clock.mjs']}));
+        await writePreviewReceipt(root,'physics-debug-2d-authored-continuous');
+        assert.equal(JSON.parse(await readFile(resolve(root,'receipt.json'))).kind,'physics-debug-2d-authored-continuous');
     }finally{await rm(root,{recursive:true,force:true});}
 });

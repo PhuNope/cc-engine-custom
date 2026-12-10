@@ -34,7 +34,7 @@ jobs:
           path: .physics-upstream/box3d
           persist-credentials: false
       - name: Compiled preview CLI resolution regression
-        run: node --test scripts/physics/debug-preview/stage.test.mjs
+        run: node --test scripts/physics/debug-preview/stage.test.mjs scripts/physics/debug-preview/preview-clock.test.mjs
       - name: Extract pinned core blobs and verify notices
         run: node scripts/physics/prepare-native-sources.cjs .physics-upstream/box2d .physics-upstream/box3d .physics-prepared
       - name: Verify source integrity regression cases
@@ -217,6 +217,13 @@ jobs:
           test -f "$COCOS_BOX2D_WASM_PACKAGE/manifest.json"
           test -n "$COCOS_BOX2D_WASM_MANIFEST_SHA256"
           cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 presentation::app::physics_debugger_ui_tests::actual_owned_authored_preview_build_and_association -- --ignored --exact
+      - name: Actual continuous authored physics preview through Chromium
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          output="$RUNNER_TEMP/cocos-continuous-debug-preview"
+          node scripts/physics/debug-preview/stage.mjs "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256" "$output" "$COCOS_PHYSICS_EDITOR_OUTPUT" --continuous
+          node scripts/physics/debug-preview/qualify.mjs "$output" --authored-continuous
       - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'

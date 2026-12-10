@@ -12,7 +12,7 @@ function validName(name){
 }
 
 export async function writePreviewReceipt(output,kind='physics-debug-2d-fixture'){
-    assert.ok(['physics-debug-2d-fixture','physics-debug-2d-authored-native'].includes(kind),'Invalid preview receipt kind');
+    assert.ok(['physics-debug-2d-fixture','physics-debug-2d-authored-native','physics-debug-2d-authored-continuous'].includes(kind),'Invalid preview receipt kind');
     const raw=await readFile(resolve(output,'inventory.json'));
     assert.ok(raw.length<=3*1024*1024,'Inventory budget');
     const inventory=JSON.parse(raw.toString('utf8'));
@@ -31,7 +31,8 @@ export async function writePreviewReceipt(output,kind='physics-debug-2d-fixture'
         total+=bytes.length;
         assets.push({path:name,sha256:digest(bytes)});
     }
-    if(kind==='physics-debug-2d-authored-native')assert.ok(seen.has('authored.scene'),'Missing authored scene');
+    if(kind!=='physics-debug-2d-fixture')assert.ok(seen.has('authored.scene'),'Missing authored scene');
+    if(kind==='physics-debug-2d-authored-continuous')assert.ok(seen.has('preview-clock.mjs'),'Missing continuous preview clock');
     const receipt={version:1,kind,inventory_sha256:digest(raw),assets};
     const bytes=JSON.stringify(receipt,null,2)+'\n';
     assert.ok(Buffer.byteLength(bytes)<=4*1024*1024,'Receipt metadata budget');

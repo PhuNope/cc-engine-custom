@@ -10,8 +10,10 @@ import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {run}=require('../physics-debug-chromium-host.cjs');
 const [output,mode]=process.argv.slice(2),chrome=process.env.COCOS_TEST_CHROME;
-assert.ok(mode===undefined||mode==='--authored-export-fixture','Invalid qualification mode');
-const authored=mode==='--authored-export-fixture';
+assert.ok(mode===undefined||['--authored-export-fixture','--authored-continuous'].includes(mode),'Invalid qualification mode');
+const continuous=mode==='--authored-continuous';
+const authored=mode!==undefined;
+const frameCount=continuous?8:3;
 assert.ok(output&&chrome,'Explicit staged output and Chromium required');
 const {version,files}=JSON.parse(await readFile(resolve(output,'inventory.json'),'utf8'));
 assert.equal(version,1);
@@ -48,11 +50,11 @@ const server=createServer(async(req,res)=>{
         for await(const chunk of req){length+=chunk.length;assert.ok(length<=2*1024*1024);chunks.push(chunk);}
         const packet=JSON.parse(Buffer.concat(chunks).toString('utf8'));
         assert.ok(packet.session===session&&packet.version===1&&packet.kind==='physics-debug-2d'
-            &&packet.sequence===frames.length+1&&frames.length<3
+            &&packet.sequence===frames.length+1&&frames.length<frameCount
             &&packet.frame.version===1&&packet.frame.units==='game-units');
         frames.push(packet.frame.lines);
         res.writeHead(204,{'Cache-Control':'no-store'}).end();
-        if(frames.length===3)done();
+        if(frames.length===frameCount)done();
     }catch{res.destroy();fail(Error('Compiled preview HTTP qualification failed'));}
 });
 await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
@@ -84,15 +86,22 @@ try{
             return (origins[0].from.x+origins[0].to.x)/2;
         };
         assert.ok(Math.abs(dynamicCenter(frames[0])-64)<1,'Expected exported Mover position');
-        assert.ok(Math.abs(dynamicCenter(frames[1])-dynamicCenter(frames[0]))>1e-5,'Authored body did not move');
+        const first=dynamicCenter(frames[0]);
+        if(continuous){
+            const positions=frames.map(dynamicCenter);
+            assert.ok(positions.slice(1).some(x=>Math.abs(x-first)>1e-5),'Continuous authored body did not move');
+            assert.ok(positions.slice(3).some((x,i)=>Math.abs(x-positions[i+2])>1e-5),'No later continuous body motion');
+        }else{
+            assert.ok(Math.abs(dynamicCenter(frames[1])-first)>1e-5,'Authored body did not move');
+        }
         assert.equal(sceneRequests,1);
     }else{
         assert.ok(centerY(frames[1])<centerY(frames[0])-1,'Native body did not move');
         assert.equal(sceneRequests,0);
     }
-    assert.deepEqual(frames[2],[]);
+    if(!continuous)assert.deepEqual(frames[2],[]);
     assert.equal(wasmRequests,1);
-    console.log('Compiled WASM preview: three private-bootstrap frames qualified');
+    console.log(`Compiled WASM preview: ${frameCount} private-bootstrap frames qualified`);
 }finally{
     clearTimeout(timer);controller.abort();
     try{await host;}finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));}
