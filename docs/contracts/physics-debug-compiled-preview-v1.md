@@ -19,3 +19,5 @@ Engine WASM CI pins the Editor receipt test commit and additionally runs `actual
 
 ## Authored native mode (2026-12-10)
 See `physics-debug-authored-preview-v1.md`: separate explicit native export producer, kind and browser entry. Existing fixture stays unchanged. New Node actual Rust export gate pending; current typed fixture loader rejects authored kind until dedicated handoff.
+
+Actual authored native worker qualification (2026-12-10): WASM CI reuses the existing authored stage and Rust export with Editor pinned to the authored worker integration test. Node oracle checks all frames; Rust gate independently checks native bytes, receipt, observed geometry, clear, managed stop and join. New acceptance pending.
