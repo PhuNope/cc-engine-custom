@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 91f8b11bef0fcafcbac776cfadbdd943703d61a6
+          ref: 233576289c1a9484394a50f491186bff4591705a
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -200,6 +200,14 @@ jobs:
           test -f "$COCOS_AUTHORED_DEBUG_PREVIEW/receipt.json"
           test -f "$COCOS_PHYSICS_EDITOR_OUTPUT/scenes/current.cocos.scene"
           cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 infrastructure::physics_debug_worker::tests::actual_authored_trusted_preview_worker_roundtrip -- --ignored --exact
+      - name: Actual authored preview through EditorApp association and reservation
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_PHYSICS_DEBUG_ENGINE_ROOT="$GITHUB_WORKSPACE"
+          export COCOS_PHYSICS_DEBUG_NODE="$(command -v node)"
+          test -f "$COCOS_AUTHORED_DEBUG_PREVIEW/receipt.json"
+          cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 presentation::app::physics_debugger_ui_tests::actual_authored_preview_app_association_and_reservation -- --ignored --exact
       - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
