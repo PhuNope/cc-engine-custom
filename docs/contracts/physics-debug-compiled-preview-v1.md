@@ -13,3 +13,6 @@ Engine WASM CI also explicitly invokes pinned Editor `actual_compiled_browser_wo
 
 ## Fixture receipt v1 (2026-12-10)
 Producer now writes `receipt.json` last beside inventory; see `physics-debug-preview-receipt-v1.md`. SHA-256 covers exact inventory and asset bytes. Typed Editor launch verifies the receipt; older explicit inventory-only qualification remains supported. Not a production scene identity or signature. Actual receipt-qualified worker gate pending.
+
+## Actual typed receipt qualification (2026-12-10)
+Engine WASM CI pins the Editor receipt test commit and additionally runs `actual_receipted_trusted_preview_worker_roundtrip` against the same staged output. Both mirrored receipt and stop contracts must match; the typed worker verifies receipt, starts the host, observes required clear frame and managed stop/join. Existing direct receiver and inventory-only worker qualification remain required. CI-only sandbox opt-in is compiled out of production Editor builds. New gate acceptance pending.
