@@ -6,6 +6,7 @@ import {dirname,resolve,relative,sep} from 'node:path';
 import {mkdir,readdir,lstat,readFile,writeFile,rm,copyFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {writePreviewReceipt} from './receipt.mjs';
+import {readAuthoredInput} from './authored-input.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const engine=resolve(here,'../../..');
 const require=createRequire(resolve(engine,'package.json'));
@@ -32,7 +33,7 @@ async function inventory(root){
     await visit(root);
     return names.sort();
 }
-async function stage(packageRoot,digest,output){
+async function stage(packageRoot,digest,output,authoredExport){
     const {files}=verifyPackage(packageRoot,digest);
     // verifyPackage authenticates the raw manifest; recheck the copy below
     // against the independently supplied digest before staging it.
@@ -40,6 +41,7 @@ async function stage(packageRoot,digest,output){
     const {createHash}=await import('node:crypto');
     assert.equal(createHash('sha256').update(raw).digest('hex'),digest);
     files.set('manifest.json',raw);
+    const authored=authoredExport?await readAuthoredInput(authoredExport,digest):null;
     await mkdir(output); // never overwrite an existing directory
     try{
         const root=resolve(output,'assets'),out=resolve(root,'engine');
@@ -63,14 +65,16 @@ async function stage(packageRoot,digest,output){
         await mkdir(resolve(root,'solver'));
         for(const [name,bytes] of files)await writeFile(resolve(root,'solver',name),bytes,{flag:'wx'});
         await writeFile(resolve(root,'index.html'),html,{flag:'wx'});
-        await writeFile(resolve(root,'config.json'),JSON.stringify({entry,manifestSha256:digest}),{flag:'wx'});
-        await copyFile(resolve(here,'browser.mjs'),resolve(root,'browser.mjs'));
+        const config=authored?{entry,physics:authored.physics}:{entry,manifestSha256:digest};
+        await writeFile(resolve(root,'config.json'),JSON.stringify(config),{flag:'wx'});
+        if(authored)await writeFile(resolve(root,'authored.scene'),authored.scene,{flag:'wx'});
+        await copyFile(resolve(here,authored?'authored-browser.mjs':'browser.mjs'),resolve(root,'browser.mjs'));
         const names=await inventory(root);
         assert.ok(names.includes(entry.slice(1))&&Object.values(aliases).every(v=>names.includes(v.slice(1))),'Missing compiled module');
         await writeFile(resolve(output,'inventory.json'),JSON.stringify({version:1,files:names},null,2)+'\n',{flag:'wx'});
-        await writePreviewReceipt(output); // completion metadata written last
+        await writePreviewReceipt(output,authored?'physics-debug-2d-authored-native':'physics-debug-2d-fixture'); // completion metadata written last
     }catch(error){await rm(output,{recursive:true,force:true});throw error;}
 }
-const [packageRoot,digest,output]=process.argv.slice(2);
-assert.equal(process.argv.length,5,'Usage: stage.mjs <verified-package> <trusted-digest> <new-output>');
-await stage(resolve(packageRoot),digest,resolve(output));
+const [packageRoot,digest,output,authoredExport]=process.argv.slice(2);
+assert.ok(process.argv.length===5||process.argv.length===6,'Usage: stage.mjs <verified-package> <trusted-digest> <new-output> [native-export-dir]');
+await stage(resolve(packageRoot),digest,resolve(output),authoredExport?resolve(authoredExport):null);

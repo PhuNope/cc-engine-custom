@@ -16,3 +16,6 @@ Producer now writes `receipt.json` last beside inventory; see `physics-debug-pre
 
 ## Actual typed receipt qualification (2026-12-10)
 Engine WASM CI pins the Editor receipt test commit and additionally runs `actual_receipted_trusted_preview_worker_roundtrip` against the same staged output. Both mirrored receipt and stop contracts must match; the typed worker verifies receipt, starts the host, observes required clear frame and managed stop/join. Existing direct receiver and inventory-only worker qualification remain required. CI-only sandbox opt-in is compiled out of production Editor builds. New gate acceptance pending.
+
+## Authored native mode (2026-12-10)
+See `physics-debug-authored-preview-v1.md`: separate explicit native export producer, kind and browser entry. Existing fixture stays unchanged. New Node actual Rust export gate pending; current typed fixture loader rejects authored kind until dedicated handoff.

@@ -9,7 +9,9 @@ import {Readable} from 'node:stream';
 import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {run}=require('../physics-debug-chromium-host.cjs');
-const [output]=process.argv.slice(2),chrome=process.env.COCOS_TEST_CHROME;
+const [output,mode]=process.argv.slice(2),chrome=process.env.COCOS_TEST_CHROME;
+assert.ok(mode===undefined||mode==='--authored-export-fixture','Invalid qualification mode');
+const authored=mode==='--authored-export-fixture';
 assert.ok(output&&chrome,'Explicit staged output and Chromium required');
 const {version,files}=JSON.parse(await readFile(resolve(output,'inventory.json'),'utf8'));
 assert.equal(version,1);
@@ -22,7 +24,7 @@ for(const name of files){
     assets.set(name==='index.html'?'/':'/'+name,bytes);
 }
 const session=randomBytes(16).toString('hex'),token=randomBytes(32);
-const frames=[];let wasmRequests=0;
+const frames=[];let wasmRequests=0,sceneRequests=0;
 let done,fail;
 const result=new Promise((ok,no)=>{done=ok;fail=no;});result.catch(()=>{});
 const mime={'.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json'};
@@ -34,6 +36,7 @@ const server=createServer(async(req,res)=>{
             const bytes=assets.get(req.url);
             if(!bytes){res.writeHead(404).end();return;}
             if(req.url.endsWith('.wasm'))wasmRequests++;
+            if(req.url==='/authored.scene')sceneRequests++;
             res.writeHead(200,{'Content-Type':req.url==='/'?'text/html':mime[extname(req.url)]||'application/octet-stream',
                 'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}).end(bytes);
             return;
@@ -71,7 +74,22 @@ try{
         assert.ok(origins.every(l=>[l.from.x,l.from.y,l.to.x,l.to.y].every(Number.isFinite)));
         return (origins[0].from.y+origins[0].to.y)/2;
     };
-    assert.ok(centerY(frames[1])<centerY(frames[0])-1,'Native body did not move');
+    if(authored){
+        const dynamicCenter=lines=>{
+            assert.ok(lines.length>22&&lines.length<=8192);
+            assert.equal(lines.filter(l=>l.role==='joint-link').length,1);
+            const origins=lines.filter(l=>l.role==='dynamic-origin');
+            assert.equal(origins.length,2);
+            assert.ok(lines.every(l=>[l.from.x,l.from.y,l.to.x,l.to.y].every(Number.isFinite)));
+            return (origins[0].from.x+origins[0].to.x)/2;
+        };
+        assert.ok(Math.abs(dynamicCenter(frames[0])-64)<1,'Expected exported Mover position');
+        assert.ok(Math.abs(dynamicCenter(frames[1])-dynamicCenter(frames[0]))>1e-5,'Authored body did not move');
+        assert.equal(sceneRequests,1);
+    }else{
+        assert.ok(centerY(frames[1])<centerY(frames[0])-1,'Native body did not move');
+        assert.equal(sceneRequests,0);
+    }
     assert.deepEqual(frames[2],[]);
     assert.equal(wasmRequests,1);
     console.log('Compiled WASM preview: three private-bootstrap frames qualified');

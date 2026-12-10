@@ -1,0 +1,59 @@
+// Bounded native SceneAsset physics-only preview. No game scripts,
+// renderer, input, asset resolution or production Director loop.
+import createModule from '/solver/cocos-box2d-wasm-host.mjs';
+const configResponse=await fetch('/config.json');
+if(!configResponse.ok)throw Error('Missing authored config');
+const config=await configResponse.json();
+const cc=await import(config.entry);
+const check=(value,label)=>{if(!value)throw Error(label);};
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function simulate(options){
+    const peer=new cc.Physics2DBrowserDebugPeer(options,(url,init)=>fetch(url,init));
+    let sampler,scene,asset;
+    const originalError=console.error;
+    let lifecycleError=false;
+    console.error=(...args)=>{lifecycleError=true;originalError.apply(console,args);};
+    try{
+        cc._resetDebugSetting(cc.DebugMode.ERROR);
+        const physics=config.physics;
+        await cc.settings.init('',{physics:{...physics,box2DWasm:{
+            ...physics.box2DWasm,baseUrl:new URL('/solver/',location.href).href}}});
+        cc.installBox2DWasmStartup({factory:createModule,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
+        await cc.game.onPreSubsystemInitDelegate.dispatch();
+        cc.PhysicsSystem2D.constructAndRegister();
+        const system=cc.PhysicsSystem2D.instance;
+        check(system.physicsWorld instanceof cc.Box2DPhysicsWorld,'Expected Box2D world');
+        system.gravity=new cc.Vec2(0,-10*cc.PHYSICS_2D_PTM_RATIO);
+        const response=await fetch('/authored.scene');
+        check(response.ok,'Missing authored scene');
+        const details=new cc.Details();
+        asset=cc.deserialize(await response.text(),details,{
+            reportMissingClass:()=>{throw Error('Unknown serialized class');},
+        });
+        check(asset instanceof cc.SceneAsset&&asset.validate()&&details.uuidList.length===0,
+            'Unsupported native scene or unresolved asset dependency');
+        scene=asset.scene;
+        scene._load();cc.director._nodeActivator.activateNode(scene,true);
+        cc.director._compScheduler.startPhase();
+        check(!lifecycleError,'Authored scene activation error');
+        sampler=new cc.Physics2DDebugSampler(system,peer,{samplesPerSecond:10,maxPrimitives:4096,maxLines:8192});
+        check(await sampler.tick(performance.now())==='sent','Initial frame');
+        for(let i=0;i<30;i++)system.postUpdate(1/60+1e-8);
+        check(!lifecycleError,'Authored scene step error');
+        await delay(120);
+        check(await sampler.tick(performance.now())==='sent','Stepped frame');
+        scene.destroy();cc.CCObject._deferredDestroy();scene=undefined;
+        asset.destroy();cc.CCObject._deferredDestroy();asset=undefined;
+        check(!lifecycleError,'Authored scene teardown error');
+        await delay(120);
+        check(await sampler.tick(performance.now())==='sent','Clear frame');
+    }finally{
+        sampler?.stop();peer.close();
+        if(scene){scene.destroy();cc.CCObject._deferredDestroy();}
+        if(asset){asset.destroy();cc.CCObject._deferredDestroy();}
+        console.error=originalError;
+    }
+}
+globalThis.__cocosAcceptPhysicsDebugBootstrap=options=>{
+    void simulate(options).catch(()=>{document.body.dataset.previewFailed='true';});
+};

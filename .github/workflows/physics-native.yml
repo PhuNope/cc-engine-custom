@@ -183,6 +183,13 @@ jobs:
           test -f "$output/native-prefabs/AllJoints.prefab"
           test -f "$output/native-prefabs/CollisionPairs.prefab"
           echo "COCOS_PHYSICS_EDITOR_OUTPUT=$output" >> "$GITHUB_ENV"
+      - name: Stage authored Rust native scene physics preview and qualify frames
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          output="$RUNNER_TEMP/cocos-authored-debug-preview"
+          node scripts/physics/debug-preview/stage.mjs "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256" "$output" "$COCOS_PHYSICS_EDITOR_OUTPUT"
+          node scripts/physics/debug-preview/qualify.mjs "$output" --authored-export-fixture
       - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'

@@ -11,7 +11,8 @@ function validName(name){
         &&name.split('/').every(part=>part!=='.'&&part!=='..'&&/^[A-Za-z0-9_.-]+$/.test(part));
 }
 
-export async function writePreviewReceipt(output){
+export async function writePreviewReceipt(output,kind='physics-debug-2d-fixture'){
+    assert.ok(['physics-debug-2d-fixture','physics-debug-2d-authored-native'].includes(kind),'Invalid preview receipt kind');
     const raw=await readFile(resolve(output,'inventory.json'));
     assert.ok(raw.length<=3*1024*1024,'Inventory budget');
     const inventory=JSON.parse(raw.toString('utf8'));
@@ -30,7 +31,8 @@ export async function writePreviewReceipt(output){
         total+=bytes.length;
         assets.push({path:name,sha256:digest(bytes)});
     }
-    const receipt={version:1,kind:'physics-debug-2d-fixture',inventory_sha256:digest(raw),assets};
+    if(kind==='physics-debug-2d-authored-native')assert.ok(seen.has('authored.scene'),'Missing authored scene');
+    const receipt={version:1,kind,inventory_sha256:digest(raw),assets};
     const bytes=JSON.stringify(receipt,null,2)+'\n';
     assert.ok(Buffer.byteLength(bytes)<=4*1024*1024,'Receipt metadata budget');
     await writeFile(resolve(output,'receipt.json'),bytes,{flag:'wx'});

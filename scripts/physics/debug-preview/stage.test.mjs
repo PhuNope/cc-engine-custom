@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtemp,rm,stat,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {writePreviewReceipt} from './receipt.mjs';
+import {readAuthoredInput} from './authored-input.mjs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -59,4 +60,31 @@ test('receipt hashes exact inventory and asset bytes; refuses overwrite and inco
         await assert.rejects(writePreviewReceipt(output),{code:'ENOENT'});
         await assert.rejects(stat(file),{code:'ENOENT'});
     }finally{await rm(output,{recursive:true,force:true});}
+});
+
+test('authored input is explicit native scene and verified solver settings',async()=>{
+    const root=await mkdtemp(resolve(tmpdir(),'cocos-authored-preview-'));
+    try{
+        await mkdir(resolve(root,'scenes'));
+        const scene=Buffer.from('[{"__type__":"cc.SceneAsset"}]');
+        const digest='a'.repeat(64);
+        const settings={physics:{backend2D:'cocos.box2d-v3-components',collisionMatrix:Object.fromEntries(Array.from({length:32},(_,i)=>[i,0])),
+            box2DWasm:{baseUrl:'./physics/',expectedManifestSha256:digest,capacity:48,solverSubsteps:4,timeoutMs:30000}}};
+        await writeFile(resolve(root,'scenes/current.cocos.scene'),scene);
+        await writeFile(resolve(root,'physics-settings.json'),JSON.stringify(settings));
+        const loaded=await readAuthoredInput(root,digest);
+        assert.deepEqual(loaded.scene,scene);
+        assert.equal(loaded.physics.box2DWasm.expectedManifestSha256,digest);
+        assert.equal(loaded.physics.box2DWasm.baseUrl,undefined);
+        await assert.rejects(readAuthoredInput(root,'b'.repeat(64)),/settings mismatch/);
+        settings.physics.collisionMatrix[31]=-1;
+        await writeFile(resolve(root,'physics-settings.json'),JSON.stringify(settings));
+        await assert.rejects(readAuthoredInput(root,digest),/collision matrix/);
+        await mkdir(resolve(root,'assets'));
+        await writeFile(resolve(root,'assets/index.html'),'preview');
+        await writeFile(resolve(root,'assets/authored.scene'),scene);
+        await writeFile(resolve(root,'inventory.json'),JSON.stringify({version:1,files:['index.html','authored.scene']}));
+        await writePreviewReceipt(root,'physics-debug-2d-authored-native');
+        assert.equal(JSON.parse(await readFile(resolve(root,'receipt.json'))).kind,'physics-debug-2d-authored-native');
+    }finally{await rm(root,{recursive:true,force:true});}
 });
