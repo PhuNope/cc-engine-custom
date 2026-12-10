@@ -366,3 +366,7 @@ Engine d4745f2 CI 48506143782/48506143788 passed all jobs including owned build-
 
 
 Contract compatibility correction: keep mirrored finite authored and receipt v1 documents byte-identical to pinned Editor; continuous candidate has its own `docs/contracts/physics-debug-authored-continuous-v1.md`. No runtime change. The previous continuous candidate commit's CI may be superseded; inspect this revision's gates.
+
+
+## PH2d.5.3c.4g.12c — Actual Rust continuous owned-preview qualification (2026-12-10)
+Engine 253d2e2 CI 48510605932/48510606097 all passed, including actual eight-frame continuous Chromium oracle. Editor 5170be2 Verify 48509508983 all passed including Asset Smoke; root cause of prior flake unproven. Pin Editor 1c6cadc321cb47e2255691d04bbb79bb4eb18c9f (draft PR #3, Verify 48512205507 in progress), compare mirrored continuous contract and invoke mandatory actual_owned_continuous_physics_preview after the Node oracle. Additional independent owned compilation exercises the explicit mode, exact receipt/config/native scene/settings/solver verification, sequence >=8 with motion, scene association/edit/restore, Stop/clear/join/reservation, unchanged project output/history. Rust continuous worker adds cooperative 15-minute runtime cap; not a hard OS cleanup deadline. Finite gates and Node oracle retained, no retry or auth/idle deadline changes. Toolbar remains finite until new gate acceptance. New CI pending, no local Rust/Chromium run, no graceful in-page clear, Pause/Resume or production Play Mode. No dependency/tag/release, Dashboard unchanged.

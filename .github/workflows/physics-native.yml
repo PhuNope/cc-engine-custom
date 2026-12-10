@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 625ad9f3a590ce3478b3a7c48b5964e2e31a21f9
+          ref: 1c6cadc321cb47e2255691d04bbb79bb4eb18c9f
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -224,6 +224,16 @@ jobs:
           output="$RUNNER_TEMP/cocos-continuous-debug-preview"
           node scripts/physics/debug-preview/stage.mjs "$COCOS_BOX2D_WASM_PACKAGE" "$COCOS_BOX2D_WASM_MANIFEST_SHA256" "$output" "$COCOS_PHYSICS_EDITOR_OUTPUT" --continuous
           node scripts/physics/debug-preview/qualify.mjs "$output" --authored-continuous
+      - name: Actual continuous owned preview through Rust EditorApp
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_PHYSICS_DEBUG_ENGINE_ROOT="$GITHUB_WORKSPACE"
+          export COCOS_PHYSICS_DEBUG_NODE="$(command -v node)"
+          test -f "$COCOS_BOX2D_WASM_PACKAGE/manifest.json"
+          test -n "$COCOS_BOX2D_WASM_MANIFEST_SHA256"
+          diff -u docs/contracts/physics-debug-authored-continuous-v1.md .physics-editor/docs/contracts/physics-debug-authored-continuous-v1.md
+          cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 presentation::app::physics_debugger_ui_tests::actual_owned_continuous_physics_preview -- --ignored --exact
       - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
