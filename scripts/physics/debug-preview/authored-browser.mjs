@@ -10,8 +10,8 @@ const check=(value,label)=>{if(!value)throw Error(label);};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function simulate(options){
     const peer=new cc.Physics2DBrowserDebugPeer(options,(url,init)=>fetch(url,init));
-    let sampler,scene,asset,leaving=false;
-    const leave=()=>{leaving=true;sampler?.stop();peer.close();};
+    let sampler,scene,asset,control,leaving=false;
+    const leave=()=>{leaving=true;sampler?.stop();control?.close();peer.close();};
     addEventListener('pagehide',leave,{once:true});
     const originalError=console.error;
     let lifecycleError=false;
@@ -41,7 +41,13 @@ async function simulate(options){
         check(!lifecycleError,'Authored scene activation error');
         sampler=new cc.Physics2DDebugSampler(system,peer,{samplesPerSecond:10,maxPrimitives:4096,maxLines:8192});
         check(await sampler.tick(performance.now())==='sent','Initial frame');
-        if(config.mode==='continuous'){
+        if(config.mode==='continuous'||config.mode==='continuous-playback'){
+            if(config.mode==='continuous-playback'){
+                const {BrowserPlaybackPeer}=await import('/playback-peer.mjs');
+                if(leaving)return;
+                control=new BrowserPlaybackPeer(options,(url,init)=>fetch(url,init));
+            }
+            let nextPoll=0;
             const playback=new PreviewPlayback(performance.now(),dt=>{
                 system.postUpdate(dt+1e-8);
                 check(!lifecycleError,'Authored scene step error');
@@ -55,6 +61,12 @@ async function simulate(options){
                 playback.tick(now);
                 check(!lifecycleError,'Authored scene step error');
                 await sampler.tick(now);
+                // Poll at most 10Hz, after geometry and before the next tick.
+                // Await the complete execution ACK; no parallel sends or debt.
+                if(control&&!leaving&&performance.now()>=nextPoll){
+                    await control.exchange(playback,()=>performance.now());
+                    nextPoll=performance.now()+100;
+                }
             }
             return;
         }
@@ -70,7 +82,7 @@ async function simulate(options){
         check(await sampler.tick(performance.now())==='sent','Clear frame');
     }finally{
         removeEventListener('pagehide',leave);
-        sampler?.stop();peer.close();
+        sampler?.stop();control?.close();peer.close();
         if(scene){scene.destroy();cc.CCObject._deferredDestroy();}
         if(asset){asset.destroy();cc.CCObject._deferredDestroy();}
         console.error=originalError;

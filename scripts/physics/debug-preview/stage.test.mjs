@@ -34,6 +34,10 @@ test('compiled preview CLI resolves local packager independently of cwd',async()
         assert.equal(invalidMode.status,1);
         assert.match(invalidMode.stderr,/Invalid authored preview mode/);
         await assert.rejects(stat(output),{code:'ENOENT'});
+        const playback=run([resolve(cwd,'missing-package'),'invalid-digest',output,resolve(cwd,'native'),'--playback']);
+        assert.equal(playback.status,1);
+        assert.match(playback.stderr,/Trusted manifest SHA-256 required/);
+        await assert.rejects(stat(output),{code:'ENOENT'});
     }finally{
         await rm(cwd,{recursive:true,force:true});
     }
@@ -97,4 +101,30 @@ test('authored input is explicit native scene and verified solver settings',asyn
         await writePreviewReceipt(root,'physics-debug-2d-authored-continuous');
         assert.equal(JSON.parse(await readFile(resolve(root,'receipt.json'))).kind,'physics-debug-2d-authored-continuous');
     }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('playback receipt is distinct and requires capability modules and matching config',async()=>{
+    const output=await mkdtemp(resolve(tmpdir(),'cocos-playback-receipt-'));
+    try{
+        const root=resolve(output,'assets'),receipt=resolve(output,'receipt.json');
+        await mkdir(root);
+        const files=['index.html','authored.scene','preview-clock.mjs','config.json'];
+        for(const name of files)await writeFile(resolve(root,name),'fixture');
+        const inventory=()=>writeFile(resolve(output,'inventory.json'),JSON.stringify({version:1,files}));
+        await inventory();
+        const kind='physics-debug-2d-authored-playback';
+        await assert.rejects(writePreviewReceipt(output,kind),/Missing playback capability/);
+        files.push('playback-peer.mjs');await inventory();
+        await writeFile(resolve(root,'playback-peer.mjs'),'');
+        await assert.rejects(writePreviewReceipt(output,kind),/Empty playback capability/);
+        await writeFile(resolve(root,'playback-peer.mjs'),'export {};');
+        await writeFile(resolve(root,'config.json'),JSON.stringify({mode:'continuous'}));
+        await assert.rejects(writePreviewReceipt(output,kind),/Playback config mode mismatch/);
+        await assert.rejects(writePreviewReceipt(output,'physics-debug-2d-authored-continuous'),/Unexpected playback capability/);
+        await assert.rejects(stat(receipt),{code:'ENOENT'});
+        await writeFile(resolve(root,'config.json'),JSON.stringify({mode:'continuous-playback'}));
+        await writePreviewReceipt(output,kind);
+        assert.equal(JSON.parse(await readFile(receipt)).kind,kind);
+    }finally{await rm(output,{recursive:true,force:true});}
 });
