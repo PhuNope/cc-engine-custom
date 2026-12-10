@@ -1,7 +1,7 @@
 // Bounded native SceneAsset physics-only preview. No game scripts,
 // renderer, input, asset resolution or production Director loop.
 import createModule from '/solver/cocos-box2d-wasm-host.mjs';
-import {PreviewClock} from '/preview-clock.mjs';
+import {PreviewPlayback} from '/preview-clock.mjs';
 const configResponse=await fetch('/config.json');
 if(!configResponse.ok)throw Error('Missing authored config');
 const config=await configResponse.json();
@@ -42,14 +42,17 @@ async function simulate(options){
         sampler=new cc.Physics2DDebugSampler(system,peer,{samplesPerSecond:10,maxPrimitives:4096,maxLines:8192});
         check(await sampler.tick(performance.now())==='sent','Initial frame');
         if(config.mode==='continuous'){
-            const clock=new PreviewClock(performance.now());
+            const playback=new PreviewPlayback(performance.now(),dt=>{
+                system.postUpdate(dt+1e-8);
+                check(!lifecycleError,'Authored scene step error');
+            });
             // One awaited sample at a time. Time spent in HTTP or a stalled
             // browser is bounded by the clock, never queued as unbounded steps.
             while(!leaving){
                 await delay(16);
                 if(leaving)break;
                 const now=performance.now();
-                clock.advance(now,dt=>system.postUpdate(dt+1e-8));
+                playback.tick(now);
                 check(!lifecycleError,'Authored scene step error');
                 await sampler.tick(now);
             }
