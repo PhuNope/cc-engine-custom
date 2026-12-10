@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {dirname,resolve,relative,sep} from 'node:path';
 import {mkdir,readdir,lstat,readFile,writeFile,rm,copyFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {writePreviewReceipt} from './receipt.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const engine=resolve(here,'../../..');
 const require=createRequire(resolve(engine,'package.json'));
@@ -67,6 +68,7 @@ async function stage(packageRoot,digest,output){
         const names=await inventory(root);
         assert.ok(names.includes(entry.slice(1))&&Object.values(aliases).every(v=>names.includes(v.slice(1))),'Missing compiled module');
         await writeFile(resolve(output,'inventory.json'),JSON.stringify({version:1,files:names},null,2)+'\n',{flag:'wx'});
+        await writePreviewReceipt(output); // completion metadata written last
     }catch(error){await rm(output,{recursive:true,force:true});throw error;}
 }
 const [packageRoot,digest,output]=process.argv.slice(2);

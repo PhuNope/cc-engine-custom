@@ -10,3 +10,6 @@ Engine WASM CI passes the exact staged output via `COCOS_COMPILED_DEBUG_PREVIEW`
 
 ## Managed worker acceptance (2026-12-10)
 Engine WASM CI also explicitly invokes pinned Editor `actual_compiled_browser_worker_managed_roundtrip` after the direct receiver gate. It loads the same compiled inventory on the worker thread and invokes the actual Engine host CLI with managed stop. Latest-only observation must see connected empty sequence 3 and successful stop/join; earlier frames may be skipped by the observer. Direct receiver still verifies every frame and solver movement. New gate acceptance pending CI.
+
+## Fixture receipt v1 (2026-12-10)
+Producer now writes `receipt.json` last beside inventory; see `physics-debug-preview-receipt-v1.md`. SHA-256 covers exact inventory and asset bytes. Typed Editor launch verifies the receipt; older explicit inventory-only qualification remains supported. Not a production scene identity or signature. Actual receipt-qualified worker gate pending.
