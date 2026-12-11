@@ -47,6 +47,15 @@ async function readCommand(response){
     return packet;
 }
 
+// Only locally selected fixed labels survive failure. Never forward raw
+// exceptions or response data from the fetch/solver implementation.
+export class PlaybackExchangeError extends Error {
+    constructor(phase){
+        super('Playback exchange failed');
+        this.phase=phase;
+    }
+}
+
 export class BrowserPlaybackPeer {
     #endpoint;
     #session;
@@ -75,18 +84,22 @@ export class BrowserPlaybackPeer {
         this.#active=controller;
         // Bound the whole poll/apply/ack exchange, not each leg separately.
         const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);
+        let phase='poll-request';
         try{
             const poll=await this.#request({version:1,kind:'physics-playback-poll',session:this.#session},controller);
             if(poll.status===204){
-                this.#empty(poll);
+                phase='poll-empty';
+                await this.#empty(poll,controller);
                 return null;
             }
             if(poll.status!==200)throw Error('Invalid playback poll status');
+            phase='command-decode';
             const command=await readCommand(poll);
             this.#ensureActive(controller);
             if(command.session!==this.#session||!Number.isInteger(command.sequence)
                 ||command.sequence!==this.#sequence+1||command.sequence>MAX_SEQUENCE)
                 throw Error('Invalid playback command sequence');
+            phase='command-apply';
             const before=playback.snapshot();
             const after=playback.apply(command.command,now());
             const validCount=Number.isSafeInteger(after.completedSteps)&&after.completedSteps>=0
@@ -98,17 +111,19 @@ export class BrowserPlaybackPeer {
                     :before.state==='paused'&&after.state==='paused'&&after.completedSteps===before.completedSteps+1;
             if(!validCount||!validTransition)throw Error('Invalid playback execution result');
             this.#ensureActive(controller);
+            phase='ack-request';
             const ack=await this.#request({version:1,kind:'physics-playback-ack',session:this.#session,
                 sequence:command.sequence,state:after.state,completedSteps:after.completedSteps},controller);
             if(ack.status!==204)throw Error('Invalid playback acknowledgement status');
-            this.#empty(ack);
+            phase='ack-empty';
+            await this.#empty(ack,controller);
             this.#sequence=command.sequence;
             return Object.freeze({sequence:this.#sequence,state:after.state,completedSteps:after.completedSteps});
         }catch{
             // No diagnostics from untrusted HTTP or underlying exceptions,
             // and no resend after ambiguous execution or acknowledgement.
             this.close();
-            throw Error('Playback exchange failed');
+            throw new PlaybackExchangeError(phase);
         }finally{
             clearTimeout(timer);
             controller.abort();
@@ -120,9 +135,25 @@ export class BrowserPlaybackPeer {
         if(this.#closed||controller.signal.aborted)throw Error('Playback exchange closed');
     }
 
-    #empty(response){
-        if(response.body!==null||response.headers.has('content-length'))
-            throw Error('Unexpected playback response body');
+    async #empty(response,controller){
+        if(response.headers.has('content-length'))
+            throw Error('Unexpected playback response length');
+        // Fetch implementations differ on null-body statuses. A stream
+        // must still prove EOF without any payload, under the same deadline.
+        // Never accumulate bytes or accept a nonempty chunk.
+        if(response.body!==null){
+            const reader=response.body.getReader();
+            try{
+                while(true){
+                    const {done,value}=await reader.read();
+                    this.#ensureActive(controller);
+                    if(done)break;
+                    if(!(value instanceof Uint8Array)||value.length!==0)
+                        throw Error('Unexpected playback response body');
+                }
+            }finally{reader.releaseLock();}
+        }
+        this.#ensureActive(controller);
     }
 
     async #request(packet,controller){

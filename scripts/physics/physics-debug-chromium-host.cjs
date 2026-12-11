@@ -81,7 +81,9 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal,observePre
         while(!signal?.aborted&&!pipe.closed&&child.exitCode===null&&child.signalCode===null){
             if(observePreviewFailure&&performance.now()>=nextObservation){
                 if(await evaluate(pipe,sessionId,'Boolean('+failed+')',500)){
-                    const phases=['initialize','initial-frame','control-import','solver-tick','geometry','control-exchange'];
+                    const phases=['initialize','initial-frame','control-import','solver-tick','geometry','control-exchange',
+                        'control-poll-request','control-poll-empty','control-command-decode','control-command-apply',
+                        'control-ack-request','control-ack-empty'];
                     let label='unknown';
                     for(const candidate of phases){
                         if(await evaluate(pipe,sessionId,'Boolean('+failed+'&&document.body.dataset.previewPhase==='+JSON.stringify(candidate)+')',500)){

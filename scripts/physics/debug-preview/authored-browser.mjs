@@ -72,7 +72,12 @@ async function simulate(options){
                 // Await the complete execution ACK; no parallel sends or debt.
                 if(control&&!leaving&&performance.now()>=nextPoll){
                     phase('control-exchange');
-                    await control.exchange(playback,()=>performance.now());
+                    try{await control.exchange(playback,()=>performance.now());}
+                    catch(error){
+                        const labels=['poll-request','poll-empty','command-decode','command-apply','ack-request','ack-empty'];
+                        if(labels.includes(error?.phase))phase('control-'+error.phase);
+                        throw error;
+                    }
                     nextPoll=performance.now()+100;
                 }
             }

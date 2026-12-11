@@ -104,3 +104,17 @@ test('rejects invalid endpoint or bootstrap without fetch',()=>{
         assert.throws(()=>new BrowserPlaybackPeer({...options,...changes},()=>assert.fail('fetch')));
     }
 });
+
+
+test('204 accepts a browser empty stream but never a payload or declared length',async()=>{
+    const streamed=bytes=>({status:204,headers:new Headers(),url:'',redirected:false,
+        body:new ReadableStream({start(controller){if(bytes)controller.enqueue(bytes);controller.close();}})});
+    const h=harness([streamed(),reply(command(1,'pause')),streamed()]);
+    assert.equal(await h.peer.exchange(h.playback,()=>0),null);
+    assert.deepEqual(await h.peer.exchange(h.playback,()=>1),{sequence:1,state:'paused',completedSteps:0});
+    for(const invalid of [streamed(Uint8Array.of(1)),{...streamed(),headers:new Headers({'Content-Length':'0'})}]){
+        const bad=harness([invalid]);
+        await assert.rejects(bad.peer.exchange(bad.playback,()=>0),error=>error.message==='Playback exchange failed'&&error.phase==='poll-empty');
+        await assert.rejects(bad.peer.exchange(bad.playback,()=>1),/unavailable/);
+    }
+});
