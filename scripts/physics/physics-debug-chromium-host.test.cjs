@@ -11,7 +11,7 @@ const vm=require('node:vm');
 const os=require('node:os');
 const {stripTypeScriptTypes}=require('node:module');
 const {ChromiumDebugPipe}=require('./physics-debug-chromium-pipe.cjs');
-const {readyExpression,injectionExpression,stopRequested}=require('./physics-debug-chromium-host.cjs');
+const {readyExpression,injectionExpression,stopRequested,CONFIRMED_SHUTDOWN_EXIT}=require('./physics-debug-chromium-host.cjs');
 
 test('private pipe fragmented replies, events, single flight and generic failure',async()=>{
     const input=new PassThrough(),output=new PassThrough();
@@ -61,10 +61,17 @@ test('stop marker accepts only an empty regular file in an explicit directory',(
         assert.throws(()=>stopRequested(marker),/Invalid browser stop marker/);
         fs.writeFileSync(marker,'');
         assert.equal(stopRequested(marker),true);
+        const shutdown=path.join(dir,'shutdown');
+        assert.equal(stopRequested(shutdown,'shutdown'),false);
+        assert.throws(()=>stopRequested(shutdown),/Invalid browser stop marker/);
+        assert.throws(()=>stopRequested(marker,'shutdown'),/Invalid browser stop marker/);
+        fs.writeFileSync(shutdown,'');
+        assert.equal(stopRequested(shutdown,'shutdown'),true);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-for(const managed of [false,true])test('actual Chromium private-pipe host frames and '+(managed?'marker':'signal')+' shutdown',{timeout:25000},async t=>{
+for(const mode of ['signal','marker','cooperative','missing-hook','cooperative-immediate'])test('actual Chromium private-pipe host frames and '+mode+' shutdown',{timeout:25000},async t=>{
+    const cooperative=['cooperative','missing-hook','cooperative-immediate'].includes(mode);
     const chrome=process.env.COCOS_TEST_CHROME;
     assert.ok(chrome&&path.isAbsolute(chrome),'Explicit Chromium executable required');
     const base=path.join(__dirname,'../../cocos/physics-2d/framework');
@@ -76,6 +83,7 @@ for(const managed of [false,true])test('actual Chromium private-pipe host frames
     const page='<!doctype html><meta name="referrer" content="no-referrer"><script type="module" src="/runtime.mjs"></script>';
     const runtime="import {Physics2DBrowserDebugPeer} from '/peer.mjs';\n"
         +"globalThis.__cocosAcceptPhysicsDebugBootstrap=options=>{const peer=new Physics2DBrowserDebugPeer(options,fetch);"
+        +(mode==='cooperative'?"globalThis.__cocosRequestPhysicsPreviewShutdown=()=>{peer.close();document.body.dataset.previewShutdownComplete='true';return true;};":"")
         +"void(async()=>{await peer.send("+JSON.stringify(fixture.frame)+");await peer.send("+JSON.stringify({...fixture.frame,lines:[]})+");peer.close();})();};";
     const frames=[];
     let received,failed;
@@ -110,9 +118,9 @@ for(const managed of [false,true])test('actual Chromium private-pipe host frames
     bytes.write('CDB1');bytes.writeUInt16BE(server.address().port,4);
     Buffer.from(fixture.session,'hex').copy(bytes,6);token.copy(bytes,22);
     const directory=fs.mkdtempSync(path.join(os.tmpdir(),'cocos-debug-host-test-'));
-    const marker=path.join(directory,'stop');
+    const marker=path.join(directory,cooperative?'shutdown':'stop');
     const child=spawn(process.execPath,[path.join(__dirname,'physics-debug-chromium-host.cjs'),chrome,'--headless',
-        ...(managed?[marker]:[])],{stdio:['pipe','ignore','ignore']});
+        ...(mode==='signal'?[]:[marker])],{stdio:['pipe','ignore','ignore']});
     const exit=once(child,'exit');
     t.after(async()=>{try{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await exit;}}
         finally{fs.rmSync(directory,{recursive:true,force:true});}});
@@ -123,6 +131,8 @@ for(const managed of [false,true])test('actual Chromium private-pipe host frames
             new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Browser frame deadline')),15000);})]);
     }finally{clearTimeout(timer);}
     assert.deepEqual(frames,[fixture,{...fixture,sequence:2,frame:{...fixture.frame,lines:[]}}]);
-    if(managed)fs.writeFileSync(marker,'');else child.kill('SIGTERM');
-    assert.deepEqual(await exit,[0,null]);
+    if(mode==='signal')child.kill('SIGTERM');
+    else fs.writeFileSync(mode==='cooperative-immediate'?path.join(directory,'stop'):marker,'');
+    const expected=mode==='cooperative'?CONFIRMED_SHUTDOWN_EXIT:mode==='missing-hook'?1:0;
+    assert.deepEqual(await exit,[expected,null]);
 });

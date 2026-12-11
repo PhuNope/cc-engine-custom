@@ -150,8 +150,10 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal,observePre
 // Optional local lifecycle signal from the trusted Rust owner. No file
 // content is read; an empty regular marker is the only accepted signal.
 // Not an authentication boundary against hostile local processes.
-function stopRequested(marker){
-    if(typeof marker!=='string'||!path.isAbsolute(marker)||path.basename(marker)!=='stop')
+const CONFIRMED_SHUTDOWN_EXIT=10;
+
+function stopRequested(marker,name='stop'){
+    if(!['stop','shutdown'].includes(name)||typeof marker!=='string'||!path.isAbsolute(marker)||path.basename(marker)!==name)
         throw Error('Invalid browser stop marker');
     const parent=lstatSync(path.dirname(marker));
     if(!parent.isDirectory())throw Error('Invalid browser stop directory');
@@ -167,23 +169,39 @@ async function main(args,input){
     if(!chrome||![2,3].includes(args.length)||!['--headless','--windowed'].includes(mode))
         throw Error('Invalid browser host arguments');
     const controller=new AbortController();
+    const graceful=new AbortController();
     const abort=()=>controller.abort();
+    const cooperative=marker!==undefined&&path.basename(marker)==='shutdown';
+    const immediate=cooperative?path.join(path.dirname(marker),'stop'):marker;
     let timer,markerFailure=false;
     const poll=()=>{
-        try{if(stopRequested(marker))abort();}
-        catch{markerFailure=true;abort();}
+        try{
+            // The legacy immediate stop always wins, including during
+            // cooperative cleanup. Only the explicit shutdown path opts in.
+            if(stopRequested(immediate))abort();
+            else if(cooperative&&stopRequested(marker,'shutdown'))graceful.abort();
+        }catch{markerFailure=true;abort();}
     };
     process.once('SIGINT',abort);
     process.once('SIGTERM',abort);
     try{
         if(marker!==undefined){
             // A stop requested immediately after spawn is valid too.
-            if(stopRequested(marker))abort();
-            else timer=setInterval(poll,25);
+            poll();
+            if(!controller.signal.aborted)timer=setInterval(poll,25);
         }
-        await run(input,chrome,{headless:mode==='--headless',
-            noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',signal:controller.signal});
+        const result=await run(input,chrome,{headless:mode==='--headless',
+            noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',signal:controller.signal,
+            gracefulSignal:cooperative?graceful.signal:undefined});
         if(markerFailure)throw Error('Browser stop marker failed');
+        // A normal/early exit or immediate cancellation is never proof of
+        // scene cleanup. The distinct status is emitted only after run's
+        // finally has completed browser cleanup.
+        if(cooperative&&graceful.signal.aborted&&!controller.signal.aborted&&result?.shutdown==='confirmed')
+            return CONFIRMED_SHUTDOWN_EXIT;
+        if(cooperative&&graceful.signal.aborted&&!controller.signal.aborted)
+            throw Error('Controlled preview shutdown unconfirmed');
+        return 0;
     }finally{
         clearInterval(timer);
         process.removeListener('SIGINT',abort);
@@ -191,7 +209,7 @@ async function main(args,input){
     }
 }
 
-module.exports={run,readyExpression,injectionExpression,stopRequested};
+module.exports={run,readyExpression,injectionExpression,stopRequested,CONFIRMED_SHUTDOWN_EXIT};
 if(require.main===module){
-    main(process.argv.slice(2),process.stdin).catch(()=>{process.exitCode=1;});
+    main(process.argv.slice(2),process.stdin).then(code=>{process.exitCode=code;}).catch(()=>{process.exitCode=1;});
 }
