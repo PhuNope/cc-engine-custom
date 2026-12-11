@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 36ed80269be84ee4831cfdf5c67dd9b8ec85027e
+          ref: 6372361564bfa26d9927809ab6bb99ee72e4143f
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -263,6 +263,15 @@ jobs:
           test -f "$COCOS_PLAYBACK_DEBUG_PREVIEW/receipt.json"
           test -f "$COCOS_PLAYBACK_PROJECT/settings/physics-web.json"
           cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 infrastructure::physics_debug_worker::tests::actual_verified_playback_worker_roundtrip -- --ignored --exact
+      - name: Actual owned controlled playback build through Rust worker
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_PHYSICS_DEBUG_ENGINE_ROOT="$GITHUB_WORKSPACE"
+          export COCOS_PHYSICS_DEBUG_NODE="$(command -v node)"
+          export COCOS_PLAYBACK_PROJECT="$RUNNER_TEMP/cocos-physics-player-project"
+          test -f "$COCOS_PLAYBACK_PROJECT/settings/physics-web.json"
+          cargo +1.100.1 test --locked --manifest-path .physics-editor/Cargo.toml --lib --features eframe/x11 infrastructure::physics_debug_worker::tests::actual_owned_playback_worker_roundtrip -- --ignored --exact
       - name: Actual Editor export and Engine physics interoperability
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
