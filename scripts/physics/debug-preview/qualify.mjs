@@ -98,9 +98,11 @@ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',
 const bootstrap=Buffer.alloc(54);bootstrap.write('CDB1');bootstrap.writeUInt16BE(server.address().port,4);
 Buffer.from(session,'hex').copy(bootstrap,6);token.copy(bootstrap,22);
 const controller=new AbortController();
+const graceful=new AbortController();
 let timer;
 const host=run(Readable.from([bootstrap]),chrome,{signal:controller.signal,headless:true,
-    noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',observePreviewFailure:controlled});
+    noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',observePreviewFailure:controlled,
+    gracefulSignal:controlled?graceful.signal:undefined});
 try{
     await Promise.race([result,host.then(()=>{throw Error('Host exited before frames');}),
         new Promise((_,no)=>{timer=setTimeout(()=>no(Error('Compiled preview frame deadline; '+diagnostic())),15000);})]);
@@ -147,6 +149,13 @@ try{
     }
     if(!continuous)assert.deepEqual(frames[2],[]);
     assert.equal(wasmRequests,1);
+    if(controlled){
+        // Keep the receiver alive during cooperative shutdown. The host
+        // may finish an already in-flight exchange before it closes peers.
+        graceful.abort();
+        assert.deepEqual(await host,{shutdown:'confirmed'});
+        console.log('Controlled preview: local scene cleanup confirmed before browser close');
+    }
     console.log(controlled?'Compiled WASM playback: Pause/Step/Resume and live geometry qualified':`Compiled WASM preview: ${frameCount} private-bootstrap frames qualified`);
 }finally{
     clearTimeout(timer);controller.abort();

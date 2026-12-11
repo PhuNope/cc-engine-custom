@@ -69,7 +69,10 @@ async function stage(packageRoot,digest,output,authoredExport,mode){
         await writeFile(resolve(root,'config.json'),JSON.stringify(config),{flag:'wx'});
         if(authored)await writeFile(resolve(root,'authored.scene'),authored.scene,{flag:'wx'});
         await copyFile(resolve(here,authored?'authored-browser.mjs':'browser.mjs'),resolve(root,'browser.mjs'));
-        if(authored)await copyFile(resolve(here,'preview-clock.mjs'),resolve(root,'preview-clock.mjs'));
+        if(authored){
+            await copyFile(resolve(here,'preview-clock.mjs'),resolve(root,'preview-clock.mjs'));
+            await copyFile(resolve(here,'preview-shutdown.mjs'),resolve(root,'preview-shutdown.mjs'));
+        }
         if(mode==='continuous-playback')await copyFile(resolve(here,'playback-peer.mjs'),resolve(root,'playback-peer.mjs'));
         const names=await inventory(root);
         assert.ok(names.includes(entry.slice(1))&&Object.values(aliases).every(v=>names.includes(v.slice(1))),'Missing compiled module');

@@ -32,7 +32,31 @@ async function evaluate(pipe,session,expression,timeoutMs){
     return reply.result.value===true;
 }
 
-async function run(input,chrome,{headless=true,noSandbox=false,signal,observePreviewFailure=false}={}){
+// Separate, optional cooperative signal. The existing abort signal is
+// still immediate cancellation and may interrupt startup or cleanup.
+async function finishPreview(pipe,sessionId,page,signal){
+    const until=performance.now()+2000;
+    const remaining=()=>{
+        const ms=Math.floor(until-performance.now());
+        if(signal?.aborted||ms<1)throw Error('Controlled preview shutdown deadline');
+        return Math.min(ms,500);
+    };
+    const samePage='window.top===window&&location.href==='+JSON.stringify(page);
+    const hook='__cocosRequestPhysicsPreviewShutdown';
+    // Never retry this one-shot invocation after an ambiguous delivery.
+    const request='(()=>{if(!('+samePage+'))return false;const key='+JSON.stringify(hook)
+        +';const stop=globalThis[key];if(typeof stop!=="function"||!Reflect.deleteProperty(globalThis,key))return false;return stop()===true;})()';
+    if(!await evaluate(pipe,sessionId,request,remaining()))throw Error('Controlled preview shutdown unavailable');
+    while(true){
+        if(await evaluate(pipe,sessionId,'Boolean('+samePage+'&&document.body?.dataset.previewFailed==="true")',remaining()))
+            throw Error('Controlled preview shutdown failed');
+        if(await evaluate(pipe,sessionId,'Boolean('+samePage+'&&document.body?.dataset.previewShutdownComplete==="true")',remaining()))
+            return;
+        await delay(25);
+    }
+}
+
+async function run(input,chrome,{headless=true,noSandbox=false,signal,observePreviewFailure=false,gracefulSignal}={}){
     if(!path.isAbsolute(chrome)||(await fs.stat(chrome)).isFile()===false)throw Error('Explicit Chromium executable required');
     const bootstrap=await createPhysicsDebugBootstrapReader(input);
     if(bootstrap.port===80)throw Error('Invalid browser debug port');
@@ -79,11 +103,15 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal,observePre
         const samePage='window.top===window&&location.href==='+JSON.stringify(page);
         const failed=samePage+'&&document.body?.dataset.previewFailed==="true"';
         while(!signal?.aborted&&!pipe.closed&&child.exitCode===null&&child.signalCode===null){
+            if(gracefulSignal?.aborted){
+                await finishPreview(pipe,sessionId,page,signal);
+                return {shutdown:'confirmed'};
+            }
             if(observePreviewFailure&&performance.now()>=nextObservation){
                 if(await evaluate(pipe,sessionId,'Boolean('+failed+')',500)){
                     const phases=['initialize','initial-frame','control-import','solver-tick','geometry','control-exchange',
                         'control-poll-request','control-poll-empty','control-command-decode','control-command-apply',
-                        'control-ack-request','control-ack-empty'];
+                        'control-ack-request','control-ack-empty','shutdown-cleanup'];
                     let label='unknown';
                     for(const candidate of phases){
                         if(await evaluate(pipe,sessionId,'Boolean('+failed+'&&document.body.dataset.previewPhase==='+JSON.stringify(candidate)+')',500)){

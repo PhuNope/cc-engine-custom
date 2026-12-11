@@ -34,7 +34,7 @@ jobs:
           path: .physics-upstream/box3d
           persist-credentials: false
       - name: Compiled preview CLI resolution regression
-        run: node --test scripts/physics/debug-preview/stage.test.mjs scripts/physics/debug-preview/preview-clock.test.mjs scripts/physics/debug-preview/playback-peer.test.mjs
+        run: node --test scripts/physics/debug-preview/stage.test.mjs scripts/physics/debug-preview/preview-clock.test.mjs scripts/physics/debug-preview/playback-peer.test.mjs scripts/physics/debug-preview/preview-shutdown.test.mjs
       - name: Extract pinned core blobs and verify notices
         run: node scripts/physics/prepare-native-sources.cjs .physics-upstream/box2d .physics-upstream/box3d .physics-prepared
       - name: Verify source integrity regression cases

@@ -2,6 +2,7 @@
 // renderer, input, asset resolution or production Director loop.
 import createModule from '/solver/cocos-box2d-wasm-host.mjs';
 import {PreviewPlayback} from '/preview-clock.mjs';
+import {disposePreviewResources} from '/preview-shutdown.mjs';
 const configResponse=await fetch('/config.json');
 if(!configResponse.ok)throw Error('Missing authored config');
 const config=await configResponse.json();
@@ -12,7 +13,16 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const phase=name=>{document.body.dataset.previewPhase=name;};
 async function simulate(options){
     const peer=new cc.Physics2DBrowserDebugPeer(options,(url,init)=>fetch(url,init));
-    let sampler,scene,asset,control,leaving=false;
+    let sampler,scene,asset,control,system,leaving=false;
+    let shutdownRequested=false,gracefulExit=false;
+    const shutdownHook='__cocosRequestPhysicsPreviewShutdown';
+    // Fixed one-shot lifecycle intent, no argument, credential or arbitrary
+    // command sink. Only installed for an initialized controlled preview.
+    const requestShutdown=()=>{
+        if(leaving||shutdownRequested)return false;
+        shutdownRequested=true;leaving=true;
+        return true;
+    };
     const leave=()=>{leaving=true;sampler?.stop();control?.close();peer.close();};
     addEventListener('pagehide',leave,{once:true});
     const originalError=console.error;
@@ -27,7 +37,7 @@ async function simulate(options){
         cc.installBox2DWasmStartup({factory:createModule,fetch,crypto:crypto.subtle,allowLoopbackHttp:true});
         await cc.game.onPreSubsystemInitDelegate.dispatch();
         cc.PhysicsSystem2D.constructAndRegister();
-        const system=cc.PhysicsSystem2D.instance;
+        system=cc.PhysicsSystem2D.instance;
         check(system.physicsWorld instanceof cc.Box2DPhysicsWorld,'Expected Box2D world');
         system.gravity=new cc.Vec2(0,-10*cc.PHYSICS_2D_PTM_RATIO);
         const response=await fetch('/authored.scene');
@@ -51,6 +61,7 @@ async function simulate(options){
                 const {BrowserPlaybackPeer}=await import('/playback-peer.mjs');
                 if(leaving)return;
                 control=new BrowserPlaybackPeer(options,(url,init)=>fetch(url,init));
+                globalThis[shutdownHook]=requestShutdown;
             }
             let nextPoll=0;
             const playback=new PreviewPlayback(performance.now(),dt=>{
@@ -81,6 +92,7 @@ async function simulate(options){
                     nextPoll=performance.now()+100;
                 }
             }
+            gracefulExit=shutdownRequested;
             return;
         }
         check(config.mode===undefined,'Unsupported authored preview mode');
@@ -94,11 +106,28 @@ async function simulate(options){
         await delay(120);
         check(await sampler.tick(performance.now())==='sent','Clear frame');
     }finally{
+        // Remove the hook before teardown. No tick or control exchange can
+        // run after the loop exits. On errors still attempt each cleanup.
+        delete globalThis[shutdownHook];
         removeEventListener('pagehide',leave);
-        sampler?.stop();control?.close();peer.close();
-        if(scene){scene.destroy();cc.CCObject._deferredDestroy();}
-        if(asset){asset.destroy();cc.CCObject._deferredDestroy();}
-        console.error=originalError;
+        if(gracefulExit)phase('shutdown-cleanup');
+        try{
+            disposePreviewResources([
+                ()=>sampler?.stop(),
+                ()=>control?.close(),
+                ()=>peer.close(),
+                ()=>{if(scene){const owned=scene;scene=undefined;owned.destroy();cc.CCObject._deferredDestroy();}},
+                ()=>{if(asset){const owned=asset;asset=undefined;owned.destroy();cc.CCObject._deferredDestroy();}},
+            ],gracefulExit?()=>{
+                check(!lifecycleError,'Authored shutdown lifecycle error');
+                check(system.captureDebugSnapshot(4096).primitives.length===0,'Authored shutdown retained geometry');
+            }:undefined);
+            // Local cleanup confirmation, not proof of world/module disposal.
+            // Only the trusted host observes this fixed boolean.
+            if(gracefulExit)document.body.dataset.previewShutdownComplete='true';
+        }finally{
+            console.error=originalError;
+        }
     }
 }
 globalThis.__cocosAcceptPhysicsDebugBootstrap=options=>{
