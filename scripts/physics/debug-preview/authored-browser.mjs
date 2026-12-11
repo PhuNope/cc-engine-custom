@@ -8,6 +8,8 @@ const config=await configResponse.json();
 const cc=await import(config.entry);
 const check=(value,label)=>{if(!value)throw Error(label);};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// Fixed diagnostic labels only: never expose exceptions, packet data or secrets.
+const phase=name=>{document.body.dataset.previewPhase=name;};
 async function simulate(options){
     const peer=new cc.Physics2DBrowserDebugPeer(options,(url,init)=>fetch(url,init));
     let sampler,scene,asset,control,leaving=false;
@@ -17,6 +19,7 @@ async function simulate(options){
     let lifecycleError=false;
     console.error=(...args)=>{lifecycleError=true;originalError.apply(console,args);};
     try{
+        phase('initialize');
         cc._resetDebugSetting(cc.DebugMode.ERROR);
         const physics=config.physics;
         await cc.settings.init('',{physics:{...physics,box2DWasm:{
@@ -40,9 +43,11 @@ async function simulate(options){
         cc.director._compScheduler.startPhase();
         check(!lifecycleError,'Authored scene activation error');
         sampler=new cc.Physics2DDebugSampler(system,peer,{samplesPerSecond:10,maxPrimitives:4096,maxLines:8192});
+        phase('initial-frame');
         check(await sampler.tick(performance.now())==='sent','Initial frame');
         if(config.mode==='continuous'||config.mode==='continuous-playback'){
             if(config.mode==='continuous-playback'){
+                phase('control-import');
                 const {BrowserPlaybackPeer}=await import('/playback-peer.mjs');
                 if(leaving)return;
                 control=new BrowserPlaybackPeer(options,(url,init)=>fetch(url,init));
@@ -58,12 +63,15 @@ async function simulate(options){
                 await delay(16);
                 if(leaving)break;
                 const now=performance.now();
+                phase('solver-tick');
                 playback.tick(now);
                 check(!lifecycleError,'Authored scene step error');
+                phase('geometry');
                 await sampler.tick(now);
                 // Poll at most 10Hz, after geometry and before the next tick.
                 // Await the complete execution ACK; no parallel sends or debt.
                 if(control&&!leaving&&performance.now()>=nextPoll){
+                    phase('control-exchange');
                     await control.exchange(playback,()=>performance.now());
                     nextPoll=performance.now()+100;
                 }

@@ -32,7 +32,7 @@ async function evaluate(pipe,session,expression,timeoutMs){
     return reply.result.value===true;
 }
 
-async function run(input,chrome,{headless=true,noSandbox=false,signal}={}){
+async function run(input,chrome,{headless=true,noSandbox=false,signal,observePreviewFailure=false}={}){
     if(!path.isAbsolute(chrome)||(await fs.stat(chrome)).isFile()===false)throw Error('Explicit Chromium executable required');
     const bootstrap=await createPhysicsDebugBootstrapReader(input);
     if(bootstrap.port===80)throw Error('Invalid browser debug port');
@@ -73,7 +73,25 @@ async function run(input,chrome,{headless=true,noSandbox=false,signal}={}){
             throw Error('Chromium bootstrap not accepted');
         }
         // Stay alive until the owned browser exits or explicit cancellation.
+        // Only the explicit CI oracle observes the fixed failure flag/phase.
+        // Never retrieve console output, exception text, DOM or credentials.
+        let nextObservation=0;
+        const samePage='window.top===window&&location.href==='+JSON.stringify(page);
+        const failed=samePage+'&&document.body?.dataset.previewFailed==="true"';
         while(!signal?.aborted&&!pipe.closed&&child.exitCode===null&&child.signalCode===null){
+            if(observePreviewFailure&&performance.now()>=nextObservation){
+                if(await evaluate(pipe,sessionId,'Boolean('+failed+')',500)){
+                    const phases=['initialize','initial-frame','control-import','solver-tick','geometry','control-exchange'];
+                    let label='unknown';
+                    for(const candidate of phases){
+                        if(await evaluate(pipe,sessionId,'Boolean('+failed+'&&document.body.dataset.previewPhase==='+JSON.stringify(candidate)+')',500)){
+                            label=candidate;break;
+                        }
+                    }
+                    throw Error('Controlled preview runtime failed at '+label);
+                }
+                nextObservation=performance.now()+250;
+            }
             await delay(50);
         }
         if(!signal?.aborted){

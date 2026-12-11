@@ -30,6 +30,8 @@ const session=randomBytes(16).toString('hex'),token=randomBytes(32);
 const frames=[];let wasmRequests=0,sceneRequests=0;
 const playbackFrames={paused:[],stepped:[],resumed:[]};
 let phase='running',pending=null,pausedSteps;
+let controlPolls=0,controlAcks=0,peerRequests=0;
+const diagnostic=()=>`phase=${phase} pending=${pending?.[0]??'none'} frames=${frames.length} polls=${controlPolls} acks=${controlAcks} peerRequests=${peerRequests} paused=${playbackFrames.paused.length} stepped=${playbackFrames.stepped.length} resumed=${playbackFrames.resumed.length} wasm=${wasmRequests} scene=${sceneRequests}`;
 const controlPath='/__cocos_debug/physics-2d/v1/playback';
 let done,fail;
 const result=new Promise((ok,no)=>{done=ok;fail=no;});result.catch(()=>{});
@@ -43,6 +45,7 @@ const server=createServer(async(req,res)=>{
             if(!bytes){res.writeHead(404).end();return;}
             if(req.url.endsWith('.wasm'))wasmRequests++;
             if(req.url==='/authored.scene')sceneRequests++;
+            if(req.url==='/playback-peer.mjs')peerRequests++;
             res.writeHead(200,{'Content-Type':req.url==='/'?'text/html':mime[extname(req.url)]||'application/octet-stream',
                 'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}).end(bytes);
             return;
@@ -57,6 +60,7 @@ const server=createServer(async(req,res)=>{
         if(isControl){
             assert.ok(frames.length>=1&&packet.session===session&&packet.version===1);
             if(packet.kind==='physics-playback-poll'){
+                controlPolls++;
                 assert.equal(Object.keys(packet).length,3);assert.equal(pending,null);
                 const action=phase==='running'&&frames.length>=2?['pause',1]
                     :phase==='paused'&&playbackFrames.paused.length>=3?['step',2]
@@ -76,7 +80,7 @@ const server=createServer(async(req,res)=>{
             }else{
                 assert.equal(packet.state,'running');assert.equal(packet.completedSteps,pausedSteps+1);phase='resumed';
             }
-            pending=null;res.writeHead(204,{'Cache-Control':'no-store'}).end();return;
+            controlAcks++;pending=null;res.writeHead(204,{'Cache-Control':'no-store'}).end();return;
         }
         assert.ok(packet.session===session&&packet.version===1&&packet.kind==='physics-debug-2d'
             &&packet.sequence===frames.length+1&&frames.length<(controlled?100:frameCount)
@@ -88,7 +92,7 @@ const server=createServer(async(req,res)=>{
             if(phase!=='running')playbackFrames[phase].push(packet.frame.lines);
             if(playbackFrames.resumed.length>=3)done();
         }else if(frames.length===frameCount)done();
-    }catch{res.destroy();fail(Error('Compiled preview HTTP qualification failed'));}
+    }catch{res.destroy();fail(Error('Compiled preview HTTP qualification failed; '+diagnostic()));}
 });
 await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
 const bootstrap=Buffer.alloc(54);bootstrap.write('CDB1');bootstrap.writeUInt16BE(server.address().port,4);
@@ -96,10 +100,10 @@ Buffer.from(session,'hex').copy(bootstrap,6);token.copy(bootstrap,22);
 const controller=new AbortController();
 let timer;
 const host=run(Readable.from([bootstrap]),chrome,{signal:controller.signal,headless:true,
-    noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1'});
+    noSandbox:process.env.COCOS_CHROMIUM_NO_SANDBOX==='1',observePreviewFailure:controlled});
 try{
     await Promise.race([result,host.then(()=>{throw Error('Host exited before frames');}),
-        new Promise((_,no)=>{timer=setTimeout(()=>no(Error('Compiled preview frame deadline')),15000);})]);
+        new Promise((_,no)=>{timer=setTimeout(()=>no(Error('Compiled preview frame deadline; '+diagnostic())),15000);})]);
     const centerY=lines=>{
         assert.equal(lines.length,22);
         assert.equal(lines.filter(l=>l.role==='collider-outline').length,16);
@@ -121,6 +125,8 @@ try{
         assert.ok(Math.abs(dynamicCenter(frames[0])-64)<1,'Expected exported Mover position');
         const first=dynamicCenter(frames[0]);
         if(controlled){
+            assert.equal(controlAcks,3);
+            assert.equal(peerRequests,1);
             const paused=playbackFrames.paused.map(dynamicCenter),stepped=playbackFrames.stepped.map(dynamicCenter),resumed=playbackFrames.resumed.map(dynamicCenter);
             assert.ok(paused.length>=3&&stepped.length>=3&&resumed.length>=3);
             assert.ok(paused.every(x=>Math.abs(x-paused[0])<1e-6),'Paused geometry moved');
