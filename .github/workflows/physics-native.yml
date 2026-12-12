@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 2abb52931a580648d886f28ffc403f16e917f67c
+          ref: 35989c3f12c7eff67985ea6d61113b5f4f99eb20
           path: .physics-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
