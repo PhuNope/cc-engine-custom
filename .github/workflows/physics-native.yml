@@ -35,6 +35,8 @@ jobs:
           persist-credentials: false
       - name: Compiled preview CLI resolution regression
         run: node --test scripts/physics/debug-preview/stage.test.mjs scripts/physics/debug-preview/preview-clock.test.mjs scripts/physics/debug-preview/playback-peer.test.mjs scripts/physics/debug-preview/preview-shutdown.test.mjs
+      - name: Managed game producer preflight regressions
+        run: node --test scripts/managed-game/stage.test.mjs
       - name: Extract pinned core blobs and verify notices
         run: node scripts/physics/prepare-native-sources.cjs .physics-upstream/box2d .physics-upstream/box3d .physics-prepared
       - name: Verify source integrity regression cases
@@ -124,6 +126,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
       - name: Generate Engine debug info
         run: npm run build:debug-infos
+      - name: Actual managed game Engine ESM compilation (stage only)
+        run: node --test scripts/managed-game/stage.actual.test.mjs
       - name: Stage compiled debug preview and qualify private-pipe WASM frames
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
