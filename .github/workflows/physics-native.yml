@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 822db4beb0c61ec3f5cbc715bf1d440f19af6685
+          ref: 4c4210af32a94c1289e5fb44c0a16e21861ba278
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -369,6 +369,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
+      - name: Actual Rust and Node private readiness pipe interoperability
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: |
+          export COCOS_MANAGED_GAME_NODE="$(command -v node)"
+          export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
+          diff -u docs/contracts/managed-game-private-readiness-v1.md .game-editor/docs/contracts/managed-game-private-readiness-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_readiness::tests::actual_engine_readiness_private_pipe -- --ignored --exact
       - name: Actual compiled managed game Chromium boot and Director frames
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
