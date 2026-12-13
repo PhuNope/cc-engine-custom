@@ -375,7 +375,7 @@ jobs:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
-          node --test scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/boot.actual.test.mjs
+          node --test scripts/managed-game/readiness-wire.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/boot.actual.test.mjs
       - name: Actual Rust authored scene to verified compiled game receipt
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: |
