@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, lstat, readFile, writeFile, rm } from 'node:fs/promises';
+import { randomBytes, createHash } from 'node:crypto';
+import { mkdtemp, mkdir, lstat, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +19,9 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity, genericCamera, cancellable = false) {
+function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false) {
     const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : [])], {
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : [])], {
         stdio: ['pipe','pipe','pipe'],
         env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
     });
@@ -62,8 +62,8 @@ async function marker(path, peer) {
 }
 async function cleanup(peer, control) {
     if (!peer) return;
-    peer.child.stdin.destroy();
     try { await writeFile(join(control, 'stop'), '', { flag: 'wx' }); } catch {}
+    peer.child.stdin.destroy();
     try { await bounded(peer.exit, 8000); } catch {
         peer.child.kill('SIGKILL');
         await bounded(peer.exit, 2000);
@@ -146,6 +146,39 @@ async function qualify(genericCamera) {
         await writeFile(join(control, 'stop'), '', { flag: 'wx' });
         const result = await bounded(peer.exit, 12000);
         assert.equal(result.code, 0, 'Host must qualify post-readiness frame progress and clean up');
+        if (genericCamera) {
+            const persistent = join(root, 'persistent');
+            await mkdir(persistent);
+            let live;
+            try {
+                live = launch(assets, persistent, identity, true, true, true);
+                await marker(join(persistent, 'boot-qualified'), live);
+                const challenge = Buffer.from(frame);
+                challenge.writeBigUInt64BE(9n, 4);
+                randomBytes(32).copy(challenge, 12);
+                live.child.stdin.end(challenge);
+                const ready = await bounded(live.response, 5000);
+                const expectedReady = Buffer.from(challenge); expectedReady.write('GRR1');
+                assert.ok(ready && ready.equals(expectedReady), 'Persistent readiness mismatch');
+                const started = performance.now();
+                let sequence = 0;
+                // Deliberately exceed the old 20s lifetime, with owner pulses.
+                while (performance.now() - started < 23000) {
+                    assert.ok(live.child.exitCode === null && live.child.signalCode === null, 'Persistent host exited early');
+                    await writeFile(join(persistent, 'lease-next'), String(++sequence), { flag: 'wx' });
+                    await rename(join(persistent, 'lease-next'), join(persistent, 'lease'));
+                    await delay(400);
+                }
+                const ack = join(persistent, 'shutdown-confirmed.json');
+                await assert.rejects(lstat(ack), { code: 'ENOENT' });
+                await writeFile(join(persistent, 'stop'), '', { flag: 'wx' });
+                assert.equal((await bounded(live.exit, 12000)).code, 0, 'Persistent host shutdown failed');
+                assert.deepEqual(JSON.parse(await readFile(ack, 'utf8')), {
+                    version: 1, kind: 'managed-game-paused-and-closed', session: '9',
+                    ...identity, readinessSha256: createHash('sha256').update(expectedReady).digest('hex'),
+                });
+            } finally { await cleanup(live, persistent); }
+        }
     } finally {
         try { await cleanup(peer, control); } finally {
             try { await cleanup(rejected, bad); } finally {
@@ -158,4 +191,4 @@ async function qualify(genericCamera) {
 test('actual Camera qualification emits bound readiness and keeps Director advancing until stop',
     { timeout: 180000 }, () => qualify(false));
 test('actual generic Camera qualification accepts nested duplicate names and authored values',
-    { timeout: 240000 }, () => qualify(true));
+    { timeout: 300000 }, () => qualify(true));

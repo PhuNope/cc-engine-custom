@@ -1,6 +1,8 @@
 // Qualification-only trusted host for the existing authored Camera oracle.
 // No generic game profile, production Play, browser input or UI integration.
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { RuntimeLease } from './runtime-lease.mjs';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
@@ -53,8 +55,10 @@ async function main() {
     const flags = process.argv.slice(6);
     const genericCamera = flags[0] === '--generic-camera';
     const cancellable = genericCamera && flags[1] === '--cancellable';
+    const persistent = cancellable && flags[2] === '--persistent';
     check(flags.length === 0 || (genericCamera && flags.length === 1)
-        || (cancellable && flags.length === 2), 'Expected private assets/control paths and two artifact digests');
+        || (cancellable && flags.length === 2) || (persistent && flags.length === 3),
+        'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
         'Invalid qualification host arguments');
@@ -67,7 +71,8 @@ async function main() {
     check(initial.length === 0 || (cancellable && initial.length === 1
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
-    await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async checkLive => {
+    let shutdownEvidence;
+    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
@@ -95,18 +100,40 @@ async function main() {
         writeReadyAndClose(response);
         // Keep the qualified game alive after exact stdout EOF. No ready
         // response is equivalent to cleanup confirmation.
-        const deadline = performance.now() + 20000;
-        let frames = baseline;
+        const deadline = persistent ? Infinity : performance.now() + 20000;
+        const lease = persistent ? new RuntimeLease() : null;
+        let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
             await delay(100);
-            frames = await checkLive();
+            const current = await checkLive();
+            if (persistent) {
+                check(current >= frames, 'Director frame counter regressed');
+                if (current > frames) progressAt = performance.now();
+                check(performance.now() - progressAt < 5000, 'Director stopped advancing');
+            }
+            frames = current;
             if (await stopRequested(stop)) {
                 if (!cancellable) check(frames >= baseline + 3, 'No post-readiness frame progress');
+                if (persistent) {
+                    await pauseAndConfirm();
+                    shutdownEvidence = { version: 1, kind: 'managed-game-paused-and-closed',
+                        session: challenge.readBigUInt64BE(4).toString(),
+                        receiptSha256, sceneSha256,
+                        readinessSha256: createHash('sha256').update(response).digest('hex') };
+                }
                 return;
             }
+            if (lease) await lease.check(join(control, 'lease'));
         }
         throw new Error('Qualification host stop deadline');
     }, earlyStop);
+    if (shutdownEvidence) {
+        // This is narrower than Engine resource destruction: verified pause,
+        // stable frame count, clean direct Chromium exit without force, and
+        // successful server/profile cleanup. Publish only after all succeed.
+        check(cleanup?.chromiumShutdown === 'graceful' && cleanup.cleanExit, 'Unconfirmed browser close');
+        await writeFile(join(control, 'shutdown-confirmed.json'), JSON.stringify(shutdownEvidence), { flag: 'wx' });
+    }
 }
 try {
     await main();

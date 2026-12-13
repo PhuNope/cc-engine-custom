@@ -43,7 +43,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
-    let server, child, pipe, exited, bootFailure, stderr = '', phase = 'stage';
+    let server, child, pipe, exited, bootFailure, chromiumShutdown, stderr = '', phase = 'stage';
     try {
         let assetsPath;
         if (authored !== undefined) {
@@ -230,6 +230,17 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 const state = await evaluate(probe, true);
                 check(state);
                 return state.frames;
+            }, async () => {
+                // Invoke actual Engine pause, not a page readiness marker.
+                const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
+                    + JSON.stringify(config.entry) + ');cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
+                const paused = await evaluate(pause, true);
+                assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');
+                await delay(250);
+                const after = await evaluate(probe, true);
+                assert.ok(after?.inited && after.paused && !after.failed && after.frames === paused.frames,
+                    'Director continued after Engine pause');
+                assert.equal(after.scene, generic ? expected.scene : 'ManagedBoot');
             });
         }
     } catch (error) {
@@ -239,8 +250,8 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const cleanupFailures = [];
         try {
             if (child) {
-                const outcome = await stopChromiumChild(child, exited, pipe);
-                if (outcome !== 'graceful') console.warn('Managed game Chromium teardown required ' + outcome);
+                chromiumShutdown = await stopChromiumChild(child, exited, pipe);
+                if (chromiumShutdown !== 'graceful') console.warn('Managed game Chromium teardown required ' + chromiumShutdown);
             }
         } catch (error) {
             cleanupFailures.push(error);
@@ -263,6 +274,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             throw new AggregateError(failures, failures.map(error => error.message).join('; '));
         }
     }
+    // Only a normal completed qualification returns cleanup evidence.
+    // Early cancellation returns undefined; no pause/close ACK is implied.
+    return { chromiumShutdown, cleanExit: child?.exitCode === 0 && child?.signalCode === null };
 }
 
 
