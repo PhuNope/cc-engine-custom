@@ -359,30 +359,45 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 7678bfc58f4894597a2729dbb0c5063121cf9713
+          ref: 822db4beb0c61ec3f5cbc715bf1d440f19af6685
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
+        id: game_tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
       - name: Actual compiled managed game Chromium boot and Director frames
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
           node --test scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/boot.actual.test.mjs
       - name: Actual Rust authored scene to verified compiled game receipt
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: |
           export COCOS_MANAGED_GAME_NODE="$(command -v node)"
           export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
           diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_game_stage_receipt -- --ignored --exact
       - name: Actual Rust authored Camera scene to verified compiled game receipt
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: |
           export COCOS_MANAGED_GAME_NODE="$(command -v node)"
           export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
           diff -u docs/contracts/managed-game-camera-profile-v1.md .game-editor/docs/contracts/managed-game-camera-profile-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_stage_receipt -- --ignored --exact
+      - name: Actual detached Rust authored Camera artifact through Chromium
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          export COCOS_MANAGED_GAME_NODE="$(command -v node)"
+          export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
+          diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
+          diff -u docs/contracts/managed-game-camera-profile-v1.md .game-editor/docs/contracts/managed-game-camera-profile-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_artifact_boot -- --ignored --exact
