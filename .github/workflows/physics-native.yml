@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: fff4d75dbe28f025974d0b5ee669abb92f75bee5
+          ref: d2892584cb98a1f89a37991ca686043d88b7b664
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -453,3 +453,14 @@ jobs:
           diff -u docs/contracts/managed-game-live-qualification-v1.md .game-editor/docs/contracts/managed-game-live-qualification-v1.md
           diff -u docs/contracts/managed-game-private-readiness-v1.md .game-editor/docs/contracts/managed-game-private-readiness-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_stop_join -- --ignored --exact
+      - name: Actual managed Camera worker cancellation before readiness challenge
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          export COCOS_MANAGED_GAME_NODE="$(command -v node)"
+          export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
+          diff -u docs/contracts/managed-game-early-stop-v1.md .game-editor/docs/contracts/managed-game-early-stop-v1.md
+          diff -u docs/contracts/managed-game-generic-camera-v1.md .game-editor/docs/contracts/managed-game-generic-camera-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_cancel_before_ready -- --ignored --exact
