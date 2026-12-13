@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, lstat, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, lstat, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +19,9 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity) {
+function launch(assets, control, identity, genericCamera) {
     const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256], {
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : [])], {
         stdio: ['pipe','pipe','pipe'],
         env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
     });
@@ -70,24 +70,37 @@ async function cleanup(peer, control) {
     }
 }
 
-test('actual Camera qualification emits bound readiness and keeps Director advancing until stop', { timeout: 180000 }, async () => {
+async function qualify(genericCamera) {
     const root = await mkdtemp(join(tmpdir(), 'cocos-live-qualification-'));
     const assets = join(root, 'assets'), control = join(root, 'control'), bad = join(root, 'bad');
     let peer, rejected;
     try {
         await mkdir(assets); await mkdir(control); await mkdir(bad);
-        await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url)),
-            assets, width: 640, height: 480, profile: CAMERA_PROFILE });
+        let scenePath = fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url));
+        if (genericCamera) {
+            const table = JSON.parse(await readFile(scenePath, 'utf8'));
+            table[0]._name = table[1]._name = 'Author Level';
+            table[2]._name = 'Camera'; table[10]._name = 'Camera';
+            table[1]._children.pop();
+            table[2]._children.push({ __id__: 10 });
+            table[10]._parent = { __id__: 2 };
+            table[10]._lpos.x = 17.25;
+            table[11]._color.r = 90;
+            scenePath = join(root, 'authored.scene.json');
+            await writeFile(scenePath, JSON.stringify(table), { flag: 'wx' });
+        }
+        await stageGame({ scenePath, assets, width: genericCamera ? 800 : 640,
+            height: genericCamera ? 600 : 480, profile: CAMERA_PROFILE });
         const identity = artifactIdentity(await snapshot(assets));
         // Wrong receipt must fail before browser launch and emit no ready bytes.
         const wrong = (identity.receiptSha256[0] === 'a' ? 'b' : 'a') + identity.receiptSha256.slice(1);
-        rejected = launch(assets, bad, { ...identity, receiptSha256: wrong });
+        rejected = launch(assets, bad, { ...identity, receiptSha256: wrong }, genericCamera);
         rejected.child.stdin.end();
         assert.notEqual((await bounded(rejected.exit, 10000)).code, 0);
         assert.equal((await bounded(rejected.response, 1000)).length, 0);
         await assert.rejects(lstat(join(bad, 'boot-qualified')), { code: 'ENOENT' });
 
-        peer = launch(assets, control, identity);
+        peer = launch(assets, control, identity, genericCamera);
         await marker(join(control, 'boot-qualified'), peer);
         const frame = Buffer.alloc(172);
         frame.write('GRC1');
@@ -112,4 +125,9 @@ test('actual Camera qualification emits bound readiness and keeps Director advan
             }
         }
     }
-});
+}
+
+test('actual Camera qualification emits bound readiness and keeps Director advancing until stop',
+    { timeout: 180000 }, () => qualify(false));
+test('actual generic Camera qualification accepts nested duplicate names and authored values',
+    { timeout: 180000 }, () => qualify(true));

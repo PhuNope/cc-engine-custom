@@ -48,7 +48,8 @@ function contains(parent, child) {
     return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep));
 }
 async function main() {
-    check(process.argv.length === 6, 'Expected private assets/control paths and two artifact digests');
+    const genericCamera = process.argv.length === 7 && process.argv[6] === '--generic-camera';
+    check(process.argv.length === 6 || genericCamera, 'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
         'Invalid qualification host arguments');
@@ -58,7 +59,7 @@ async function main() {
     check(!contains(assets, control) && !contains(control, assets), 'Control directory must be outside assets');
     check((await readdir(control)).length === 0, 'Expected empty control directory');
     const stop = join(control, 'stop');
-    await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256 }, async checkLive => {
+    await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async checkLive => {
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
         // Nonsecret boot-qualified notification, never exposed by asset server.

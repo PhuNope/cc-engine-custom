@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
+import { cameraExpectation } from './camera-expectation.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -62,7 +63,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
         const config = JSON.parse(assets.get('/config.json').toString('utf8'));
         assert.equal(config.version, 1);
         assert.equal(config.profile, cameraProfile ? CAMERA_PROFILE : 'managed-game-webgl-scene-v1');
-        assert.deepEqual(config.design, { width: 640, height: 480 });
+        const generic = authored?.genericCamera === true;
+        if (generic) assert.ok(cameraProfile && whileLive !== undefined, 'Generic Camera requires live artifact qualification');
+        else assert.deepEqual(config.design, { width: 640, height: 480 });
         if (authored !== undefined) {
             assert.equal(createHash('sha256').update(assets.get('/scene.json')).digest('hex'), authored.sceneSha256,
                 'Detached authored scene bytes mismatch');
@@ -71,6 +74,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
                 assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
             }
         }
+        const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design) : null;
+        const locate = generic
+            ? 'const node=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene);'
+            : 'const node=scene?.getChildByName("BootProbe");';
+        const cameraLocate = generic
+            ? 'const camera=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene)?.getComponent(cc.Camera);'
+            : 'const camera=scene?.getChildByName("RenderCamera")?.getComponent(cc.Camera);';
         const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
             '.json': 'application/json', '.wasm': 'application/wasm', '.css': 'text/css' };
         const requests = new Set(), missing = new Set();
@@ -130,16 +140,23 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
         // Independent read of the real Engine singleton from the same module.
         // The page phase alone is insufficient to satisfy the gate.
         const probe = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
-            + JSON.stringify(config.entry) + ');const scene=cc.director.getScene(),node=scene?.getChildByName("BootProbe"),root=cc.director.root;'
-            + 'return {inited:cc.game.inited,paused:cc.game.isPaused(),scene:scene?.name,nodeActive:node?.activeInHierarchy,'
+            + JSON.stringify(config.entry) + ');const scene=cc.director.getScene(),root=cc.director.root;'
+            + locate
+            + 'return {inited:cc.game.inited,paused:cc.game.isPaused(),scene:scene?.name,nodeName:node?.name,nodeActive:node?.activeInHierarchy,'
             + 'position:node?[node.position.x,node.position.y,node.position.z]:null,frames:cc.director.getTotalFrames(),'
             + 'pipeline:!!root?.pipeline,swapchain:!!root?.mainWindow?.swapchain,'
             + 'webgl:[cc.gfx.API.WEBGL,cc.gfx.API.WEBGL2].includes(root?.device.gfxAPI),failed:document.body.dataset.gameFailed==="true"};})()';
         function check(value) {
             assert.ok(value?.inited && !value.paused && !value.failed);
-            assert.equal(value.scene, 'ManagedBoot');
+            assert.equal(value.scene, generic ? expected.scene : 'ManagedBoot');
             assert.equal(value.nodeActive, true);
-            assert.deepEqual(value.position, [42, 7, 0]);
+            if (generic) {
+                assert.equal(value.nodeName, expected.owner);
+                assert.ok(Array.isArray(value.position) && value.position.length === 3 &&
+                    value.position.every((v, i) => Number.isFinite(v) &&
+                        Math.abs(v - expected.position[i]) <= 1e-5 * Math.max(1, Math.abs(expected.position[i]))),
+                    'Camera local position mismatch');
+            } else assert.deepEqual(value.position, [42, 7, 0]);
             assert.ok(value.pipeline && value.swapchain && value.webgl);
             assert.ok(Number.isSafeInteger(value.frames));
         }
@@ -159,9 +176,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
             // No extra draw, synthetic frame, fake queue or production hook.
             const install = '(async()=>{if(!(' + onPage + '))return false;const cc=await import('
                 + JSON.stringify(config.entry) + ');const root=cc.director.root,scene=cc.director.getScene();'
-                + 'const camera=scene?.getChildByName("RenderCamera")?.getComponent(cc.Camera);'
+                + cameraLocate
                 + 'if(!camera?.enabledInHierarchy||!camera.camera?.scene||camera.camera.window!==root.mainWindow)return false;'
-                + 'if(camera.clearFlags!==7||camera.clearColor.r!==40||camera.clearColor.g!==80||camera.clearColor.b!==120)return false;'
+                + (generic
+                    ? 'if(camera.clearFlags!==7||camera.projection!==' + expected.projection
+                        + '||JSON.stringify([camera.clearColor.r,camera.clearColor.g,camera.clearColor.b,camera.clearColor.a])!=='
+                        + JSON.stringify(JSON.stringify(expected.color)) + ')return false;'
+                    : 'if(camera.clearFlags!==7||camera.clearColor.r!==40||camera.clearColor.g!==80||camera.clearColor.b!==120)return false;')
                 + 'const device=root.device,queue=device.queue,cmd=device.commandBuffer,counts={passes:0,submits:0,presents:0,renders:0};'
                 + 'const originals=[];const wrap=(obj,key,count)=>{const original=obj[key];'
                 + 'if(typeof original!=="function")throw Error("Missing render method");'
