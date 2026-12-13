@@ -20,9 +20,9 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false) {
+function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false, crashProbe = false) {
     const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : [])], {
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : []), ...(crashProbe ? ['--crash-probe'] : [])], {
         stdio: ['pipe','pipe','pipe'],
         env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
     });
@@ -221,3 +221,47 @@ test('actual Camera qualification emits bound readiness and keeps Director advan
     { timeout: 180000 }, () => qualify(false));
 test('actual generic Camera qualification accepts nested duplicate names and authored values',
     { timeout: 360000 }, () => qualify(true));
+
+test('actual persistent Camera browser termination cannot publish successful shutdown',
+    { timeout: 180000 }, async () => {
+        const root = await mkdtemp(join(tmpdir(), 'cocos-browser-crash-'));
+        const assets = join(root, 'assets'), control = join(root, 'control');
+        let peer;
+        try {
+            await mkdir(assets); await mkdir(control);
+            await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url)),
+                assets, width: 640, height: 480, profile: CAMERA_PROFILE });
+            const identity = artifactIdentity(await snapshot(assets));
+            peer = launch(assets, control, identity, true, true, true, true);
+            await marker(join(control, 'boot-qualified'), peer);
+            const challenge = Buffer.alloc(172);
+            challenge.write('GRC1');
+            challenge.writeBigUInt64BE(11n, 4);
+            randomBytes(32).copy(challenge, 12);
+            challenge.write(identity.receiptSha256, 44, 'ascii');
+            challenge.write(identity.sceneSha256, 108, 'ascii');
+            peer.child.stdin.end(challenge);
+            const expected = Buffer.from(challenge); expected.write('GRR1');
+            const ready = await bounded(peer.response, 5000);
+            assert.ok(ready && ready.equals(expected), 'Crash probe requires actual private readiness');
+            await writeFile(join(control, 'lease-next'), '1', { flag: 'wx' });
+            await rename(join(control, 'lease-next'), join(control, 'lease'));
+            await writeFile(join(control, 'crash'), '', { flag: 'wx' });
+            const deadline = performance.now() + 18000;
+            let sequence = 1, result;
+            while (performance.now() < deadline) {
+                result = await Promise.race([peer.exit, delay(400, null)]);
+                if (result) break;
+                await writeFile(join(control, 'lease-next'), String(++sequence), { flag: 'wx' });
+                await rename(join(control, 'lease-next'), join(control, 'lease'));
+            }
+            assert.deepEqual(result, { code: 1, signal: null }, 'Unexpected browser loss must fail host');
+            const observed = await lstat(join(control, 'crash-observed'));
+            assert.ok(observed.isFile() && observed.size === 0, 'Actual owned browser exit was not observed');
+            await assert.rejects(lstat(join(control, 'stop')), { code: 'ENOENT' });
+            await assert.rejects(lstat(join(control, 'shutdown-confirmed.json')), { code: 'ENOENT' });
+        } finally {
+            try { await cleanup(peer, control); }
+            finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+        }
+    });

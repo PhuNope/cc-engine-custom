@@ -56,8 +56,9 @@ async function main() {
     const genericCamera = flags[0] === '--generic-camera';
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
+    const crashProbe = persistent && flags[3] === '--crash-probe';
     check(flags.length === 0 || (genericCamera && flags.length === 1)
-        || (cancellable && flags.length === 2) || (persistent && flags.length === 3),
+        || (cancellable && flags.length === 2) || (persistent && flags.length === 3) || (crashProbe && flags.length === 4),
         'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
@@ -72,7 +73,7 @@ async function main() {
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
     let shutdownEvidence;
-    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm) => {
+    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
@@ -124,6 +125,14 @@ async function main() {
                 return;
             }
             if (lease) await lease.check(join(control, 'lease'));
+            if (crashProbe && frames >= baseline + 3 && await stopRequested(join(control, 'crash'))) {
+                await terminateOwnedBrowser();
+                // Publish only after observing the actual direct child exit.
+                // This is not cleanup evidence or a successful shutdown ACK.
+                await writeFile(join(control, 'crash-observed'), '', { flag: 'wx' });
+                await checkLive(); // Must reject actual browser loss.
+                throw new Error('Injected browser termination did not revoke liveness');
+            }
         }
         throw new Error('Qualification host stop deadline');
     }, earlyStop);

@@ -241,6 +241,19 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.ok(after?.inited && after.paused && !after.failed && after.frames === paused.frames,
                     'Director continued after Engine pause');
                 assert.equal(after.scene, generic ? expected.scene : 'ManagedBoot');
+            }, async () => {
+                // Qualification-only fault injection on the owned child handle.
+                // No PID input, arbitrary signal selection or external process.
+                assert.ok(child.exitCode === null && child.signalCode === null, 'Browser already exited');
+                assert.ok(child.kill('SIGKILL'), 'Cannot inject browser termination');
+                let timer;
+                try {
+                    const status = await Promise.race([exited, new Promise((_, reject) => {
+                        timer = setTimeout(() => reject(new Error('Injected browser exit deadline')), 4000);
+                    })]);
+                    assert.equal(status.signal, 'SIGKILL', 'Expected actual abrupt Chromium exit');
+                    assert.equal(status.code, null);
+                } finally { clearTimeout(timer); }
             });
         }
     } catch (error) {
