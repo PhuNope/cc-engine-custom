@@ -11,6 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
+import { stopChromiumChild } from './child-shutdown.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -37,7 +38,7 @@ async function qualifyBoot(cameraProfile) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
-    let server, child, pipe, exited, stderr = '', phase = 'stage';
+    let server, child, pipe, exited, bootFailure, stderr = '', phase = 'stage';
     try {
         const assetsPath = join(root, 'assets');
         await mkdir(assetsPath);
@@ -166,24 +167,34 @@ async function qualifyBoot(cameraProfile) {
         }
         assert.deepEqual([...missing].filter(path => path !== '/favicon.ico'), [], 'Unexpected missing game resources');
     } catch (error) {
-        throw new Error('Managed game boot phase ' + phase + ': ' + error.message + '; bounded Chromium stderr: ' + stderr, { cause: error });
+        bootFailure = new Error('Managed game boot phase ' + phase + ': ' + error.message + '; bounded Chromium stderr: ' + stderr, { cause: error });
+        throw bootFailure;
     } finally {
+        const cleanupFailures = [];
         try {
             if (child) {
-                if (pipe && !pipe.closed) {
-                    try { await pipe.command('Browser.close', {}, undefined, 500); } catch {}
-                }
-                pipe?.close();
-                if (child.exitCode === null && child.signalCode === null) child.kill();
-                const result = await Promise.race([exited, delay(2000).then(() => null)]);
-                if (!result) throw new Error('Chromium direct child did not exit');
+                const outcome = await stopChromiumChild(child, exited, pipe);
+                if (outcome !== 'graceful') console.warn('Managed game Chromium teardown required ' + outcome);
             }
-        } finally {
+        } catch (error) {
+            cleanupFailures.push(error);
+        }
+        try {
             if (server) {
                 server.closeAllConnections();
                 await new Promise(resolve => server.close(resolve));
             }
+        } catch (error) {
+            cleanupFailures.push(error);
+        }
+        try {
             await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        } catch (error) {
+            cleanupFailures.push(error);
+        }
+        if (cleanupFailures.length) {
+            const failures = bootFailure ? [bootFailure, ...cleanupFailures] : cleanupFailures;
+            throw new AggregateError(failures, failures.map(error => error.message).join('; '));
         }
     }
 }
