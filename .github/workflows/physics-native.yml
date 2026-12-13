@@ -341,3 +341,36 @@ jobs:
         env:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
         run: node scripts/physics/scene-integration/run.mjs
+
+  managed-game-stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Install locked Engine build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Generate Engine debug info
+        run: npm run build:debug-infos
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: PhuNope/cocos-editor-rust
+          ref: 56195f5bdd62444fb2345314010b32de8b73638e
+          path: .game-editor
+          persist-credentials: false
+      - name: Install pinned Rust Editor host toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          rustup toolchain install 1.100.1 --profile minimal
+          rustc +1.100.1 --version --verbose
+      - name: Actual Rust authored scene to verified compiled game receipt
+        run: |
+          export COCOS_MANAGED_GAME_NODE="$(command -v node)"
+          export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
+          diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_game_stage_receipt -- --ignored --exact
