@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { stageGame } from './stage.mjs';
+import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -33,7 +33,7 @@ async function snapshot(root) {
     return assets;
 }
 
-test('actual game boot activates native scene and advances Director frames on WebGL', async () => {
+async function qualifyBoot(cameraProfile) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -41,8 +41,9 @@ test('actual game boot activates native scene and advances Director frames on We
     try {
         const assetsPath = join(root, 'assets');
         await mkdir(assetsPath);
-        await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/boot.scene.json', import.meta.url)),
-            assets: assetsPath, width: 640, height: 480 });
+        const fixture = cameraProfile ? './fixtures/camera.scene.json' : './fixtures/boot.scene.json';
+        await stageGame({ scenePath: fileURLToPath(new URL(fixture, import.meta.url)),
+            assets: assetsPath, width: 640, height: 480, ...(cameraProfile ? { profile: CAMERA_PROFILE } : {}) });
         const assets = await snapshot(assetsPath);
         const config = JSON.parse(assets.get('/config.json').toString('utf8'));
         const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -126,6 +127,40 @@ test('actual game boot activates native scene and advances Director frames on We
             check(last);
         }
         assert.ok(last.frames >= first.frames + 3, 'Director did not advance three frames');
+        if (cameraProfile) {
+            phase = 'render-submission-oracle';
+            // Test-only observers wrap actual engine methods, preserve receiver
+            // and arguments, increment only after the original call returns.
+            // No extra draw, synthetic frame, fake queue or production hook.
+            const install = '(async()=>{if(!(' + onPage + '))return false;const cc=await import('
+                + JSON.stringify(config.entry) + ');const root=cc.director.root,scene=cc.director.getScene();'
+                + 'const camera=scene?.getChildByName("RenderCamera")?.getComponent(cc.Camera);'
+                + 'if(!camera?.enabledInHierarchy||!camera.camera?.scene||camera.camera.window!==root.mainWindow)return false;'
+                + 'if(camera.clearFlags!==7||camera.clearColor.r!==40||camera.clearColor.g!==80||camera.clearColor.b!==120)return false;'
+                + 'const device=root.device,queue=device.queue,cmd=device.commandBuffer,counts={passes:0,submits:0,presents:0,renders:0};'
+                + 'const originals=[];const wrap=(obj,key,count)=>{const original=obj[key];'
+                + 'if(typeof original!=="function")throw Error("Missing render method");'
+                + 'const had=Object.hasOwn(obj,key);const wrapper=function(...args){const result=original.apply(this,args);counts[count]++;return result;};'
+                + 'obj[key]=wrapper;if(obj[key]!==wrapper)throw Error("Cannot observe render method");'
+                + 'originals.push(()=>{if(had)obj[key]=original;else delete obj[key];});};'
+                + 'wrap(cmd,"endRenderPass","passes");wrap(queue,"submit","submits");wrap(device,"present","presents");'
+                + 'const rendered=()=>counts.renders++;cc.director.on(cc.Director.EVENT_AFTER_RENDER,rendered);'
+                + 'globalThis.__managedGameRenderTest={counts,restore:()=>{cc.director.off(cc.Director.EVENT_AFTER_RENDER,rendered);'
+                + 'originals.reverse().forEach(restore=>restore());delete globalThis.__managedGameRenderTest;}};return true;})()';
+            assert.equal(await evaluate(install, true), true, 'Actual on-screen camera unavailable');
+            const renderDeadline = performance.now() + 10000;
+            let counts;
+            do {
+                await delay(100);
+                check(await evaluate(probe, true));
+                counts = await evaluate('(' + onPage + ')?globalThis.__managedGameRenderTest?.counts:null');
+                assert.ok(counts, 'Render observation unavailable');
+            } while (performance.now() < renderDeadline && Object.values(counts).some(n => n < 3));
+            for (const key of ['passes', 'submits', 'presents', 'renders']) {
+                assert.ok(Number.isSafeInteger(counts[key]) && counts[key] >= 3, 'Missing actual render operation: ' + key);
+            }
+            assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
+        }
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
         }
@@ -151,4 +186,7 @@ test('actual game boot activates native scene and advances Director frames on We
             await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
     }
-});
+}
+
+test('actual game boot activates native scene and advances Director frames on WebGL', async () => qualifyBoot(false));
+test('actual camera game completes render passes, queue submits and presents', async () => qualifyBoot(true));

@@ -1,6 +1,6 @@
 // Explicit managed game producer, distinct from physics-only diagnostics.
-// First profile: component-free native scene, no scripts/external assets,
-// physics or project-driven compiler flags. No receipt/boot claim here.
+// Default profile remains component-free. Explicit camera profile admits
+// a bounded single built-in camera, no scripts/assets/physics.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
@@ -10,37 +10,86 @@ const engine = resolve(here, '../..');
 const require = createRequire(resolve(engine, 'package.json'));
 const MAX_SCENE = 1024 * 1024;
 const PROFILE = 'managed-game-webgl-scene-v1';
+export const CAMERA_PROFILE = 'managed-game-webgl-camera-v1';
 const FEATURES = Object.freeze(['base', '2d', 'ui', 'gfx-webgl', 'legacy-pipeline']);
 const TYPES = new Set(['cc.SceneAsset','cc.Scene','cc.Node','cc.SceneGlobals','cc.AmbientInfo',
     'cc.ShadowsInfo','cc.SkyboxInfo','cc.FogInfo','cc.OctreeInfo','cc.SkinInfo',
     'cc.Vec2','cc.Vec3','cc.Vec4','cc.Quat','cc.Color']);
 function check(condition, message) { if (!condition) throw new Error(message); }
 
-export function validateScene(bytes) {
+export function validateScene(bytes, profile = PROFILE) {
+    check(profile === PROFILE || profile === CAMERA_PROFILE, 'Unsupported game profile');
+    const cameraProfile = profile === CAMERA_PROFILE;
     check(bytes.length > 0 && bytes.length <= MAX_SCENE, 'Invalid native scene byte budget');
     const table = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
-    function visit(value, depth = 0) {
+    const cameraIds = new Set();
+    const cameraOwners = new Map();
+    const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
+    // Only a single enabled, directly owned, on-screen camera. Every
+    // component reference must resolve to that camera, exactly once.
+    if (cameraProfile) {
+        for (const [i, record] of table.entries()) {
+            if (record?.__type__ !== 'cc.Camera') continue;
+            check(isRecord(record) && record._enabled === true && record._targetTexture == null
+                && record._postProcess == null && (record._usePostProcess === undefined || record._usePostProcess === false),
+                'Unsupported camera target or state');
+            check(Object.keys(record).every(key => [
+                '__type__','_name','_objFlags','node','_enabled','__prefab','_id',
+                '_projection','_priority','_fov','_orthoHeight','_near','_far',
+                '_color','_clearFlags','_visibility','_targetTexture','_postProcess','_usePostProcess'
+            ].includes(key)), 'Unsupported camera field');
+            check(record.__prefab == null && record._clearFlags === 7, 'Camera requires solid color clear and no prefab');
+            check(record._projection === 0 || record._projection === 1, 'Invalid camera projection');
+            check(Number.isFinite(record._near) && Number.isFinite(record._far)
+                && record._near > 0 && record._far > record._near, 'Invalid camera clip range');
+            check(isRecord(record._color) && record._color.__type__ === 'cc.Color'
+                && ['r','g','b','a'].every(key => Number.isInteger(record._color[key])
+                    && record._color[key] >= 0 && record._color[key] <= 255), 'Invalid camera clear color');
+            check(Number.isInteger(record._visibility) && record._visibility >= 0
+                && record._visibility <= 0xffffffff, 'Invalid camera visibility');
+            cameraIds.add(i);
+        }
+        check(cameraIds.size === 1, 'Camera profile requires exactly one camera');
+        for (const [i, record] of table.entries()) {
+            if (!Array.isArray(record?._components)) continue;
+            for (const ref of record._components) {
+                check(record.__type__ === 'cc.Node' && record._active === true
+                    && isRecord(ref) && Object.keys(ref).length === 1 && cameraIds.has(ref.__id__)
+                    && !cameraOwners.has(ref.__id__), 'Invalid or duplicate camera owner');
+                cameraOwners.set(ref.__id__, i);
+            }
+        }
+        for (const id of cameraIds) {
+            const node = table[id].node;
+            check(cameraOwners.has(id) && isRecord(node) && Object.keys(node).length === 1
+                && cameraOwners.get(id) === node.__id__, 'Camera owner backlink mismatch');
+        }
+    }
+    function visit(value, depth = 0, topLevel = false) {
         check(depth <= 64, 'Scene nesting exceeds budget');
         if (!value || typeof value !== 'object') return;
         if (Array.isArray(value)) { for (const item of value) visit(item, depth + 1); return; }
-        if (Object.hasOwn(value, '__type__')) check(TYPES.has(value.__type__), 'Unsupported scene class for component-free profile');
+        if (Object.hasOwn(value, '__type__')) check(TYPES.has(value.__type__)
+            || (cameraProfile && topLevel && value.__type__ === 'cc.Camera'), 'Unsupported scene class for game profile');
         check(!Object.hasOwn(value, '__uuid__'), 'External asset dependency unsupported');
         if (Object.hasOwn(value, '__id__')) check(Number.isInteger(value.__id__) && value.__id__ >= 0
             && value.__id__ < table.length, 'Invalid scene table reference');
         if (Object.hasOwn(value, '_components')) check(Array.isArray(value._components)
-            && value._components.length === 0, 'Components unsupported by this profile');
+            && (value._components.length === 0 || (cameraProfile && topLevel && value.__type__ === 'cc.Node')),
+            'Components unsupported by this profile');
         if (Object.hasOwn(value, '_prefab')) check(value._prefab === null, 'Prefab link unsupported');
         for (const child of Object.values(value)) visit(child, depth + 1);
     }
     for (const item of table) {
-        check(item && typeof item === 'object' && TYPES.has(item.__type__), 'Unsupported scene table record');
-        visit(item);
+        check(item && typeof item === 'object' && (TYPES.has(item.__type__)
+            || (cameraProfile && item.__type__ === 'cc.Camera')), 'Unsupported scene table record');
+        visit(item, 0, true);
     }
 }
-async function readScene(path) {
+async function readScene(path, profile) {
     const info = await lstat(path);
     check(info.isFile() && info.size > 0 && info.size <= MAX_SCENE, 'Invalid native scene file');
     const handle = await open(path, 'r');
@@ -53,7 +102,7 @@ async function readScene(path) {
             offset += bytesRead;
         }
         const bytes = buffer.subarray(0, offset);
-        validateScene(bytes);
+        validateScene(bytes, profile);
         return bytes;
     } finally { await handle.close(); }
 }
@@ -97,9 +146,9 @@ async function compile(options) {
     const { buildEngine } = require('@cocos/ccbuild');
     return buildEngine(options);
 }
-export async function stageGame({ scenePath, assets, width, height }, compiler = compile) {
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE }, compiler = compile) {
     width = dimension(width); height = dimension(height);
-    const scene = await readScene(scenePath);
+    const scene = await readScene(scenePath, profile);
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');
     const out = resolve(assets, 'engine');
@@ -120,7 +169,7 @@ export async function stageGame({ scenePath, assets, width, height }, compiler =
         + '" height="' + height + '"></canvas></div></div>'
         + '<script type="importmap">' + JSON.stringify({ imports }).replace(/</g, '\\u003c') + '</script>'
         + '<script type="module" src="/game-entry.mjs"></script>';
-    const config = { version: 1, profile: PROFILE, entry, design: { width, height } };
+    const config = { version: 1, profile, entry, design: { width, height } };
     await writeFile(resolve(assets, 'scene.json'), scene, { flag: 'wx' });
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
@@ -129,7 +178,9 @@ export async function stageGame({ scenePath, assets, width, height }, compiler =
     // full staged inventory after successful producer completion.
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    check(process.argv.length === 6, 'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height>');
-    const [scenePath, assets, width, height] = process.argv.slice(2);
-    await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height) });
+    check(process.argv.length === 6 || (process.argv.length === 7 && process.argv[6] === '--camera'),
+        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera]');
+    const [scenePath, assets, width, height, camera] = process.argv.slice(2);
+    await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
+        profile: camera ? CAMERA_PROFILE : PROFILE });
 }

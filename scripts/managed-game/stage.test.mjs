@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stageGame, validateScene } from './stage.mjs';
+import { stageGame, validateScene, CAMERA_PROFILE } from './stage.mjs';
 
 const scene = Buffer.from(JSON.stringify([
     { __type__: 'cc.SceneAsset', scene: { __id__: 1 } },
@@ -68,4 +68,39 @@ test('invalid dimensions or scene never invoke compiler', async t => {
     await assert.rejects(stageGame({ ...request, width: 0 }, () => assert.fail()), /dimension/);
     await writeFile(request.scenePath, '[]');
     await assert.rejects(stageGame(request, () => assert.fail()), /SceneAsset/);
+});
+
+test('camera profile is explicit and checks exact component ownership and target', async t => {
+    const request = await fixture(t);
+    const camera = { __type__: 'cc.Camera', node: { __id__: 2 }, _enabled: true,
+        _projection: 0, _near: 1, _far: 1000, _clearFlags: 7, _visibility: 1,
+        _color: { __type__: 'cc.Color', r: 40, g: 80, b: 120, a: 255 } };
+    const table = JSON.parse(scene);
+    table[1]._children = [{ __id__: 2 }];
+    table.push({ __type__: 'cc.Node', _active: true, _components: [{ __id__: 3 }], _prefab: null }, camera);
+    const encode = value => Buffer.from(JSON.stringify(value));
+    assert.throws(() => validateScene(encode(table)));
+    assert.throws(() => validateScene(scene, CAMERA_PROFILE));
+    validateScene(encode(table), CAMERA_PROFILE);
+    for (const change of [
+        value => value[2]._components.push({ __id__: 3 }),
+        value => value[2]._components = [],
+        value => value[3].node = { __id__: 1 },
+        value => value[3]._targetTexture = { __id__: 2 },
+        value => value[3]._enabled = false,
+        value => value[3]._clearFlags = 0,
+        value => value[3]._usePostProcess = true,
+        value => value[3]._far = 0,
+        value => value[3]._color.r = 256,
+        value => value[3].arbitraryField = true,
+        value => value.push({ __type__: 'game.Script' }),
+    ]) {
+        const invalid = structuredClone(table);
+        change(invalid);
+        assert.throws(() => validateScene(encode(invalid), CAMERA_PROFILE));
+    }
+    await writeFile(request.scenePath, encode(table));
+    await stageGame({ ...request, profile: CAMERA_PROFILE }, fakeCompiler);
+    const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
+    assert.equal(config.profile, CAMERA_PROFILE);
 });

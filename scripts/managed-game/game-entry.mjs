@@ -1,4 +1,4 @@
-// Initial component-free game entry. Local phase diagnostics only;
+// Bounded scene/camera game entry. Local phase diagnostics only;
 // no authenticated runtime-ready signal or production host control.
 async function read(path) {
     const response = await fetch(path);
@@ -16,7 +16,7 @@ addEventListener('unhandledrejection', fail);
 async function boot() {
     phase('config');
     const config = await (await read('/config.json')).json();
-    if (config.version !== 1 || config.profile !== 'managed-game-webgl-scene-v1') {
+    if (config.version !== 1 || !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile)) {
         throw new Error('Unsupported game profile');
     }
     phase('engine-import');
