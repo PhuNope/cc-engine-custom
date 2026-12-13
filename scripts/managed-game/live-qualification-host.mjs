@@ -5,6 +5,7 @@ import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
+import { writeReadyAndClose } from './readiness-output.mjs';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
@@ -68,10 +69,9 @@ async function main() {
             && challenge.subarray(108, 172).toString('ascii') === sceneSha256, 'Challenge artifact mismatch');
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         const baseline = await checkLive();
-        await bounded(new Promise((resolve, reject) => {
-            process.stdout.once('error', reject);
-            process.stdout.end(response, resolve);
-        }), 1000, 'Response write deadline');
+        // One fixed-size write on the exclusively owned private pipe.
+        // The parent must drain it; no hard OS write deadline is claimed.
+        writeReadyAndClose(response);
         // Keep the qualified game alive after exact stdout EOF. No ready
         // response is equivalent to cleanup confirmation.
         const deadline = performance.now() + 20000;
