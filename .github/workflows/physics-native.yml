@@ -368,6 +368,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
+      - name: Actual compiled managed game Chromium boot and Director frames
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          node --test scripts/managed-game/boot.actual.test.mjs
       - name: Actual Rust authored scene to verified compiled game receipt
         run: |
           export COCOS_MANAGED_GAME_NODE="$(command -v node)"

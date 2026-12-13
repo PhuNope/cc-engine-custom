@@ -1,22 +1,38 @@
-// Candidate game entry; actual Engine boot/render qualification is separate.
-// No diagnostic physics bootstrap, fake ready event or authenticated ACK.
+// Initial component-free game entry. Local phase diagnostics only;
+// no authenticated runtime-ready signal or production host control.
 async function read(path) {
     const response = await fetch(path);
     if (!response.ok) throw new Error('Game asset unavailable');
     return response;
 }
 let cc;
+const phase = name => { document.body.dataset.gamePhase = name; };
+function fail() {
+    document.body.dataset.gameFailed = 'true';
+    if (cc?.game?.inited) cc.game.pause();
+}
+addEventListener('error', fail);
+addEventListener('unhandledrejection', fail);
 async function boot() {
+    phase('config');
     const config = await (await read('/config.json')).json();
     if (config.version !== 1 || config.profile !== 'managed-game-webgl-scene-v1') {
         throw new Error('Unsupported game profile');
     }
+    phase('engine-import');
     cc = await import(config.entry);
+    phase('game-init');
     await cc.game.init({ overrideSettings: {
         rendering: { renderMode: 2, customPipeline: false },
-        screen: { frameRate: 60 },
+        screen: { frameRate: 60, designResolution: { ...config.design, policy: 2 } },
+        splashScreen: { totalTime: 0 },
     } });
     if (!cc.game.inited) throw new Error('Game initialization incomplete');
+    const root = cc.director.root;
+    if (!root?.pipeline || !root.mainWindow?.swapchain || ![cc.gfx.API.WEBGL, cc.gfx.API.WEBGL2].includes(root.device.gfxAPI)) {
+        throw new Error('WebGL render infrastructure unavailable');
+    }
+    phase('scene-deserialize');
     const details = new cc.Details();
     const asset = cc.deserialize(await (await read('/scene.json')).text(), details, {
         reportMissingClass: () => { throw new Error('Unknown serialized class'); },
@@ -24,16 +40,15 @@ async function boot() {
     if (!(asset instanceof cc.SceneAsset) || !asset.validate() || details.uuidList.length) {
         throw new Error('Unsupported game scene');
     }
+    phase('game-run');
     cc.game.run(() => {
         try {
             cc.director.runSceneImmediate(asset);
+            if (cc.director.getScene() !== asset.scene) throw new Error('Scene activation incomplete');
+            phase('scene-active');
         } catch {
-            document.body.dataset.gameFailed = 'true';
-            cc.game.pause();
+            fail();
         }
     });
 }
-void boot().catch(() => {
-    document.body.dataset.gameFailed = 'true';
-    if (cc?.game?.inited) cc.game.pause();
-});
+void boot().catch(fail);
