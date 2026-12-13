@@ -39,7 +39,7 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -75,6 +75,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
             }
         }
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design) : null;
+        if (await stopRequested()) return;
         const locate = generic
             ? 'const node=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene);'
             : 'const node=scene?.getChildByName("BootProbe");';
@@ -102,6 +103,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
         });
         await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
         const page = 'http://127.0.0.1:' + server.address().port + '/';
+        if (await stopRequested()) return;
         phase = 'chromium-launch';
         child = spawn(chrome, ['--headless', '--remote-debugging-pipe', '--user-data-dir=' + join(root, 'profile'),
             '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
@@ -116,10 +118,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
         phase = 'create-target';
         const { targetId } = await pipe.command('Target.createTarget', { url: 'about:blank' }, undefined, 8000);
+        if (await stopRequested()) return;
         const { sessionId } = await pipe.command('Target.attachToTarget', { targetId, flatten: true });
+        if (await stopRequested()) return;
         phase = 'navigate';
         const navigation = await pipe.command('Page.navigate', { url: page }, sessionId);
         assert.ok(!navigation.errorText, 'Navigation failed');
+        if (await stopRequested()) return;
         async function evaluate(expression, awaitPromise = false) {
             const reply = await pipe.command('Runtime.evaluate', { expression, awaitPromise, returnByValue: true, silent: true }, sessionId, 4000);
             assert.ok(!reply.exceptionDetails, 'Game probe evaluation failed');
@@ -130,6 +135,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
         phase = 'await-scene';
         let state;
         while (performance.now() < deadline) {
+            if (await stopRequested()) return;
             state = await evaluate('(' + onPage + ')?{phase:document.body?.dataset.gamePhase||"",failed:document.body?.dataset.gameFailed==="true"}:null');
             if (state?.failed) throw new Error('Game boot failed at ' + state.phase);
             if (state?.phase === 'scene-active') break;
@@ -160,15 +166,18 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
             assert.ok(value.pipeline && value.swapchain && value.webgl);
             assert.ok(Number.isSafeInteger(value.frames));
         }
+        if (await stopRequested()) return;
         const first = await evaluate(probe, true);
         check(first);
         let last = first;
         while (performance.now() < deadline && last.frames < first.frames + 3) {
+            if (await stopRequested()) return;
             await delay(100);
             last = await evaluate(probe, true);
             check(last);
         }
         assert.ok(last.frames >= first.frames + 3, 'Director did not advance three frames');
+        if (await stopRequested()) return;
         if (cameraProfile) {
             phase = 'render-submission-oracle';
             // Test-only observers wrap actual engine methods, preserve receiver
@@ -197,6 +206,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
             const renderDeadline = performance.now() + 10000;
             let counts;
             do {
+                if (await stopRequested()) return;
                 await delay(100);
                 check(await evaluate(probe, true));
                 counts = await evaluate('(' + onPage + ')?globalThis.__managedGameRenderTest?.counts:null');
@@ -211,6 +221,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
         }
         assert.deepEqual([...missing].filter(path => path !== '/favicon.ico'), [], 'Unexpected missing game resources');
+        if (await stopRequested()) return;
         if (whileLive !== undefined) {
             phase = 'live-qualification';
             assert.ok(authored && cameraProfile && typeof whileLive === 'function');

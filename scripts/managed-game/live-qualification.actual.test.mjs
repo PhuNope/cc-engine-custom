@@ -19,9 +19,9 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity, genericCamera) {
+function launch(assets, control, identity, genericCamera, cancellable = false) {
     const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : [])], {
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : [])], {
         stdio: ['pipe','pipe','pipe'],
         env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
     });
@@ -100,6 +100,34 @@ async function qualify(genericCamera) {
         assert.equal((await bounded(rejected.response, 1000)).length, 0);
         await assert.rejects(lstat(join(bad, 'boot-qualified')), { code: 'ENOENT' });
 
+        if (genericCamera) {
+            // Stop already present at entry: verify the exact inventory
+            // but do not create a browser or publish readiness.
+            const early = join(root, 'early');
+            await mkdir(early);
+            await writeFile(join(early, 'stop'), '', { flag: 'wx' });
+            let stopped;
+            try {
+                stopped = launch(assets, early, identity, true, true);
+                stopped.child.stdin.end();
+                assert.equal((await bounded(stopped.exit, 10000)).code, 0);
+                assert.equal((await bounded(stopped.response, 1000)).length, 0);
+                await assert.rejects(lstat(join(early, 'boot-qualified')), { code: 'ENOENT' });
+            } finally { await cleanup(stopped, early); }
+
+            // Browser booted, but no readiness challenge issued.
+            const waiting = join(root, 'waiting');
+            await mkdir(waiting);
+            let pending;
+            try {
+                pending = launch(assets, waiting, identity, true, true);
+                await marker(join(waiting, 'boot-qualified'), pending);
+                await writeFile(join(waiting, 'stop'), '', { flag: 'wx' });
+                pending.child.stdin.end();
+                assert.equal((await bounded(pending.exit, 12000)).code, 0);
+                assert.equal((await bounded(pending.response, 1000)).length, 0);
+            } finally { await cleanup(pending, waiting); }
+        }
         peer = launch(assets, control, identity, genericCamera);
         await marker(join(control, 'boot-qualified'), peer);
         const frame = Buffer.alloc(172);
@@ -130,4 +158,4 @@ async function qualify(genericCamera) {
 test('actual Camera qualification emits bound readiness and keeps Director advancing until stop',
     { timeout: 180000 }, () => qualify(false));
 test('actual generic Camera qualification accepts nested duplicate names and authored values',
-    { timeout: 180000 }, () => qualify(true));
+    { timeout: 240000 }, () => qualify(true));

@@ -9,6 +9,7 @@ import { writeReadyAndClose } from './readiness-output.mjs';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
+class EmptyChallenge extends Error {}
 function check(condition, message) { if (!condition) throw new Error(message); }
 async function bounded(promise, ms, message) {
     let timer;
@@ -30,6 +31,7 @@ async function readChallenge() {
             }
         })(), 5000, 'Challenge deadline');
     } finally { process.stdin.destroy(); }
+    if (size === 0) throw new EmptyChallenge('Empty challenge');
     check(size === FRAME_BYTES, 'Challenge framing');
     return frame;
 }
@@ -48,8 +50,11 @@ function contains(parent, child) {
     return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep));
 }
 async function main() {
-    const genericCamera = process.argv.length === 7 && process.argv[6] === '--generic-camera';
-    check(process.argv.length === 6 || genericCamera, 'Expected private assets/control paths and two artifact digests');
+    const flags = process.argv.slice(6);
+    const genericCamera = flags[0] === '--generic-camera';
+    const cancellable = genericCamera && flags[1] === '--cancellable';
+    check(flags.length === 0 || (genericCamera && flags.length === 1)
+        || (cancellable && flags.length === 2), 'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
         'Invalid qualification host arguments');
@@ -57,19 +62,34 @@ async function main() {
         'Expected plain directories');
     const assets = await realpath(assetsPath), control = await realpath(controlPath);
     check(!contains(assets, control) && !contains(control, assets), 'Control directory must be outside assets');
-    check((await readdir(control)).length === 0, 'Expected empty control directory');
     const stop = join(control, 'stop');
+    const initial = await readdir(control);
+    check(initial.length === 0 || (cancellable && initial.length === 1
+        && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
+    const earlyStop = async () => cancellable && await stopRequested(stop);
     await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async checkLive => {
+        if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
+        if (await earlyStop()) return;
         // Nonsecret boot-qualified notification, never exposed by asset server.
         await writeFile(join(control, 'boot-qualified'), '', { flag: 'wx' });
-        const challenge = await readChallenge();
+        let challenge;
+        try {
+            challenge = await readChallenge();
+        } catch (error) {
+            // Only an explicit valid stop marker plus EOF without a
+            // challenge can authorize early cancellation (not bad frames).
+            if (error instanceof EmptyChallenge && await earlyStop()) return;
+            throw error;
+        }
         const response = encodeReadyResponse(challenge);
         check(challenge.subarray(44, 108).toString('ascii') === receiptSha256
             && challenge.subarray(108, 172).toString('ascii') === sceneSha256, 'Challenge artifact mismatch');
+        if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         const baseline = await checkLive();
+        if (await earlyStop()) return;
         // One fixed-size write on the exclusively owned private pipe.
         // The parent must drain it; no hard OS write deadline is claimed.
         writeReadyAndClose(response);
@@ -81,12 +101,12 @@ async function main() {
             await delay(100);
             frames = await checkLive();
             if (await stopRequested(stop)) {
-                check(frames >= baseline + 3, 'No post-readiness frame progress');
+                if (!cancellable) check(frames >= baseline + 3, 'No post-readiness frame progress');
                 return;
             }
         }
         throw new Error('Qualification host stop deadline');
-    });
+    }, earlyStop);
 }
 try {
     await main();
