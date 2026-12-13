@@ -1,0 +1,96 @@
+// Qualification-only trusted host for the existing authored Camera oracle.
+// No generic game profile, production Play, browser input or UI integration.
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { qualifyBoot } from './boot-oracle.mjs';
+import { encodeReadyResponse } from './readiness-wire.mjs';
+
+const HEX = /^[a-f0-9]{64}$/;
+const FRAME_BYTES = 172;
+function check(condition, message) { if (!condition) throw new Error(message); }
+async function bounded(promise, ms, message) {
+    let timer;
+    try {
+        return await Promise.race([promise, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(message)), ms);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+async function readChallenge() {
+    const frame = Buffer.alloc(FRAME_BYTES);
+    let size = 0;
+    try {
+        await bounded((async () => {
+            for await (const chunk of process.stdin) {
+                check(chunk.length <= frame.length - size, 'Challenge framing');
+                chunk.copy(frame, size);
+                size += chunk.length;
+            }
+        })(), 5000, 'Challenge deadline');
+    } finally { process.stdin.destroy(); }
+    check(size === FRAME_BYTES, 'Challenge framing');
+    return frame;
+}
+async function stopRequested(path) {
+    try {
+        const info = await lstat(path);
+        check(info.isFile() && info.size === 0, 'Invalid stop marker');
+        return true;
+    } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+    }
+}
+function contains(parent, child) {
+    const rel = relative(parent, child);
+    return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep));
+}
+async function main() {
+    check(process.argv.length === 6, 'Expected private assets/control paths and two artifact digests');
+    const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
+    check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
+        'Invalid qualification host arguments');
+    check((await lstat(assetsPath)).isDirectory() && (await lstat(controlPath)).isDirectory(),
+        'Expected plain directories');
+    const assets = await realpath(assetsPath), control = await realpath(controlPath);
+    check(!contains(assets, control) && !contains(control, assets), 'Control directory must be outside assets');
+    check((await readdir(control)).length === 0, 'Expected empty control directory');
+    const stop = join(control, 'stop');
+    await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256 }, async checkLive => {
+        check(!(await stopRequested(stop)), 'Stopped before readiness');
+        await checkLive();
+        // Nonsecret boot-qualified notification, never exposed by asset server.
+        await writeFile(join(control, 'boot-qualified'), '', { flag: 'wx' });
+        const challenge = await readChallenge();
+        const response = encodeReadyResponse(challenge);
+        check(challenge.subarray(44, 108).toString('ascii') === receiptSha256
+            && challenge.subarray(108, 172).toString('ascii') === sceneSha256, 'Challenge artifact mismatch');
+        check(!(await stopRequested(stop)), 'Stopped before readiness');
+        const baseline = await checkLive();
+        await bounded(new Promise((resolve, reject) => {
+            process.stdout.once('error', reject);
+            process.stdout.end(response, resolve);
+        }), 1000, 'Response write deadline');
+        // Keep the qualified game alive after exact stdout EOF. No ready
+        // response is equivalent to cleanup confirmation.
+        const deadline = performance.now() + 20000;
+        let frames = baseline;
+        while (performance.now() < deadline) {
+            await delay(100);
+            frames = await checkLive();
+            if (await stopRequested(stop)) {
+                check(frames >= baseline + 3, 'No post-readiness frame progress');
+                return;
+            }
+        }
+        throw new Error('Qualification host stop deadline');
+    });
+}
+try {
+    await main();
+} catch {
+    // Avoid logging raw pipe bytes or a stack with secret-bearing arguments.
+    console.error('Managed game live qualification failed');
+    process.exitCode = 1;
+}

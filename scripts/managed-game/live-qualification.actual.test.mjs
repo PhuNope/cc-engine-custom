@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, lstat, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { stageGame, CAMERA_PROFILE } from './stage.mjs';
+import { snapshot } from './boot-oracle.mjs';
+import { artifactIdentity } from './artifact-identity.mjs';
+
+async function bounded(promise, ms) {
+    let timer;
+    try {
+        return await Promise.race([promise, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Qualification child deadline')), ms);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+function launch(assets, control, identity) {
+    const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
+        assets, control, identity.receiptSha256, identity.sceneSha256], {
+        stdio: ['pipe','pipe','pipe'],
+        env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
+    });
+    child.stdin.on('error', () => {});
+    child.stderr.resume();
+    let size = 0;
+    const chunks = [];
+    const response = new Promise((resolve, reject) => {
+        child.stdout.on('data', bytes => {
+            size += bytes.length;
+            if (size <= 172) chunks.push(bytes);
+        });
+        child.stdout.once('end', () => resolve(size <= 172 ? Buffer.concat(chunks) : null));
+        child.stdout.once('error', reject);
+    });
+    // Attach a handler immediately even if startup fails before response is awaited.
+    response.catch(() => {});
+    const exit = new Promise(resolve => {
+        child.once('exit', (code, signal) => resolve({ code, signal }));
+        child.once('error', () => resolve({ code: 1 }));
+    });
+    return { child, response, exit };
+}
+async function marker(path, peer) {
+    const deadline = performance.now() + 65000;
+    while (performance.now() < deadline) {
+        try {
+            const info = await lstat(path);
+            assert.ok(info.isFile() && info.size === 0);
+            return;
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+        assert.ok(peer.child.exitCode === null && peer.child.signalCode === null, 'Host exited before qualification');
+        await delay(50);
+    }
+    throw new Error('Boot-qualified marker deadline');
+}
+async function cleanup(peer, control) {
+    if (!peer) return;
+    peer.child.stdin.destroy();
+    try { await writeFile(join(control, 'stop'), '', { flag: 'wx' }); } catch {}
+    try { await bounded(peer.exit, 8000); } catch {
+        peer.child.kill('SIGKILL');
+        await bounded(peer.exit, 2000);
+    }
+}
+
+test('actual Camera qualification emits bound readiness and keeps Director advancing until stop', { timeout: 180000 }, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cocos-live-qualification-'));
+    const assets = join(root, 'assets'), control = join(root, 'control'), bad = join(root, 'bad');
+    let peer, rejected;
+    try {
+        await mkdir(assets); await mkdir(control); await mkdir(bad);
+        await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url)),
+            assets, width: 640, height: 480, profile: CAMERA_PROFILE });
+        const identity = artifactIdentity(await snapshot(assets));
+        // Wrong receipt must fail before browser launch and emit no ready bytes.
+        const wrong = (identity.receiptSha256[0] === 'a' ? 'b' : 'a') + identity.receiptSha256.slice(1);
+        rejected = launch(assets, bad, { ...identity, receiptSha256: wrong });
+        rejected.child.stdin.end();
+        assert.notEqual((await bounded(rejected.exit, 10000)).code, 0);
+        assert.equal((await bounded(rejected.response, 1000)).length, 0);
+        await assert.rejects(lstat(join(bad, 'boot-qualified')), { code: 'ENOENT' });
+
+        peer = launch(assets, control, identity);
+        await marker(join(control, 'boot-qualified'), peer);
+        const frame = Buffer.alloc(172);
+        frame.write('GRC1');
+        frame.writeBigUInt64BE(7n, 4);
+        randomBytes(32).copy(frame, 12);
+        frame.write(identity.receiptSha256, 44, 'ascii');
+        frame.write(identity.sceneSha256, 108, 'ascii');
+        peer.child.stdin.end(frame);
+        const reply = await bounded(peer.response, 5000);
+        const expected = Buffer.from(frame); expected.write('GRR1');
+        assert.ok(reply && reply.equals(expected), 'Exact private response required');
+        assert.ok(peer.child.exitCode === null && peer.child.signalCode === null, 'Host ended at readiness');
+        await delay(1000);
+        assert.ok(peer.child.exitCode === null && peer.child.signalCode === null, 'Host did not remain live');
+        await writeFile(join(control, 'stop'), '', { flag: 'wx' });
+        const result = await bounded(peer.exit, 12000);
+        assert.equal(result.code, 0, 'Host must qualify post-readiness frame progress and clean up');
+    } finally {
+        try { await cleanup(peer, control); } finally {
+            try { await cleanup(rejected, bad); } finally {
+                await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+            }
+        }
+    }
+});

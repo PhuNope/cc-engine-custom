@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
+import { artifactIdentity } from './artifact-identity.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
-async function snapshot(root) {
+export async function snapshot(root) {
     const assets = new Map();
     let total = 0;
     let entries = 0;
@@ -37,7 +38,7 @@ async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored) {
+export async function qualifyBoot(cameraProfile, authored, whileLive) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -66,6 +67,9 @@ export async function qualifyBoot(cameraProfile, authored) {
             assert.equal(createHash('sha256').update(assets.get('/scene.json')).digest('hex'), authored.sceneSha256,
                 'Detached authored scene bytes mismatch');
             assert.ok(!assets.has('/game-receipt.json'), 'Receipt must not be served');
+            if (whileLive !== undefined) {
+                assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
+            }
         }
         const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
             '.json': 'application/json', '.wasm': 'application/wasm', '.css': 'text/css' };
@@ -186,6 +190,16 @@ export async function qualifyBoot(cameraProfile, authored) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
         }
         assert.deepEqual([...missing].filter(path => path !== '/favicon.ico'), [], 'Unexpected missing game resources');
+        if (whileLive !== undefined) {
+            phase = 'live-qualification';
+            assert.ok(authored && cameraProfile && typeof whileLive === 'function');
+            await whileLive(async () => {
+                assert.ok(!pipe.closed && child.exitCode === null && child.signalCode === null, 'Browser not live');
+                const state = await evaluate(probe, true);
+                check(state);
+                return state.frames;
+            });
+        }
     } catch (error) {
         bootFailure = new Error('Managed game boot phase ' + phase + ': ' + error.message + '; bounded Chromium stderr: ' + stderr, { cause: error });
         throw bootFailure;
