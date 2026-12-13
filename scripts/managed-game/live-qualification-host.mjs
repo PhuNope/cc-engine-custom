@@ -2,7 +2,7 @@
 // No generic game profile, production Play, browser input or UI integration.
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
-import { RuntimeLease } from './runtime-lease.mjs';
+import { RuntimeLease, LeaseExpiredError, LEASE_EXPIRED_EXIT } from './runtime-lease.mjs';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
@@ -137,8 +137,15 @@ async function main() {
 }
 try {
     await main();
-} catch {
-    // Avoid logging raw pipe bytes or a stack with secret-bearing arguments.
-    console.error('Managed game live qualification failed');
-    process.exitCode = 1;
+} catch (error) {
+    // qualifyBoot wraps the original failure as cause only when cleanup
+    // completed. Aggregate cleanup failures never take the lease exit path.
+    // No stack, raw pipe bytes or credential-bearing arguments in logs.
+    if (error.cause instanceof LeaseExpiredError) {
+        console.error('Managed game owner lease expired; host cleanup completed');
+        process.exitCode = LEASE_EXPIRED_EXIT;
+    } else {
+        console.error('Managed game live qualification failed');
+        process.exitCode = 1;
+    }
 }

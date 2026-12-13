@@ -2,6 +2,8 @@
 // pulse file; use host monotonic time, not filesystem wall-clock timestamps.
 import { lstat, readFile } from 'node:fs/promises';
 export const LEASE_WINDOW_MS = 5000;
+export const LEASE_EXPIRED_EXIT = 23;
+export class LeaseExpiredError extends Error {}
 
 export class RuntimeLease {
     #sequence = 0;
@@ -11,7 +13,7 @@ export class RuntimeLease {
     async check(path, now = performance.now()) {
         if (!Number.isFinite(now) || now < this.#observedAt
             || now - this.#observedAt >= LEASE_WINDOW_MS) {
-            throw new Error('Runtime owner lease expired');
+            throw new LeaseExpiredError('Runtime owner lease expired');
         }
         let info;
         try { info = await lstat(path); }

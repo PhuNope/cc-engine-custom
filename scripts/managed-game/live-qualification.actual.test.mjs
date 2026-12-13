@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 import { snapshot } from './boot-oracle.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
+import { LEASE_EXPIRED_EXIT } from './runtime-lease.mjs';
 
 async function bounded(promise, ms) {
     let timer;
@@ -178,6 +179,34 @@ async function qualify(genericCamera) {
                     ...identity, readinessSha256: createHash('sha256').update(expectedReady).digest('hex'),
                 });
             } finally { await cleanup(live, persistent); }
+
+            // A stale owner must not keep the browser running indefinitely,
+            // and lease loss is not an explicit Stop or a shutdown ACK.
+            const abandoned = join(root, 'abandoned');
+            await mkdir(abandoned);
+            let lost;
+            try {
+                lost = launch(assets, abandoned, identity, true, true, true);
+                await marker(join(abandoned, 'boot-qualified'), lost);
+                const challenge = Buffer.from(frame);
+                challenge.writeBigUInt64BE(10n, 4);
+                randomBytes(32).copy(challenge, 12);
+                lost.child.stdin.end(challenge);
+                const ready = await bounded(lost.response, 5000);
+                const expectedReady = Buffer.from(challenge); expectedReady.write('GRR1');
+                assert.ok(ready && ready.equals(expectedReady), 'Lease-loss readiness mismatch');
+                // First pulse, then leave the file unchanged: no Stop marker.
+                await writeFile(join(abandoned, 'lease-next'), '1', { flag: 'wx' });
+                await rename(join(abandoned, 'lease-next'), join(abandoned, 'lease'));
+                await delay(1000);
+                assert.ok(lost.child.exitCode === null && lost.child.signalCode === null,
+                    'Host exited before lease expiration');
+                const result = await bounded(lost.exit, 18000);
+                assert.equal(result.code, LEASE_EXPIRED_EXIT, 'Expected lease loss with completed cleanup');
+                assert.equal(result.signal, null);
+                await assert.rejects(lstat(join(abandoned, 'stop')), { code: 'ENOENT' });
+                await assert.rejects(lstat(join(abandoned, 'shutdown-confirmed.json')), { code: 'ENOENT' });
+            } finally { await cleanup(lost, abandoned); }
         }
     } finally {
         try { await cleanup(peer, control); } finally {
@@ -191,4 +220,4 @@ async function qualify(genericCamera) {
 test('actual Camera qualification emits bound readiness and keeps Director advancing until stop',
     { timeout: 180000 }, () => qualify(false));
 test('actual generic Camera qualification accepts nested duplicate names and authored values',
-    { timeout: 300000 }, () => qualify(true));
+    { timeout: 360000 }, () => qualify(true));
