@@ -20,9 +20,9 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false, crashProbe = false) {
+function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false, crashProbe = false, linuxScope = false) {
     const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : []), ...(crashProbe ? ['--crash-probe'] : [])], {
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : []), ...(crashProbe ? ['--crash-probe'] : []), ...(linuxScope ? ['--linux-scope'] : [])], {
         stdio: ['pipe','pipe','pipe'],
         env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
     });
@@ -222,8 +222,7 @@ test('actual Camera qualification emits bound readiness and keeps Director advan
 test('actual generic Camera qualification accepts nested duplicate names and authored values',
     { timeout: 360000 }, () => qualify(true));
 
-test('actual persistent Camera browser termination cannot publish successful shutdown',
-    { timeout: 180000 }, async () => {
+async function qualifyCrash(linuxScope) {
         const root = await mkdtemp(join(tmpdir(), 'cocos-browser-crash-'));
         const assets = join(root, 'assets'), control = join(root, 'control');
         let peer;
@@ -232,7 +231,7 @@ test('actual persistent Camera browser termination cannot publish successful shu
             await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url)),
                 assets, width: 640, height: 480, profile: CAMERA_PROFILE });
             const identity = artifactIdentity(await snapshot(assets));
-            peer = launch(assets, control, identity, true, true, true, true);
+            peer = launch(assets, control, identity, true, true, true, true, linuxScope);
             await marker(join(control, 'boot-qualified'), peer);
             const challenge = Buffer.alloc(172);
             challenge.write('GRC1');
@@ -260,8 +259,25 @@ test('actual persistent Camera browser termination cannot publish successful shu
             assert.ok(observed.isFile() && observed.size === 0, 'Actual owned browser exit was not observed');
             await assert.rejects(lstat(join(control, 'stop')), { code: 'ENOENT' });
             await assert.rejects(lstat(join(control, 'shutdown-confirmed.json')), { code: 'ENOENT' });
+            const scopeAck = join(control, 'scope-cleanup-confirmed.json');
+            if (linuxScope) {
+                const info = await lstat(scopeAck);
+                assert.ok(info.isFile() && info.size <= 1024, 'Bounded plain scope evidence required');
+                assert.deepEqual(JSON.parse(await readFile(scopeAck, 'utf8')), {
+                    version: 1, kind: 'managed-game-linux-scope-cleaned-after-crash',
+                    session: '11', ...identity, readinessSha256: createHash('sha256').update(expected).digest('hex'),
+                    directChildExited: true, subtreeEmpty: true, scopeRemoved: true,
+                });
+            } else {
+                await assert.rejects(lstat(scopeAck), { code: 'ENOENT' });
+            }
         } finally {
             try { await cleanup(peer, control); }
             finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
         }
-    });
+}
+
+test('actual persistent Camera browser termination cannot publish successful shutdown',
+    { timeout: 180000 }, () => qualifyCrash(false));
+test('actual scoped Chromium crash proves Linux subtree cleanup',
+    { skip: process.env.COCOS_TEST_DELEGATED_CGROUP !== '1', timeout: 180000 }, () => qualifyCrash(true));

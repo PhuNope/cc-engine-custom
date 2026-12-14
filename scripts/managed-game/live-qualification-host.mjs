@@ -12,6 +12,7 @@ import { writeReadyAndClose } from './readiness-output.mjs';
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
 class EmptyChallenge extends Error {}
+class InjectedBrowserLost extends Error {}
 function check(condition, message) { if (!condition) throw new Error(message); }
 async function bounded(promise, ms, message) {
     let timer;
@@ -57,8 +58,9 @@ async function main() {
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
     const crashProbe = persistent && flags[3] === '--crash-probe';
+    const linuxScope = crashProbe && flags[4] === '--linux-scope';
     check(flags.length === 0 || (genericCamera && flags.length === 1)
-        || (cancellable && flags.length === 2) || (persistent && flags.length === 3) || (crashProbe && flags.length === 4),
+        || (cancellable && flags.length === 2) || (persistent && flags.length === 3) || (crashProbe && flags.length === 4) || (linuxScope && flags.length === 5),
         'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
@@ -72,7 +74,7 @@ async function main() {
     check(initial.length === 0 || (cancellable && initial.length === 1
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
-    let shutdownEvidence;
+    let shutdownEvidence, crashBinding;
     const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
@@ -130,12 +132,29 @@ async function main() {
                 // Publish only after observing the actual direct child exit.
                 // This is not cleanup evidence or a successful shutdown ACK.
                 await writeFile(join(control, 'crash-observed'), '', { flag: 'wx' });
-                await checkLive(); // Must reject actual browser loss.
+                try { await checkLive(); }
+                catch {
+                    crashBinding = { session: challenge.readBigUInt64BE(4).toString(),
+                        receiptSha256, sceneSha256,
+                        readinessSha256: createHash('sha256').update(response).digest('hex') };
+                    throw new InjectedBrowserLost('Injected browser termination revoked liveness');
+                }
                 throw new Error('Injected browser termination did not revoke liveness');
             }
         }
         throw new Error('Qualification host stop deadline');
-    }, earlyStop);
+    }, earlyStop, { linuxScope }).catch(async error => {
+        if (linuxScope && error.cause instanceof InjectedBrowserLost && crashBinding
+            && error.scopeCleanup?.directChildExited === true
+            && error.scopeCleanup.subtreeEmpty === true && error.scopeCleanup.scopeRemoved === true) {
+            // Separate cleanup evidence, NEVER a successful shutdown ACK.
+            await writeFile(join(control, 'scope-cleanup-confirmed.json'), JSON.stringify({
+                version: 1, kind: 'managed-game-linux-scope-cleaned-after-crash',
+                ...crashBinding, ...error.scopeCleanup,
+            }), { flag: 'wx' });
+        }
+        throw error;
+    });
     if (shutdownEvidence) {
         // This is narrower than Engine resource destruction: verified pause,
         // stable frame count, clean direct Chromium exit without force, and

@@ -398,6 +398,10 @@ jobs:
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
           node --test scripts/managed-game/live-qualification.actual.test.mjs
+      - name: Actual scoped Chromium crash and Linux subtree cleanup
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: |
+          sudo systemd-run --wait --pipe --collect --property=Delegate=yes --property=User="$(id -un)" --property=WorkingDirectory="$GITHUB_WORKSPACE" --setenv=COCOS_TEST_DELEGATED_CGROUP=1 --setenv=COCOS_CHROMIUM_NO_SANDBOX=1 --setenv=COCOS_TEST_CHROME="$(command -v google-chrome)" --setenv=PATH="$PATH" "$(command -v node)" --test --test-name-pattern="actual scoped Chromium crash proves Linux subtree cleanup" "$GITHUB_WORKSPACE/scripts/managed-game/live-qualification.actual.test.mjs"
       - name: Actual Rust authored scene to verified compiled game receipt
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: |

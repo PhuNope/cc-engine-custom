@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
+import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { cameraExpectation } from './camera-expectation.mjs';
 const require = createRequire(import.meta.url);
@@ -39,12 +40,13 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false } = {}) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
     let server, child, pipe, exited, bootFailure, chromiumShutdown, stderr = '', phase = 'stage';
-    let launchAt, spawnErrorCode = null;
+    let launchAt, spawnErrorCode = null, scope, scopeCleanup;
+    let scopeWasPopulated = false;
     try {
         let assetsPath;
         if (authored !== undefined) {
@@ -107,11 +109,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         if (await stopRequested()) return;
         phase = 'chromium-launch';
         launchAt = performance.now();
-        child = spawn(chrome, ['--headless', '--remote-debugging-pipe', '--user-data-dir=' + join(root, 'profile'),
+        if (linuxScope) scope = await LinuxQualificationScope.create();
+        const browserArgs = ['--headless', '--remote-debugging-pipe', '--user-data-dir=' + join(root, 'profile'),
             '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
             '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-            ...(process.env.COCOS_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), 'about:blank'],
-            { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+            ...(process.env.COCOS_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), 'about:blank'];
+        const options = { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] };
+        child = scope ? scope.launch(chrome, browserArgs, options).child : spawn(chrome, browserArgs, options);
         exited = new Promise(resolve => {
             child.once('exit', (code, signal) => resolve({ code, signal }));
             child.once('error', error => {
@@ -229,6 +233,10 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         assert.deepEqual([...missing].filter(path => path !== '/favicon.ico'), [], 'Unexpected missing game resources');
         if (await stopRequested()) return;
         if (whileLive !== undefined) {
+            if (scope) {
+                scopeWasPopulated = await scope.populated();
+                assert.ok(scopeWasPopulated, 'Actual browser scope must be populated before readiness');
+            }
             phase = 'live-qualification';
             assert.ok(authored && cameraProfile && typeof whileLive === 'function');
             await whileLive(async () => {
@@ -286,6 +294,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             cleanupFailures.push(error);
         }
         try {
+            // Always verify the owned subtree, even if direct child shutdown
+            // failed. Never emit evidence when another cleanup step failed.
+            if (scope) scopeCleanup = await scope.close();
+        } catch (error) {
+            cleanupFailures.push(error);
+        }
+        try {
             if (server) {
                 server.closeAllConnections();
                 await new Promise(resolve => server.close(resolve));
@@ -302,10 +317,16 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             const failures = bootFailure ? [bootFailure, ...cleanupFailures] : cleanupFailures;
             throw new AggregateError(failures, failures.map(error => error.message).join('; '));
         }
+        if (bootFailure && scopeWasPopulated && scopeCleanup) {
+            // Only the original error after ALL cleanup succeeds carries proof.
+            // Aggregate failures never reach this assignment.
+            bootFailure.scopeCleanup = scopeCleanup;
+        }
     }
     // Only a normal completed qualification returns cleanup evidence.
     // Early cancellation returns undefined; no pause/close ACK is implied.
-    return { chromiumShutdown, cleanExit: child?.exitCode === 0 && child?.signalCode === null };
+    return { chromiumShutdown, cleanExit: child?.exitCode === 0 && child?.signalCode === null,
+        ...(scopeWasPopulated && scopeCleanup ? { scopeCleanup } : {}) };
 }
 
 
