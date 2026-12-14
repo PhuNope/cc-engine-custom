@@ -40,13 +40,21 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false } = {}) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {} } = {}) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
     let server, child, pipe, exited, bootFailure, chromiumShutdown, stderr = '', phase = 'stage';
     let launchAt, spawnErrorCode = null, scope, scopeCleanup;
     let scopeWasPopulated = false;
+    // Capture the first failure before teardown can replace pipe state.
+    // Observability is never cleanup evidence or an alternate success path.
+    let failureState;
+    const report = cleanup => {
+        if (!failureState && !cleanup) return;
+        try { onFailure({ ...(failureState ?? { phase, pipe: 'none', child: 'unknown' }), cleanup }); }
+        catch {} // Diagnostic delivery must not replace the original failure.
+    };
     try {
         let assetsPath;
         if (authored !== undefined) {
@@ -271,6 +279,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             });
         }
     } catch (error) {
+        failureState = {
+            phase,
+            pipe: pipe?.closeReason ?? 'none',
+            child: !child ? 'not-started' : child.signalCode != null ? 'signal'
+                : child.exitCode != null ? (child.exitCode === 0 ? 'exit-zero' : 'exit-nonzero') : 'live',
+        };
         const diagnostic = {
             phase,
             launchElapsedMs: launchAt === undefined ? null : Math.round(performance.now() - launchAt),
@@ -313,6 +327,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         } catch (error) {
             cleanupFailures.push(error);
         }
+        report(cleanupFailures.length > 0);
         if (cleanupFailures.length) {
             const failures = bootFailure ? [bootFailure, ...cleanupFailures] : cleanupFailures;
             throw new AggregateError(failures, failures.map(error => error.message).join('; '));

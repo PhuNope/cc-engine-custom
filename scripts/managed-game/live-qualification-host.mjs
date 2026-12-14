@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
 import { writeReadyAndClose, writeWindowsReadyAndClose, isWindowsReadyPipeName } from './readiness-output.mjs';
+import { encodeQualificationFailure } from './qualification-failure.mjs';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
@@ -76,7 +77,7 @@ async function main() {
     check(initial.length === 0 || (cancellable && initial.length === 1
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
-    let shutdownEvidence, crashBinding;
+    let shutdownEvidence, crashBinding, failureState;
     const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
@@ -146,7 +147,13 @@ async function main() {
             }
         }
         throw new Error('Qualification host stop deadline');
-    }, earlyStop, { linuxScope }).catch(async error => {
+    }, earlyStop, { linuxScope, onFailure: state => { failureState = state; } }).catch(async error => {
+        // Private fixed-token evidence, written only on actual boot/host
+        // failure, after all original cleanup attempts. Best effort only.
+        try {
+            await writeFile(join(control, 'qualification-failure.txt'),
+                encodeQualificationFailure(failureState ?? { phase: 'host-preflight' }), { flag: 'wx' });
+        } catch {}
         if (linuxScope && error.cause instanceof InjectedBrowserLost && crashBinding
             && error.scopeCleanup?.directChildExited === true
             && error.scopeCleanup.subtreeEmpty === true && error.scopeCleanup.scopeRemoved === true) {

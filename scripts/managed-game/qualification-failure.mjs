@@ -1,0 +1,15 @@
+// Fixed-token failure evidence, never a readiness or cleanup receipt.
+export const PHASES = Object.freeze(['stage','authored-snapshot','chromium-launch','create-target','navigate',
+    'await-scene','director-oracle','render-submission-oracle','live-qualification','host-preflight','unknown']);
+export const PIPES = Object.freeze(['none','input-error','output-error','input-close','output-close','output-eof',
+    'invalid-chunk','message-budget','invalid-json','invalid-message','reply-mismatch','command-deadline',
+    'write-error','explicit-close','unknown']);
+export const CHILDREN = Object.freeze(['not-started','live','exit-zero','exit-nonzero','signal','unknown']);
+function token(value, allowed) { return allowed.includes(value) ? value : 'unknown'; }
+
+export function encodeQualificationFailure({ phase, pipe, child, cleanup }) {
+    // Exactly four allowlisted tokens; never serialize arbitrary error
+    // messages, paths, URLs, argv, stack, PID, or private frame bytes.
+    return ['v1', token(phase, PHASES), token(pipe, PIPES), token(child, CHILDREN),
+        cleanup === true ? 'cleanup-failed' : cleanup === false ? 'cleanup-not-failed' : 'cleanup-unknown'].join(' ') + '\n';
+}

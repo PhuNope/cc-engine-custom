@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 18cd19779ce5c6c6b32f71b2611b0677015a498d
+          ref: 48fc11023477d5bb00dcb8aca2bba75eb218d05b
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -379,7 +379,7 @@ jobs:
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
       - name: Windows readiness writer protocol regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
@@ -544,6 +544,7 @@ jobs:
           diff -u docs/contracts/managed-game-linux-supervisor-rust-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-rust-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_persistent_qualification::tests::scope_cleanup_evidence_requires_exact_identity_and_all_cleanup_facts -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_linux_scope::tests::linux_scope_requires_exact_unified_membership_and_populated_evidence -- --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_live_qualification::tests::qualification_failure_diagnostics_accept_only_bounded_fixed_tokens -- --exact
       - name: Prepare exact delegated Rust test executable
         id: game_rust_test_bin
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
@@ -610,7 +611,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: a1e52178893e0fa3695a709933200fe24ffdcd36
+          ref: 48fc11023477d5bb00dcb8aca2bba75eb218d05b
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -663,7 +664,7 @@ jobs:
           }
       - name: Windows readiness writer protocol regression
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
       - name: Actual Windows Job kernel containment and isolation
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
