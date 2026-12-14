@@ -369,6 +369,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
+      - name: Actual Linux delegated cgroup orphan containment
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: |
+          node --test scripts/managed-game/linux-qualification-scope.test.mjs
+          sudo systemd-run --wait --pipe --collect --property=Delegate=yes --property=User="$(id -un)" --property=WorkingDirectory="$GITHUB_WORKSPACE" --setenv=COCOS_TEST_DELEGATED_CGROUP=1 "$(command -v node)" --test "$GITHUB_WORKSPACE/scripts/managed-game/linux-qualification-scope.test.mjs"
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
