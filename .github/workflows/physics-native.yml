@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 3bba4c4d184b7a6d9209f435167e23a42ca10219
+          ref: 77bc8a265e1bfff39921ce548386d5eaa3fe37af
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -517,3 +517,50 @@ jobs:
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_worker::tests::cleanup_failure_after_early_notification_quarantines_owner -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_live_qualification::tests::explicit_failure_cleanup_requires_trusted_exit_and_reader_join -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_browser_crash_quarantine -- --ignored --exact
+      - name: Actual Rust scoped Chromium crash cleanup and replacement admission
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: |
+          diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
+          diff -u docs/contracts/managed-game-camera-profile-v1.md .game-editor/docs/contracts/managed-game-camera-profile-v1.md
+          diff -u docs/contracts/managed-game-private-readiness-v1.md .game-editor/docs/contracts/managed-game-private-readiness-v1.md
+          diff -u docs/contracts/managed-game-live-qualification-v1.md .game-editor/docs/contracts/managed-game-live-qualification-v1.md
+          diff -u docs/contracts/managed-game-generic-camera-v1.md .game-editor/docs/contracts/managed-game-generic-camera-v1.md
+          diff -u docs/contracts/managed-game-early-stop-v1.md .game-editor/docs/contracts/managed-game-early-stop-v1.md
+          diff -u docs/contracts/managed-game-persistent-host-v1.md .game-editor/docs/contracts/managed-game-persistent-host-v1.md
+          diff -u docs/contracts/managed-game-browser-crash-v1.md .game-editor/docs/contracts/managed-game-browser-crash-v1.md
+          diff -u docs/contracts/managed-game-linux-scope-v1.md .game-editor/docs/contracts/managed-game-linux-scope-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_persistent_qualification::tests::scope_cleanup_evidence_requires_exact_identity_and_all_cleanup_facts -- --exact
+          # Compile outside the delegated service; run only the actual Rust test
+          # executable inside the unprivileged cgroup, not Cargo or rustup.
+          artifacts="$(mktemp)"
+          trap 'rm -f "$artifacts"' EXIT
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 --no-run --message-format=json > "$artifacts"
+          test_bin="$(python3 - "$artifacts" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          matches = set()
+          for line in Path(sys.argv[1]).read_text().splitlines():
+              item = json.loads(line)
+              if (item.get("reason") == "compiler-artifact"
+                      and item.get("profile", {}).get("test") is True
+                      and "lib" in item.get("target", {}).get("kind", [])
+                      and item.get("executable")):
+                  matches.add(str(Path(item["executable"]).resolve(strict=True)))
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one compiled library test executable")
+          print(matches.pop())
+          PY
+          )"
+          test -x "$test_bin"
+          test_name=infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_scoped_crash_cleanup
+          "$test_bin" --ignored --exact "$test_name" --list | grep -Fx "$test_name: test"
+          sudo systemd-run --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" \
+            --property=WorkingDirectory="$GITHUB_WORKSPACE/.game-editor" \
+            --setenv=HOME="$HOME" --setenv=PATH="$PATH" \
+            --setenv=COCOS_CHROMIUM_NO_SANDBOX=1 \
+            --setenv=COCOS_TEST_CHROME="$(command -v google-chrome)" \
+            --setenv=COCOS_MANAGED_GAME_NODE="$(command -v node)" \
+            --setenv=COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE" \
+            "$test_bin" --ignored --exact "$test_name" --nocapture
