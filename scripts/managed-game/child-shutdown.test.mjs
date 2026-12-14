@@ -39,3 +39,35 @@ test('escalates from SIGTERM to SIGKILL and requires observed exit', async () =>
     await assert.rejects(stopChromiumChild(f.child, f.exited, undefined, 5), /did not exit/);
     assert.deepEqual(f.signals, ['SIGTERM', 'SIGKILL']);
 });
+
+test('keep the CDP transport open until the requested browser exit is observed', async () => {
+    const f = fixture();
+    const order = [];
+    const pipe = {
+        closed: false,
+        async command(name) {
+            order.push(name);
+            setImmediate(() => {
+                order.push('exit');
+                f.finish({ code: 0, signal: null });
+            });
+        },
+        close() { order.push('pipe-close'); },
+    };
+    assert.equal(await stopChromiumChild(f.child, f.exited, pipe, 200), 'graceful');
+    assert.deepEqual(order, ['Browser.close', 'exit', 'pipe-close']);
+    assert.deepEqual(f.signals, []);
+});
+
+test('a close reply alone cannot prove exit, and teardown closes the pipe before escalation', async () => {
+    const f = fixture('SIGTERM');
+    let closed = false;
+    const pipe = { closed: false, async command() {}, close() { closed = true; } };
+    const kill = f.child.kill;
+    f.child.kill = signal => {
+        assert.equal(closed, true);
+        return kill(signal);
+    };
+    assert.equal(await stopChromiumChild(f.child, f.exited, pipe, 5), 'SIGTERM');
+    assert.deepEqual(f.signals, ['SIGTERM']);
+});

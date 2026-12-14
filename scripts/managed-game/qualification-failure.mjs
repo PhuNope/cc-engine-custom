@@ -1,4 +1,7 @@
 // Fixed-token failure evidence, never a readiness or cleanup receipt.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 export const PHASES = Object.freeze(['stage','authored-snapshot','chromium-launch','create-target','navigate',
     'await-scene','director-oracle','render-submission-oracle','live-qualification','host-preflight','unknown']);
 export const PIPES = Object.freeze(['none','input-error','output-error','input-close','output-close','output-eof',
@@ -12,4 +15,11 @@ export function encodeQualificationFailure({ phase, pipe, child, cleanup }) {
     // messages, paths, URLs, argv, stack, PID, or private frame bytes.
     return ['v1', token(phase, PHASES), token(pipe, PIPES), token(child, CHILDREN),
         cleanup === true ? 'cleanup-failed' : cleanup === false ? 'cleanup-not-failed' : 'cleanup-unknown'].join(' ') + '\n';
+}
+
+export async function recordQualificationFailure(control, state) {
+    // Keep the first failure. A diagnostic write error must never replace it.
+    try {
+        await writeFile(join(control, 'qualification-failure.txt'), encodeQualificationFailure(state), { flag: 'wx' });
+    } catch {}
 }

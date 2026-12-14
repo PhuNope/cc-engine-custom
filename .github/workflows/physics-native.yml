@@ -377,9 +377,9 @@ jobs:
       - name: Actual systemd supervisor containment after owner death
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
-      - name: Windows readiness writer protocol regression
+      - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
@@ -403,7 +403,7 @@ jobs:
           COCOS_CHROMIUM_NO_SANDBOX: '1'
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
-          node --test scripts/physics/physics-debug-chromium-pipe.test.cjs scripts/managed-game/runtime-lease.test.mjs scripts/managed-game/camera-expectation.test.mjs scripts/managed-game/artifact-identity.test.mjs scripts/managed-game/readiness-wire.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/boot.actual.test.mjs
+          node --test scripts/physics/physics-debug-chromium-pipe.test.cjs scripts/managed-game/runtime-lease.test.mjs scripts/managed-game/camera-expectation.test.mjs scripts/managed-game/artifact-identity.test.mjs scripts/managed-game/readiness-wire.test.mjs scripts/managed-game/boot.actual.test.mjs
       - name: Actual live Camera host private readiness and post-ready frames
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
@@ -684,9 +684,9 @@ jobs:
               throw "Qualification contract drift: $name"
             }
           }
-      - name: Windows readiness writer protocol regression
+      - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs
       - name: Windows private temp contention error policy
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

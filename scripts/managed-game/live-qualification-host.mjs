@@ -8,7 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
 import { writeReadyAndClose, writeWindowsReadyAndClose, isWindowsReadyPipeName } from './readiness-output.mjs';
-import { encodeQualificationFailure } from './qualification-failure.mjs';
+import { recordQualificationFailure } from './qualification-failure.mjs';
+import { publishShutdown } from './shutdown-evidence.mjs';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
@@ -150,10 +151,7 @@ async function main() {
     }, earlyStop, { linuxScope, onFailure: state => { failureState = state; } }).catch(async error => {
         // Private fixed-token evidence, written only on actual boot/host
         // failure, after all original cleanup attempts. Best effort only.
-        try {
-            await writeFile(join(control, 'qualification-failure.txt'),
-                encodeQualificationFailure(failureState ?? { phase: 'host-preflight' }), { flag: 'wx' });
-        } catch {}
+        await recordQualificationFailure(control, failureState ?? { phase: 'host-preflight' });
         if (linuxScope && error.cause instanceof InjectedBrowserLost && crashBinding
             && error.scopeCleanup?.directChildExited === true
             && error.scopeCleanup.subtreeEmpty === true && error.scopeCleanup.scopeRemoved === true) {
@@ -169,8 +167,7 @@ async function main() {
         // This is narrower than Engine resource destruction: verified pause,
         // stable frame count, clean direct Chromium exit without force, and
         // successful server/profile cleanup. Publish only after all succeed.
-        check(cleanup?.chromiumShutdown === 'graceful' && cleanup.cleanExit, 'Unconfirmed browser close');
-        await writeFile(join(control, 'shutdown-confirmed.json'), JSON.stringify(shutdownEvidence), { flag: 'wx' });
+        await publishShutdown(control, shutdownEvidence, cleanup);
     }
 }
 try {

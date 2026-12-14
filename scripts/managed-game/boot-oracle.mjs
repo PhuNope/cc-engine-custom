@@ -11,12 +11,20 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
+import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
 import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { cameraExpectation } from './camera-expectation.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
+
+function childState(child) {
+    if (!child) return 'not-started';
+    if (child.signalCode != null) return 'signal';
+    if (child.exitCode == null) return 'live';
+    return child.exitCode === 0 ? 'exit-zero' : 'exit-nonzero';
+}
 
 export async function snapshot(root) {
     const assets = new Map();
@@ -134,15 +142,10 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
-        phase = 'create-target';
-        const { targetId } = await pipe.command('Target.createTarget', { url: 'about:blank' }, undefined, 8000);
-        if (await stopRequested()) return;
-        const { sessionId } = await pipe.command('Target.attachToTarget', { targetId, flatten: true });
-        if (await stopRequested()) return;
-        phase = 'navigate';
-        const navigation = await pipe.command('Page.navigate', { url: page }, sessionId);
-        assert.ok(!navigation.errorText, 'Navigation failed');
-        if (await stopRequested()) return;
+        const sessionId = await openGamePage(pipe, page, {
+            stopRequested, onPhase: current => { phase = current; },
+        });
+        if (sessionId === undefined) return;
         async function evaluate(expression, awaitPromise = false) {
             const reply = await pipe.command('Runtime.evaluate', { expression, awaitPromise, returnByValue: true, silent: true }, sessionId, 4000);
             assert.ok(!reply.exceptionDetails, 'Game probe evaluation failed');
@@ -282,8 +285,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         failureState = {
             phase,
             pipe: pipe?.closeReason ?? 'none',
-            child: !child ? 'not-started' : child.signalCode != null ? 'signal'
-                : child.exitCode != null ? (child.exitCode === 0 ? 'exit-zero' : 'exit-nonzero') : 'live',
+            child: childState(child),
         };
         const diagnostic = {
             phase,
@@ -340,7 +342,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
     }
     // Only a normal completed qualification returns cleanup evidence.
     // Early cancellation returns undefined; no pause/close ACK is implied.
-    return { chromiumShutdown, cleanExit: child?.exitCode === 0 && child?.signalCode === null,
+    return { chromiumShutdown, child: childState(child), cleanExit: child?.exitCode === 0 && child?.signalCode === null,
         ...(scopeWasPopulated && scopeCleanup ? { scopeCleanup } : {}) };
 }
 
