@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c01c69e08bcd4fcba61fe849c68a144556f66d91
+          ref: 3bba4c4d184b7a6d9209f435167e23a42ca10219
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -488,3 +488,23 @@ jobs:
           diff -u docs/contracts/managed-game-persistent-host-v1.md .game-editor/docs/contracts/managed-game-persistent-host-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_worker::tests::failure_during_running_revokes_readiness_before_cleanup_join -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_persistent_worker_lease_loss -- --ignored --exact
+      - name: Actual Rust managed Camera browser crash and cleanup quarantine
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          export COCOS_MANAGED_GAME_NODE="$(command -v node)"
+          export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
+          diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
+          diff -u docs/contracts/managed-game-camera-profile-v1.md .game-editor/docs/contracts/managed-game-camera-profile-v1.md
+          diff -u docs/contracts/managed-game-private-readiness-v1.md .game-editor/docs/contracts/managed-game-private-readiness-v1.md
+          diff -u docs/contracts/managed-game-live-qualification-v1.md .game-editor/docs/contracts/managed-game-live-qualification-v1.md
+          diff -u docs/contracts/managed-game-generic-camera-v1.md .game-editor/docs/contracts/managed-game-generic-camera-v1.md
+          diff -u docs/contracts/managed-game-early-stop-v1.md .game-editor/docs/contracts/managed-game-early-stop-v1.md
+          diff -u docs/contracts/managed-game-persistent-host-v1.md .game-editor/docs/contracts/managed-game-persistent-host-v1.md
+          diff -u docs/contracts/managed-game-browser-crash-v1.md .game-editor/docs/contracts/managed-game-browser-crash-v1.md
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 application::managed_game_lifecycle::tests::cleanup_uncertainty_blocks_replacement_even_after_join -- --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_worker::tests::cleanup_failure_after_early_notification_quarantines_owner -- --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_live_qualification::tests::explicit_failure_cleanup_requires_trusted_exit_and_reader_join -- --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_browser_crash_quarantine -- --ignored --exact
