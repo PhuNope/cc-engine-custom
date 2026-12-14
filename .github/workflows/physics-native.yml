@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 77bc8a265e1bfff39921ce548386d5eaa3fe37af
+          ref: de16ac13a069ee931837d3656edad66796b8d55d
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -521,7 +521,7 @@ jobs:
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_worker::tests::cleanup_failure_after_early_notification_quarantines_owner -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_live_qualification::tests::explicit_failure_cleanup_requires_trusted_exit_and_reader_join -- --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_browser_crash_quarantine -- --ignored --exact
-      - name: Actual Rust scoped Chromium crash cleanup and replacement admission
+      - name: Verify scoped Rust contracts and cleanup evidence parser
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: |
           diff -u docs/contracts/managed-game-stage-v1.md .game-editor/docs/contracts/managed-game-stage-v1.md
@@ -533,7 +533,13 @@ jobs:
           diff -u docs/contracts/managed-game-persistent-host-v1.md .game-editor/docs/contracts/managed-game-persistent-host-v1.md
           diff -u docs/contracts/managed-game-browser-crash-v1.md .game-editor/docs/contracts/managed-game-browser-crash-v1.md
           diff -u docs/contracts/managed-game-linux-scope-v1.md .game-editor/docs/contracts/managed-game-linux-scope-v1.md
+          diff -u docs/contracts/managed-game-linux-outer-scope-v1.md .game-editor/docs/contracts/managed-game-linux-outer-scope-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_persistent_qualification::tests::scope_cleanup_evidence_requires_exact_identity_and_all_cleanup_facts -- --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_linux_scope::tests::linux_scope_requires_exact_unified_membership_and_populated_evidence -- --exact
+      - name: Prepare exact delegated Rust test executable
+        id: game_rust_test_bin
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: |
           # Compile outside the delegated service; run only the actual Rust test
           # executable inside the unprivileged cgroup, not Cargo or rustup.
           artifacts="$(mktemp)"
@@ -557,14 +563,19 @@ jobs:
           PY
           )"
           test -x "$test_bin"
-          test_name=infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_scoped_crash_cleanup
-          "$test_bin" --ignored --exact "$test_name" --list | grep -Fx "$test_name: test"
-          sudo systemd-run --wait --pipe --collect \
-            --property=Delegate=yes --property=User="$(id -un)" \
-            --property=WorkingDirectory="$GITHUB_WORKSPACE/.game-editor" \
-            --setenv=HOME="$HOME" --setenv=PATH="$PATH" \
-            --setenv=COCOS_CHROMIUM_NO_SANDBOX=1 \
-            --setenv=COCOS_TEST_CHROME="$(command -v google-chrome)" \
-            --setenv=COCOS_MANAGED_GAME_NODE="$(command -v node)" \
-            --setenv=COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE" \
-            "$test_bin" --ignored --exact "$test_name" --nocapture
+          printf 'executable=%s\n' "$test_bin" >> "$GITHUB_OUTPUT"
+      - name: Actual Rust scoped Chromium crash cleanup and replacement admission
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_scoped_crash_cleanup
+      - name: Actual Rust outer scope kernel host death and sibling isolation
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_linux_scope::tests::actual_rust_outer_scope_cleans_node_host_death_and_preserves_sibling
+      - name: Actual Rust owned Node host death and replacement admission
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death
