@@ -44,6 +44,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
     let server, child, pipe, exited, bootFailure, chromiumShutdown, stderr = '', phase = 'stage';
+    let launchAt, spawnErrorCode = null;
     try {
         let assetsPath;
         if (authored !== undefined) {
@@ -105,6 +106,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const page = 'http://127.0.0.1:' + server.address().port + '/';
         if (await stopRequested()) return;
         phase = 'chromium-launch';
+        launchAt = performance.now();
         child = spawn(chrome, ['--headless', '--remote-debugging-pipe', '--user-data-dir=' + join(root, 'profile'),
             '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
             '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
@@ -112,7 +114,11 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
         exited = new Promise(resolve => {
             child.once('exit', (code, signal) => resolve({ code, signal }));
-            child.once('error', () => resolve({ code: 1 }));
+            child.once('error', error => {
+                // Error code only; no command line, path or raw error object.
+                spawnErrorCode = /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code ?? '') ? error.code : 'UNKNOWN';
+                resolve({ code: 1 });
+            });
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
@@ -257,7 +263,17 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             });
         }
     } catch (error) {
-        bootFailure = new Error('Managed game boot phase ' + phase + ': ' + error.message + '; bounded Chromium stderr: ' + stderr, { cause: error });
+        const diagnostic = {
+            phase,
+            launchElapsedMs: launchAt === undefined ? null : Math.round(performance.now() - launchAt),
+            spawnErrorCode,
+            directExitCode: child?.exitCode ?? null,
+            directExitSignal: child?.signalCode ?? null,
+            pipeCloseReason: pipe?.closeReason ?? null,
+        };
+        bootFailure = new Error('Managed game boot phase ' + phase + ': ' + error.message
+            + '; startup diagnostic: ' + JSON.stringify(diagnostic)
+            + '; bounded Chromium stderr: ' + stderr, { cause: error });
         throw bootFailure;
     } finally {
         const cleanupFailures = [];
