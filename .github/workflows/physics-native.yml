@@ -611,7 +611,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 48fc11023477d5bb00dcb8aca2bba75eb218d05b
+          ref: c843aef7ef3082df4d9f700e8b4cfc901f4d82d1
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -650,7 +650,8 @@ jobs:
             'managed-game-persistent-host-v1.md',
             'managed-game-windows-job-v1.md',
             'managed-game-windows-job-pipes-v1.md',
-            'managed-game-windows-job-readiness-v1.md'
+            'managed-game-windows-job-readiness-v1.md',
+            'managed-game-windows-job-host-death-v1.md'
           )
           foreach ($name in $contracts) {
             $engine = Join-Path $env:GITHUB_WORKSPACE "docs/contracts/$name"
@@ -665,38 +666,31 @@ jobs:
       - name: Windows readiness writer protocol regression
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
-      - name: Actual Windows Job kernel containment and isolation
+      - name: Actual Windows Job orphan descendant containment and sibling isolation
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
-        run: |
-          $testNames = @(
-            'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling',
-            'infrastructure::game_windows_job::tests::actual_windows_job_last_handle_close_terminates_owned_process'
-          )
-          foreach ($testName in $testNames) {
-            $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --exact --list
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
-            cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --exact
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling'
+      - name: Actual Windows Job kill on last handle close
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::actual_windows_job_last_handle_close_terminates_owned_process'
+      - name: Windows host death exact exit and absent marker regression
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_live_qualification::tests::windows_host_death_requires_request_exact_exit_and_absent_shutdown_markers'
+      - name: Actual Windows Job direct host death and explicit kernel cleanup
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::actual_windows_job_host_death_exit_is_distinct_and_cleanup_is_explicit'
       - name: Actual Windows Job named readiness response and live EOF
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
-        run: |
-          $testName = 'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof'
-          $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --list
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
-          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --nocapture
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof'
       - name: Actual Windows Job managed Camera persistent runtime Stop and Join
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
-        run: |
-          $testName = 'infrastructure::game_runtime_stage::tests::actual_managed_camera_windows_job_worker_stop_join'
-          $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --list
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
-          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --nocapture
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_windows_job_worker_stop_join'
+      - name: Actual Windows Job managed Camera Node host death and replacement admission
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_windows_job_host_death'

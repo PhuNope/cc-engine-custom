@@ -1,0 +1,38 @@
+# CI-only, exact allowlisted Rust library tests. No silent zero-test success.
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$TestName
+)
+$ErrorActionPreference = 'Stop'
+$normal = @(
+    'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling',
+    'infrastructure::game_windows_job::tests::actual_windows_job_last_handle_close_terminates_owned_process',
+    'infrastructure::game_windows_job::tests::actual_windows_job_host_death_exit_is_distinct_and_cleanup_is_explicit',
+    'infrastructure::game_live_qualification::tests::windows_host_death_requires_request_exact_exit_and_absent_shutdown_markers'
+)
+$ignored = @(
+    'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof',
+    'infrastructure::game_runtime_stage::tests::actual_managed_camera_windows_job_worker_stop_join',
+    'infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_windows_job_host_death'
+)
+if ($normal -ccontains $TestName) {
+    $selection = @('--exact')
+} elseif ($ignored -ccontains $TestName) {
+    $selection = @('--ignored', '--exact')
+} else {
+    throw 'Unknown Windows managed game qualification test'
+}
+if (!$env:GITHUB_WORKSPACE) { throw 'Engine checkout required' }
+$manifest = Join-Path $env:GITHUB_WORKSPACE '.game-editor/Cargo.toml'
+if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) {
+    throw 'Pinned Editor manifest missing'
+}
+$arguments = @('+1.100.1-x86_64-pc-windows-msvc', 'test', '--locked',
+    '--manifest-path', $manifest, '--lib', $TestName, '--') + $selection
+$listed = & cargo @arguments --list
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($listed -cnotcontains "${TestName}: test") {
+    throw "Missing exact test: $TestName"
+}
+& cargo @arguments --nocapture
+exit $LASTEXITCODE
