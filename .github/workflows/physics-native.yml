@@ -377,6 +377,9 @@ jobs:
       - name: Actual systemd supervisor containment after owner death
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
+      - name: Windows readiness writer protocol regression
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        run: node --test scripts/managed-game/readiness-output.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py

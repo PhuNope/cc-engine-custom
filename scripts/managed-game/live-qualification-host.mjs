@@ -7,7 +7,7 @@ import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
-import { writeReadyAndClose } from './readiness-output.mjs';
+import { writeReadyAndClose, writeWindowsReadyAndClose, isWindowsReadyPipeName } from './readiness-output.mjs';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FRAME_BYTES = 172;
@@ -59,8 +59,10 @@ async function main() {
     const persistent = cancellable && flags[2] === '--persistent';
     const crashProbe = persistent && flags[3] === '--crash-probe';
     const linuxScope = crashProbe && flags[4] === '--linux-scope';
+    const windowsPipe = persistent && flags[3] === '--windows-readiness-pipe'
+        && flags.length === 5 && process.platform === 'win32' && isWindowsReadyPipeName(flags[4]);
     check(flags.length === 0 || (genericCamera && flags.length === 1)
-        || (cancellable && flags.length === 2) || (persistent && flags.length === 3) || (crashProbe && flags.length === 4) || (linuxScope && flags.length === 5),
+        || (cancellable && flags.length === 2) || (persistent && flags.length === 3) || (crashProbe && flags.length === 4) || (linuxScope && flags.length === 5) || windowsPipe,
         'Expected private assets/control paths and two artifact digests');
     const [assetsPath, controlPath, receiptSha256, sceneSha256] = process.argv.slice(2);
     check(isAbsolute(assetsPath) && isAbsolute(controlPath) && HEX.test(receiptSha256) && HEX.test(sceneSha256),
@@ -100,8 +102,9 @@ async function main() {
         if (await earlyStop()) return;
         // One fixed-size write on the exclusively owned private pipe.
         // The parent must drain it; no hard OS write deadline is claimed.
-        writeReadyAndClose(response);
-        // Keep the qualified game alive after exact stdout EOF. No ready
+        if (windowsPipe) await writeWindowsReadyAndClose(response, flags[4]);
+        else writeReadyAndClose(response);
+        // Keep the qualified game alive after exact private response EOF. No ready
         // response is equivalent to cleanup confirmation.
         const deadline = persistent ? Infinity : performance.now() + 20000;
         const lease = persistent ? new RuntimeLease() : null;
