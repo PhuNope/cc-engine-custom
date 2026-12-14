@@ -616,7 +616,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c843aef7ef3082df4d9f700e8b4cfc901f4d82d1
+          ref: 57f3c0ac7bb50054a0f6d59a67f4b96c3cbff4c0
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -671,6 +671,14 @@ jobs:
       - name: Windows readiness writer protocol regression
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs
+      - name: Windows private temp contention error policy
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::windows_private_temp_retries_only_contention_errors'
+      - name: Windows private temp removal and sibling isolation
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::windows_private_temp_cleanup_verifies_absence_and_preserves_sibling'
       - name: Actual Windows Job orphan descendant containment and sibling isolation
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

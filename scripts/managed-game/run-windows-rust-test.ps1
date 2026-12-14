@@ -5,6 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'infrastructure::game_windows_job::tests::windows_private_temp_retries_only_contention_errors',
+    'infrastructure::game_windows_job::tests::windows_private_temp_cleanup_verifies_absence_and_preserves_sibling',
     'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling',
     'infrastructure::game_windows_job::tests::actual_windows_job_last_handle_close_terminates_owned_process',
     'infrastructure::game_windows_job::tests::actual_windows_job_host_death_exit_is_distinct_and_cleanup_is_explicit',
