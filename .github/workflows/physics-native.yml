@@ -592,3 +592,110 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh --rust "$TEST_BIN"
+
+  managed-game-windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - name: Install locked Engine build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Generate Engine debug info
+        run: npm run build:debug-infos
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: PhuNope/cocos-editor-rust
+          ref: a1e52178893e0fa3695a709933200fe24ffdcd36
+          path: .game-editor
+          persist-credentials: false
+      - name: Install pinned Windows Rust toolchain and resolve trusted host tools
+        id: game_windows_tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.1-x86_64-pc-windows-msvc --version --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $node = node -p "process.execPath"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $node -PathType Leaf)) { throw "Missing trusted Node" }
+          $chrome = @(
+            (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe')
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (!$chrome) { throw "Missing installed Chrome on Windows runner" }
+          "COCOS_TEST_CHROME=$chrome" >> $env:GITHUB_ENV
+          "COCOS_MANAGED_GAME_NODE=$node" >> $env:GITHUB_ENV
+          "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
+          "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
+          "Chrome version: $((Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion)"
+      - name: Verify exact Windows managed game contract mirrors
+        id: game_windows_contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $contracts = @(
+            'managed-game-stage-v1.md',
+            'managed-game-camera-profile-v1.md',
+            'managed-game-private-readiness-v1.md',
+            'managed-game-live-qualification-v1.md',
+            'managed-game-generic-camera-v1.md',
+            'managed-game-early-stop-v1.md',
+            'managed-game-persistent-host-v1.md',
+            'managed-game-windows-job-v1.md',
+            'managed-game-windows-job-pipes-v1.md',
+            'managed-game-windows-job-readiness-v1.md'
+          )
+          foreach ($name in $contracts) {
+            $engine = Join-Path $env:GITHUB_WORKSPACE "docs/contracts/$name"
+            $editor = Join-Path $env:GITHUB_WORKSPACE ".game-editor/docs/contracts/$name"
+            if (!(Test-Path -LiteralPath $engine -PathType Leaf) -or !(Test-Path -LiteralPath $editor -PathType Leaf)) {
+              throw "Missing qualification contract: $name"
+            }
+            if ((Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $editor -Algorithm SHA256).Hash) {
+              throw "Qualification contract drift: $name"
+            }
+          }
+      - name: Windows readiness writer protocol regression
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        run: node --test scripts/managed-game/readiness-output.test.mjs
+      - name: Actual Windows Job kernel containment and isolation
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $testNames = @(
+            'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling',
+            'infrastructure::game_windows_job::tests::actual_windows_job_last_handle_close_terminates_owned_process'
+          )
+          foreach ($testName in $testNames) {
+            $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --exact --list
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
+            cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --exact
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Actual Windows Job named readiness response and live EOF
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $testName = 'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof'
+          $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual Windows Job managed Camera persistent runtime Stop and Join
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $testName = 'infrastructure::game_runtime_stage::tests::actual_managed_camera_windows_job_worker_stop_join'
+          $listed = cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($listed -notcontains "${testName}: test") { throw "Missing exact test: $testName" }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib $testName -- --ignored --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
