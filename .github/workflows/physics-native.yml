@@ -588,6 +588,11 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death
+      - name: Rust worker asynchronous supervisor boot baseline (no owner death)
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-linux-owner-death-qualification.sh --rust-preflight "$TEST_BIN"
       - name: Actual Rust owner death under external Linux supervisor
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
