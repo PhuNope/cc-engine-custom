@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 48fc11023477d5bb00dcb8aca2bba75eb218d05b
+          ref: fab8e21251a1b60b8aee1f110d7977e93b25c45c
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -573,6 +573,14 @@ jobs:
           )"
           test -x "$test_bin"
           printf 'executable=%s\n' "$test_bin" >> "$GITHUB_OUTPUT"
+      - name: Linux private TMPDIR and Chromium Unix socket path budget
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: |
+          socket_test=infrastructure::game_linux_scope::tests::linux_private_temp_preserves_entropy_and_chromium_socket_budget
+          "$TEST_BIN" --exact "$socket_test" --list | grep -Fx "$socket_test: test"
+          "$TEST_BIN" --exact "$socket_test"
       - name: Actual Rust scoped Chromium crash cleanup and replacement admission
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:

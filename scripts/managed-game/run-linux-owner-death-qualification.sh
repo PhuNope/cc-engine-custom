@@ -29,9 +29,11 @@ elif [[ "$#" != 0 ]]; then
     echo "Expected no arguments, --rust or --rust-preflight with the locked test executable" >&2
     exit 2
 fi
-private_root="$(mktemp -d)"
+# Keep the canonical parent short and independent of the runner's TMPDIR.
+# The Rust owner adds a private 32-hex leaf before Chrome's Unix socket.
+private_root="$(mktemp -d /tmp/tmp.XXXXXXXXXX)"
 control="$private_root/control"
-temporary="$private_root/temporary"
+temporary="$private_root/tmp"
 mkdir -m 700 -- "$control" "$temporary"
 unit="cocos-owner-death-$(basename "$private_root" | tr -cd 'a-zA-Z0-9').service"
 group="/sys/fs/cgroup/system.slice/$unit"
@@ -68,6 +70,12 @@ trap cleanup EXIT
 [[ "$(systemctl show "$unit" --property=LoadState --value)" == not-found ]]
 [[ ! -e "$group" ]]
 started=1
+service_options=()
+if [[ "$mode" == rust-preflight ]]; then
+    # A successful transient unit can be unloaded before the first poll
+    # after exit. Retain its exit evidence until we explicitly stop it.
+    service_options+=(--remain-after-exit)
+fi
 service_env=()
 if [[ "$mode" != node ]]; then
     service_env=(
@@ -84,6 +92,7 @@ else
     service_command=("$node_bin" "$GITHUB_WORKSPACE/scripts/managed-game/linux-owner-death-fixture.mjs" "$control")
 fi
 sudo systemd-run --unit="$unit" --slice=system.slice \
+    "${service_options[@]}" \
     --property=Type=exec --property=Delegate=yes \
     --property=User="$(id -un)" \
     --property=WorkingDirectory="$workdir" \
@@ -93,24 +102,32 @@ sudo systemd-run --unit="$unit" --slice=system.slice \
     "${service_env[@]}" "${service_command[@]}"
 
 if [[ "$mode" == rust-preflight ]]; then
-    # The probe is identical to the real Rust owner service until the
-    # fixture itself returns, except it does not request owner SIGKILL.
-    # Independently require a clean child exit and an empty kernel scope.
+    # Observe the retained main exit and an empty kernel scope *before*
+    # stop. A fallback stop cannot turn a leaking worker into a pass.
     for ((i=0; i<ready_polls; i++)); do
-        state="$(systemctl show "$unit" --property=ActiveState --value)"
-        if [[ "$state" != active && "$state" != activating ]]; then break; fi
+        substate="$(systemctl show "$unit" --property=SubState --value)"
+        case "$substate" in
+            start*|running) ;;
+            *) break ;;
+        esac
         sleep 0.1
     done
     state="$(systemctl show "$unit" --property=ActiveState --value)"
     result="$(systemctl show "$unit" --property=Result --value)"
     code="$(systemctl show "$unit" --property=ExecMainCode --value)"
     status="$(systemctl show "$unit" --property=ExecMainStatus --value)"
-    if [[ "$state" != inactive || "$result" != success || "$code" != 1 || "$status" != 0 ]] || ! scope_empty; then
+    if [[ "$state" != active || "$substate" != exited || "$result" != success || "$code" != 1 || "$status" != 0 ]] || ! scope_empty; then
         echo "Rust preflight failed: service did not exit successfully with empty scope" >&2
         sudo journalctl --unit="$unit" --no-pager -n 30 >&2 || true
         exit 1
     fi
-    [[ ! -e "$control/owner-ready" && ! -e "$control/terminate-owner" ]]
+    for marker in "$control/owner-ready" "$control/terminate-owner"; do
+        [[ ! -e "$marker" && ! -L "$marker" ]]
+    done
+    sudo systemctl stop "$unit"
+    [[ "$(systemctl show "$unit" --property=ActiveState --value)" == inactive ]]
+    scope_empty
+    started=0
     echo "Verified Rust host-death recovery under asynchronous supervisor environment; no owner death claimed"
     exit 0
 fi
