@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: fab8e21251a1b60b8aee1f110d7977e93b25c45c
+          ref: 12d953a2ba1c9f2a5e57c02b3aebf1acecc77565
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -390,6 +390,13 @@ jobs:
           export COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE"
           diff -u docs/contracts/managed-game-private-readiness-v1.md .game-editor/docs/contracts/managed-game-private-readiness-v1.md
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::managed_game_readiness::tests::actual_engine_readiness_private_pipe -- --ignored --exact
+      - name: Measure first Chromium launch and verify JavaScript DOM on Linux
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          node .game-editor/tools/check-chromium-startup.mjs
       - name: Actual compiled managed game Chromium boot and Director frames
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
@@ -624,7 +631,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 57f3c0ac7bb50054a0f6d59a67f4b96c3cbff4c0
+          ref: 12d953a2ba1c9f2a5e57c02b3aebf1acecc77565
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -664,6 +671,7 @@ jobs:
             'managed-game-windows-job-v1.md',
             'managed-game-windows-job-pipes-v1.md',
             'managed-game-windows-job-readiness-v1.md',
+            'managed-game-windows-owner-death-v1.md',
             'managed-game-windows-job-host-death-v1.md'
           )
           foreach ($name in $contracts) {
@@ -707,6 +715,13 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof'
+      - name: Actual Windows nested Job containment after Rust owner death
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::owner_death::actual_nested_job_drains_after_rust_owner_death'
+      - name: Measure first Chromium launch and verify JavaScript DOM on Windows
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        run: node .game-editor/tools/check-chromium-startup.mjs
       - name: Actual Windows Job managed Camera persistent runtime Stop and Join
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
@@ -715,3 +730,7 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_windows_job_host_death'
+      - name: Actual Windows Camera and Chromium containment after Rust owner death
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::owner_death::actual_camera_job_drains_after_rust_owner_death'

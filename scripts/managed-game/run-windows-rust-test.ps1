@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'infrastructure::game_windows_job::owner_death::actual_nested_job_drains_after_rust_owner_death',
     'infrastructure::game_windows_job::tests::windows_private_temp_retries_only_contention_errors',
     'infrastructure::game_windows_job::tests::windows_private_temp_cleanup_verifies_absence_and_preserves_sibling',
     'infrastructure::game_windows_job::tests::actual_windows_job_terminates_orphan_descendants_and_preserves_sibling',
@@ -13,6 +14,7 @@ $normal = @(
     'infrastructure::game_live_qualification::tests::windows_host_death_requires_request_exact_exit_and_absent_shutdown_markers'
 )
 $ignored = @(
+    'infrastructure::game_windows_job::owner_death::actual_camera_job_drains_after_rust_owner_death',
     'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof',
     'infrastructure::game_runtime_stage::tests::actual_managed_camera_windows_job_worker_stop_join',
     'infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_windows_job_host_death'
