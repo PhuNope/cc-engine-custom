@@ -11,6 +11,7 @@ import { stageGame, CAMERA_PROFILE } from './stage.mjs';
 import { snapshot } from './boot-oracle.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { LEASE_EXPIRED_EXIT } from './runtime-lease.mjs';
+import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 
 async function bounded(promise, ms) {
     let timer;
@@ -20,12 +21,16 @@ async function bounded(promise, ms) {
         })]);
     } finally { clearTimeout(timer); }
 }
-function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false, crashProbe = false, linuxScope = false) {
-    const child = spawn(process.execPath, [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
-        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : []), ...(crashProbe ? ['--crash-probe'] : []), ...(linuxScope ? ['--linux-scope'] : [])], {
+function launch(assets, control, identity, genericCamera, cancellable = false, persistent = false, crashProbe = false, linuxScope = false, { scope, temporaryRoot } = {}) {
+    const args = [fileURLToPath(new URL('./live-qualification-host.mjs', import.meta.url)),
+        assets, control, identity.receiptSha256, identity.sceneSha256, ...(genericCamera ? ['--generic-camera'] : []), ...(cancellable ? ['--cancellable'] : []), ...(persistent ? ['--persistent'] : []), ...(crashProbe ? ['--crash-probe'] : []), ...(linuxScope ? ['--linux-scope'] : [])];
+    const options = {
         stdio: ['pipe','pipe','pipe'],
-        env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
-    });
+        env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '',
+            ...(temporaryRoot ? { TMPDIR: temporaryRoot } : {}) },
+    };
+    const owned = scope?.launch(process.execPath, args, options);
+    const child = owned?.child ?? spawn(process.execPath, args, options);
     child.stdin.on('error', () => {});
     child.stderr.resume();
     let size = 0;
@@ -40,7 +45,7 @@ function launch(assets, control, identity, genericCamera, cancellable = false, p
     });
     // Attach a handler immediately even if startup fails before response is awaited.
     response.catch(() => {});
-    const exit = new Promise(resolve => {
+    const exit = owned?.exit ?? new Promise(resolve => {
         child.once('exit', (code, signal) => resolve({ code, signal }));
         child.once('error', () => resolve({ code: 1 }));
     });
@@ -281,3 +286,56 @@ test('actual persistent Camera browser termination cannot publish successful shu
     { timeout: 180000 }, () => qualifyCrash(false));
 test('actual scoped Chromium crash proves Linux subtree cleanup',
     { skip: process.env.COCOS_TEST_DELEGATED_CGROUP !== '1', timeout: 180000 }, () => qualifyCrash(true));
+
+test('actual Node host death leaves outer Linux scope independently cleanable',
+    { skip: process.env.COCOS_TEST_DELEGATED_CGROUP !== '1', timeout: 180000 }, async () => {
+        const root = await mkdtemp(join(tmpdir(), 'cocos-host-death-'));
+        const assets = join(root, 'assets'), control = join(root, 'control'), temporaryRoot = join(root, 'host-tmp');
+        let scope, peer;
+        try {
+            await mkdir(assets); await mkdir(control); await mkdir(temporaryRoot);
+            await stageGame({ scenePath: fileURLToPath(new URL('./fixtures/camera.scene.json', import.meta.url)),
+                assets, width: 640, height: 480, profile: CAMERA_PROFILE });
+            const identity = artifactIdentity(await snapshot(assets));
+            // The surviving test owner creates and retains the OUTER scope.
+            // Node and its Chromium inherit it; no host-owned inner scope.
+            scope = await LinuxQualificationScope.create();
+            peer = launch(assets, control, identity, true, true, true, false, false, { scope, temporaryRoot });
+            await marker(join(control, 'boot-qualified'), peer);
+            const challenge = Buffer.alloc(172);
+            challenge.write('GRC1');
+            challenge.writeBigUInt64BE(12n, 4);
+            randomBytes(32).copy(challenge, 12);
+            challenge.write(identity.receiptSha256, 44, 'ascii');
+            challenge.write(identity.sceneSha256, 108, 'ascii');
+            peer.child.stdin.end(challenge);
+            const expected = Buffer.from(challenge); expected.write('GRR1');
+            const ready = await bounded(peer.response, 5000);
+            assert.ok(ready && ready.equals(expected), 'Host-death probe requires actual readiness');
+            await writeFile(join(control, 'lease-next'), '1', { flag: 'wx' });
+            await rename(join(control, 'lease-next'), join(control, 'lease'));
+            assert.equal(await scope.populated(), true);
+            assert.equal(await scope.hasAdditionalMembers(), true, 'Host and additional browser processes must occupy outer scope');
+            assert.equal(peer.child.exitCode, null);
+            assert.equal(peer.child.signalCode, null);
+            // Only the directly owned Node ChildProcess is terminated.
+            // It cannot run finally or emit cleanup evidence after SIGKILL.
+            assert.ok(peer.child.kill('SIGKILL'));
+            assert.deepEqual(await bounded(peer.exit, 5000), { code: null, signal: 'SIGKILL' });
+            for (const name of ['stop', 'crash-observed', 'shutdown-confirmed.json', 'scope-cleanup-confirmed.json']) {
+                await assert.rejects(lstat(join(control, name)), { code: 'ENOENT' });
+            }
+            // Chromium may exit when its CDP pipes close, or leave live
+            // descendants. Both paths require independent kernel cleanup.
+            assert.deepEqual(await scope.close(), { directChildExited: true, subtreeEmpty: true, scopeRemoved: true });
+            scope = undefined;
+            // Host private profile/server directory is now safe for the
+            // surviving owner to remove, even though Node never ran finally.
+            await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+            await assert.rejects(lstat(temporaryRoot), { code: 'ENOENT' });
+        } finally {
+            // Do not delete private files while scope cleanup is unconfirmed.
+            if (scope) await scope.close();
+            await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        }
+    });

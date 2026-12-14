@@ -77,6 +77,22 @@ export class LinuxQualificationScope {
         return parsePopulated(await readFile(join(this.#path, 'cgroup.events'), 'utf8'));
     }
 
+    // Qualification observation only; never expose or signal member PIDs.
+    // The direct child and at least one other process must occupy this
+    // dedicated scope at the observation point.
+    async hasAdditionalMembers() {
+        if (this.#closed || this.#closing || !this.#child?.pid) {
+            throw new Error('Live scope observation unavailable');
+        }
+        const members = (await readFile(join(this.#path, 'cgroup.procs'), 'utf8'))
+            .trim().split(/\s+/).filter(Boolean);
+        if (!members.every(pid => /^[1-9][0-9]*$/.test(pid))) {
+            throw new Error('Invalid scope membership evidence');
+        }
+        const direct = String(this.#child.pid);
+        return members.includes(direct) && members.some(pid => pid !== direct);
+    }
+
     launch(executable, args = [], options = {}) {
         if (this.#launched || this.#closed || this.#closing) throw new Error('Scope launch unavailable');
         if (typeof executable !== 'string' || !executable.startsWith('/')) throw new Error('Absolute executable required');
