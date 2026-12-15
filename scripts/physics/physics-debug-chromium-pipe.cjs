@@ -41,9 +41,18 @@ class ChromiumDebugPipe {
             }else pending.resolve(message.result);
         }
     }
+    // Only the cold-start probe can wait for process initialization.
+    // This fixed, session-free command cannot extend a game command.
+    firstBrowserVersion(){
+        if(this.nextId!==1)return Promise.reject(new Error('Version probe requires first command'));
+        return this.#send('Browser.getVersion',{},undefined,15000);
+    }
     command(method,params={},sessionId,timeoutMs=2000){
-        if(this.closed||this.pending)return Promise.reject(new Error('Chromium debug pipe unavailable'));
         if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000)return Promise.reject(new Error('Invalid Chromium deadline'));
+        return this.#send(method,params,sessionId,timeoutMs);
+    }
+    #send(method,params,sessionId,timeoutMs){
+        if(this.closed||this.pending)return Promise.reject(new Error('Chromium debug pipe unavailable'));
         const id=this.nextId++;
         const data=JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})});
         if(Buffer.byteLength(data)>MAX_MESSAGE)return Promise.reject(new Error('Chromium command exceeds budget'));

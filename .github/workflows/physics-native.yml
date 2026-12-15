@@ -359,7 +359,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 12d953a2ba1c9f2a5e57c02b3aebf1acecc77565
+          ref: b75faf183511ba7ae1903c233cb8a5bf26c221d3
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -379,7 +379,7 @@ jobs:
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
@@ -546,6 +546,7 @@ jobs:
           diff -u docs/contracts/managed-game-persistent-host-v1.md .game-editor/docs/contracts/managed-game-persistent-host-v1.md
           diff -u docs/contracts/managed-game-browser-crash-v1.md .game-editor/docs/contracts/managed-game-browser-crash-v1.md
           diff -u docs/contracts/managed-game-linux-scope-v1.md .game-editor/docs/contracts/managed-game-linux-scope-v1.md
+          diff -u docs/contracts/managed-game-host-restart-v1.md .game-editor/docs/contracts/managed-game-host-restart-v1.md
           diff -u docs/contracts/managed-game-linux-outer-scope-v1.md .game-editor/docs/contracts/managed-game-linux-outer-scope-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-rust-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-rust-v1.md
@@ -603,6 +604,11 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death
+      - name: Actual Linux Camera restart on the same Rust owner after Node host death
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death
       - name: Rust worker asynchronous supervisor boot baseline (no owner death)
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -631,7 +637,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 12d953a2ba1c9f2a5e57c02b3aebf1acecc77565
+          ref: b75faf183511ba7ae1903c233cb8a5bf26c221d3
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -671,6 +677,7 @@ jobs:
             'managed-game-windows-job-v1.md',
             'managed-game-windows-job-pipes-v1.md',
             'managed-game-windows-job-readiness-v1.md',
+            'managed-game-host-restart-v1.md',
             'managed-game-windows-owner-death-v1.md',
             'managed-game-windows-job-host-death-v1.md'
           )
@@ -686,7 +693,7 @@ jobs:
           }
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs
       - name: Windows private temp contention error policy
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
@@ -721,7 +728,7 @@ jobs:
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_windows_job::owner_death::actual_nested_job_drains_after_rust_owner_death'
       - name: Measure first Chromium launch and verify JavaScript DOM on Windows
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node .game-editor/tools/check-chromium-startup.mjs
+        run: node --test scripts/managed-game/chromium-startup.actual.test.mjs
       - name: Actual Windows Job managed Camera persistent runtime Stop and Join
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
@@ -730,6 +737,10 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_windows_job_host_death'
+      - name: Actual Windows Camera restart on the same Rust owner after Node host death
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death'
       - name: Actual Windows Camera and Chromium containment after Rust owner death
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

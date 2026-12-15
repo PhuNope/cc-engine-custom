@@ -11,6 +11,7 @@ test_name="$2"
 case "$test_name" in
     infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_scoped_crash_cleanup|\
     infrastructure::game_linux_scope::tests::actual_rust_outer_scope_cleans_node_host_death_and_preserves_sibling|\
+    infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death|\
     infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death) ;;
     *) echo "Unknown delegated qualification test" >&2; exit 2 ;;
 esac
