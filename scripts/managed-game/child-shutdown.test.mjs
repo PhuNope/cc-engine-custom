@@ -71,3 +71,28 @@ test('a close reply alone cannot prove exit, and teardown closes the pipe before
     assert.equal(await stopChromiumChild(f.child, f.exited, pipe, 5), 'SIGTERM');
     assert.deepEqual(f.signals, ['SIGTERM']);
 });
+
+test('a cold profile can finish flushing after the normal grace without a forced exit', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture('SIGTERM');
+    const pipe = { closed: false, async command() {}, close() { this.closed = true; } };
+    const result = stopChromiumChild(f.child, f.exited, pipe, 2000, { gracefulMs: 9000 });
+    await Promise.resolve();
+    t.mock.timers.tick(4700);
+    assert.deepEqual(f.signals, []);
+    assert.equal(pipe.closed, false);
+    f.finish({ code: 0 });
+    assert.equal(await result, 'graceful');
+    assert.equal(pipe.closed, true);
+});
+
+test('a stalled cold exit still escalates at its explicit grace deadline', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture('SIGTERM');
+    const result = stopChromiumChild(f.child, f.exited, undefined, 2000, { gracefulMs: 1200 });
+    t.mock.timers.tick(1199);
+    assert.deepEqual(f.signals, []);
+    t.mock.timers.tick(1);
+    assert.equal(await result, 'SIGTERM');
+    assert.deepEqual(f.signals, ['SIGTERM']);
+});

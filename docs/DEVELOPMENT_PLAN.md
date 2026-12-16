@@ -882,3 +882,11 @@ Director progress after the initial PNG is consumed. The paired gates
 require three increasing live samples with actual Game View texture updates,
 followed by Stop and window close separately. Next design input with focus,
 clipping and key-release tests. No gameplay scripting in this profile.
+
+## PH2e.4e.2a — Bound cold close by the original launch deadline (2026-12-16)
+
+The Windows Camera stream gates passed on 46e09bd. The standalone startup
+check failed at close. Give a successfully verified DOM probe the remaining
+part of its original 25 seconds for a clean exit and log shutdown evidence.
+No retry or relaxed exit evidence. Keep normal Camera teardown unchanged.
+Confirm the cold probe, both live texture cases and cleanup on CI.

@@ -11,10 +11,11 @@ async function waitForExit(exited, timeoutMs) {
     }
 }
 
-export async function stopChromiumChild(child, exited, pipe, timeoutMs = 2000) {
+export async function stopChromiumChild(child, exited, pipe, timeoutMs = 2000, {
+    gracefulMs = process.platform === 'win32' ? timeoutMs * 2 : timeoutMs,
+} = {}) {
     // Windows terminates the child forcibly for both fallback signals.
-    // Keep the original total wait budget and favor a clean browser exit.
-    const gracefulMs = process.platform === 'win32' ? timeoutMs * 2 : timeoutMs;
+    // A caller-specific grace period does not change either escalation wait.
     const escalationMs = process.platform === 'win32' ? timeoutMs / 2 : timeoutMs;
     try {
         if (pipe && !pipe.closed) {

@@ -900,3 +900,20 @@ The header stores the admitted session and the pre-capture Director count.
 Local Node tests passed 35 with the delegated cgroup case left for CI.
 The view is capped at 10 samples per second and has no input or scripts.
 Dashboard and release state unchanged.
+
+## PH2e.4e.2a — First Chromium shutdown (2026-12-16)
+
+Editor 8c18838 passed Verify 49741910232. On Engine 46e09bd Windows job
+153233269622, both live Camera cases passed (Director 29/39/48 for Stop,
+28/37/47 for close). A separate cold probe acknowledged Chromium at 4937 ms,
+passed DOM readback and failed the clean-exit assertion at 9881 ms. That
+log could not distinguish an early escalation from a nonzero exit.
+
+For this probe only, after DOM success, allow graceful shutdown to use
+the remaining launch budget. Keep the original 25 s owner timer and strict
+unforced zero exit. Record exit method, code, signal, pipe reason and elapsed
+time. No game shutdown or escalation wait changed. A subprocess delaying
+exit 4700 ms failed before and passed after. Wrong DOM, nonzero and stalled
+exit probes still failed as required. Local managed suite passed 37 with
+one delegated test left for CI. Verify cold exit and both live cases on
+the new paired run. No tags or releases.

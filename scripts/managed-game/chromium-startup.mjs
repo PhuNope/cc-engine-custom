@@ -63,7 +63,15 @@ export async function checkChromiumStartup(chrome) {
             });
             phase = 'close';
         } finally {
-            shutdown = await stopChromiumChild(child, exited, pipe);
+            // A cold profile may take longer to flush than a running game.
+            // Keep the original launch timer armed throughout this wait.
+            const closing = performance.now();
+            const remaining = Math.max(1, Math.floor(LIMIT_MS - (closing - start)));
+            shutdown = await stopChromiumChild(child, exited, pipe, 2000,
+                phase === 'close' ? { gracefulMs: remaining } : undefined);
+            console.log('Chromium shutdown method=%s code=%s signal=%s pipe=%s elapsed=%dms',
+                shutdown, child.exitCode, child.signalCode, pipe.closeReason,
+                Math.round(performance.now() - closing));
         }
         assert.ok(shutdown === 'graceful' && child.exitCode === 0 && child.signalCode === null,
             'Startup browser did not close cleanly');
