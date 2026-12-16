@@ -865,3 +865,21 @@ Editor Linux job 153096747685 on 1ebc2a0 failed before Rust when the unrelated M
 Engine 1537259 Windows job 153098745601 passed both EditorApp Camera gates on Editor 40bb1a5 and every worker containment test. Its separate startup check failed at Browser.getVersion on the 15 second command timer, with elapsed time 19084 ms including teardown. That measurement does not establish the browser's actual startup time. The Linux job is still running. Feature Plan 49701210861 passed.
 
 Use the same 25 second budget for the initial version handshake and the entire cold-launch check. The launch timer still limits the whole process, DOM write, independent readback and clean zero exit included. Log handshake time separately. No retries, ordinary command deadline changes or production launcher changes. A simulated 19 second response failed before the patch and now succeeds. A stalled handshake fails at 25 seconds. Local Node tests passed 31 with one delegated test left for CI. Separate subprocess probes accepted the correct DOM and rejected wrong DOM and nonzero exit. Verify the two Camera steps and cold probe on the new revision before marking them complete.
+
+## PH2e.4e.1 — One Editor Camera frame (2026-12-16)
+
+Engine a0d54a3 passed 49703188900 (5 jobs) and 49703188805 (3 jobs),
+including both previous EditorApp exits and Windows Chromium startup.
+The paired jobs now pin Editor aea78f2d17a2c705b92962f92ef3085cd7952328. See the Editor README for the
+three host paths and sample. The normal host requires an absolute
+COCOS_MANAGED_GAME_CHROME and keeps browser sandboxing enabled. The CI-only
+flag preserves the existing Linux runner configuration.
+
+Read scripts/managed-game/editor-frame.mjs, boot-oracle.mjs and
+live-qualification-host.mjs. A bounded visible canvas PNG is written once
+to private control storage before the boot marker. The existing private
+response still gates display. No HTTP image endpoint or continuous input.
+Local Node checks passed 33 with one delegated cgroup case left for CI.
+The two runners compare 15 contracts. Confirm actual EditorApp Stop and
+window close steps, including the Game View paint log, on both platforms.
+No Dashboard, tags or release.

@@ -1,4 +1,4 @@
-// Qualification-only trusted host for the existing authored Camera oracle.
+// Private trusted host for Camera V2 and the authored Camera oracle.
 // No generic game profile, production Play, browser input or UI integration.
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -59,6 +59,16 @@ async function main() {
     const genericCamera = flags[0] === '--generic-camera';
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
+    const editorCI = flags[3] === '--editor-camera-ci';
+    const editor = editorCI || flags[3] === '--editor-camera';
+    if (editor) {
+        check(persistent && (process.platform === 'linux' || process.platform === 'win32'),
+            'Editor Camera requires a contained persistent session');
+        flags.splice(3, 1);
+        check(process.platform === 'win32'
+            ? flags.length === 5 && flags[3] === '--windows-readiness-pipe'
+            : flags.length === 3, 'Invalid editor Camera options');
+    }
     const crashProbe = persistent && flags[3] === '--crash-probe';
     const linuxScope = crashProbe && flags[4] === '--linux-scope';
     const windowsPipe = persistent && flags[3] === '--windows-readiness-pipe'
@@ -148,7 +158,11 @@ async function main() {
             }
         }
         throw new Error('Qualification host stop deadline');
-    }, earlyStop, { linuxScope, onFailure: state => { failureState = state; } }).catch(async error => {
+    }, earlyStop, {
+        linuxScope, editorCI,
+        editorFrame: editor ? png => writeFile(join(control, 'editor-frame.png'), png, { flag: 'wx' }) : undefined,
+        onFailure: state => { failureState = state; },
+    }).catch(async error => {
         // Private fixed-token evidence, written only on actual boot/host
         // failure, after all original cleanup attempts. Best effort only.
         await recordQualificationFailure(control, failureState ?? { phase: 'host-preflight' });

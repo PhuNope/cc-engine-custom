@@ -11,6 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
+import { captureEditorFrame } from './editor-frame.mjs';
 import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
 import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
@@ -48,8 +49,8 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {} } = {}) {
-    const chrome = process.env.COCOS_TEST_CHROME;
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false } = {}) {
+    const chrome = editorFrame ? process.env.COCOS_MANAGED_GAME_CHROME : process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
     let server, child, pipe, exited, bootFailure, chromiumShutdown, stderr = '', phase = 'stage';
@@ -129,7 +130,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const browserArgs = ['--headless', '--remote-debugging-pipe', '--user-data-dir=' + join(root, 'profile'),
             '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
             '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-            ...(process.env.COCOS_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), 'about:blank'];
+            ...((!editorFrame || editorCI) && process.env.COCOS_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), 'about:blank'];
         const options = { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] };
         child = scope ? scope.launch(chrome, browserArgs, options).child : spawn(chrome, browserArgs, options);
         exited = new Promise(resolve => {
@@ -250,6 +251,15 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             phase = 'live-qualification';
             assert.ok(authored && cameraProfile && typeof whileLive === 'function');
+            if (editorFrame) {
+                const bounds = await evaluate('(()=>{if(!(' + onPage + '))return null;'
+                    + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
+                    + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
+                    + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
+                const frame = await captureEditorFrame(pipe, sessionId, bounds);
+                if (await stopRequested()) return;
+                await editorFrame(frame);
+            }
             await whileLive(async () => {
                 assert.ok(!pipe.closed && child.exitCode === null && child.signalCode === null, 'Browser not live');
                 const state = await evaluate(probe, true);

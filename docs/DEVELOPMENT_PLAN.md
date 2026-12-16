@@ -863,3 +863,13 @@ Editor Linux job 153096747685 on 1ebc2a0 failed before Rust when the unrelated M
 Engine 1537259 Windows job 153098745601 passed both EditorApp Camera gates on Editor 40bb1a5 and every worker containment test. Its separate startup check failed at Browser.getVersion on the 15 second command timer, with elapsed time 19084 ms including teardown. That measurement does not establish the browser's actual startup time. The Linux job is still running. Feature Plan 49701210861 passed.
 
 Use the same 25 second budget for the initial version handshake and the entire cold-launch check. The launch timer still limits the whole process, DOM write, independent readback and clean zero exit included. Log handshake time separately. No retries, ordinary command deadline changes or production launcher changes. A simulated 19 second response failed before the patch and now succeeds. A stalled handshake fails at 25 seconds. Local Node tests passed 31 with one delegated test left for CI. Separate subprocess probes accepted the correct DOM and rejected wrong DOM and nonzero exit. Verify the two Camera steps and cold probe on the new revision before marking them complete.
+
+## PH2e.4e.1 — Editor Camera canvas capture (2026-12-16)
+
+PH2e.4d.2a passed both platforms on a0d54a3. The contained Camera host now
+supports an explicit single capture from the selected Chromium session after
+the render checks. Mirror managed-game-camera-frame-v1.md with the Editor.
+The two editor_camera tests on each platform must check the authored clear
+pixel, Game texture and graceful Stop or deferred close. Next design a
+backpressured stream with stale-session and teardown tests. Input, scripts
+and general scene Play are still outside this profile.

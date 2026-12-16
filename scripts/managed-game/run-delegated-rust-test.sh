@@ -26,6 +26,7 @@ sudo systemd-run --wait --pipe --collect \
     --setenv=HOME="$HOME" --setenv=PATH="$PATH" \
     --setenv=COCOS_CHROMIUM_NO_SANDBOX=1 \
     --setenv=COCOS_TEST_CHROME="$(command -v google-chrome)" \
+    --setenv=COCOS_MANAGED_GAME_CHROME="$(command -v google-chrome)" \
     --setenv=COCOS_MANAGED_GAME_NODE="$(command -v node)" \
     --setenv=COCOS_MANAGED_GAME_ENGINE="$GITHUB_WORKSPACE" \
     "$test_bin" --ignored --exact "$test_name" --nocapture
