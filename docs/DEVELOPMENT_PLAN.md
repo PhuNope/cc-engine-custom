@@ -873,3 +873,12 @@ The two editor_camera tests on each platform must check the authored clear
 pixel, Game texture and graceful Stop or deferred close. Next design a
 backpressured stream with stale-session and teardown tests. Input, scripts
 and general scene Play are still outside this profile.
+
+## PH2e.4e.2 — Live editor canvas (2026-12-16)
+
+The first-frame jobs passed on dc1d1d2 (49717711750, 49717711842). The
+editor-only session now uses a bounded capture slot. It samples only on
+Director progress after the initial PNG is consumed. The paired gates
+require three increasing live samples with actual Game View texture updates,
+followed by Stop and window close separately. Next design input with focus,
+clipping and key-release tests. No gameplay scripting in this profile.

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { RuntimeLease, LeaseExpiredError, LEASE_EXPIRED_EXIT } from './runtime-lease.mjs';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { EditorStream } from './editor-stream.mjs';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
 import { writeReadyAndClose, writeWindowsReadyAndClose, isWindowsReadyPipeName } from './readiness-output.mjs';
@@ -89,7 +90,7 @@ async function main() {
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
     let shutdownEvidence, crashBinding, failureState;
-    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser) => {
+    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
@@ -120,6 +121,7 @@ async function main() {
         // response is equivalent to cleanup confirmation.
         const deadline = persistent ? Infinity : performance.now() + 20000;
         const lease = persistent ? new RuntimeLease() : null;
+        const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline) : null;
         let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
             await delay(100);
@@ -142,6 +144,7 @@ async function main() {
                 return;
             }
             if (lease) await lease.check(join(control, 'lease'));
+            if (stream) await stream.offer(current, capture, earlyStop);
             if (crashProbe && frames >= baseline + 3 && await stopRequested(join(control, 'crash'))) {
                 await terminateOwnedBrowser();
                 // Publish only after observing the actual direct child exit.

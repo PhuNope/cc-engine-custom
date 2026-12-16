@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
-// The control directory is private to the host. Only one frame is written,
-// before the boot marker, never into the HTTP asset inventory.
+// Shared by the initial image and live stream. Keep the CDP reply under
+// the pipe budget and validate the PNG envelope before publishing it.
 export async function captureEditorFrame(pipe, sessionId, bounds) {
     const { x, y, width, height } = bounds ?? {};
     assert.ok([x, y, width, height].every(Number.isFinite)

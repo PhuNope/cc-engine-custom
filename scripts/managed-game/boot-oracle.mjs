@@ -251,12 +251,15 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             phase = 'live-qualification';
             assert.ok(authored && cameraProfile && typeof whileLive === 'function');
-            if (editorFrame) {
+            const capture = async () => {
                 const bounds = await evaluate('(()=>{if(!(' + onPage + '))return null;'
                     + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
                     + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
                     + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
-                const frame = await captureEditorFrame(pipe, sessionId, bounds);
+                return captureEditorFrame(pipe, sessionId, bounds);
+            };
+            if (editorFrame) {
+                const frame = await capture();
                 if (await stopRequested()) return;
                 await editorFrame(frame);
             }
@@ -289,7 +292,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     assert.equal(status.signal, 'SIGKILL', 'Expected actual abrupt Chromium exit');
                     assert.equal(status.code, null);
                 } finally { clearTimeout(timer); }
-            });
+            }, editorFrame ? capture : undefined);
         }
     } catch (error) {
         failureState = {

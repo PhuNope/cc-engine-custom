@@ -883,3 +883,20 @@ Local Node checks passed 33 with one delegated cgroup case left for CI.
 The two runners compare 15 contracts. Confirm actual EditorApp Stop and
 window close steps, including the Game View paint log, on both platforms.
 No Dashboard, tags or release.
+
+## PH2e.4e.2 — Live Camera view (2026-12-16)
+
+Editor aea78f2 and Engine dc1d1d2 passed all previous paired Camera cases.
+The new Linux and Windows jobs pin Editor 8c18838fe6044b13791271b2df446123fa9039be
+and compare 16 contracts. Check both editor_camera logs for three rising
+Director values per case and the two graceful shutdown paths.
+
+Read scripts/managed-game/editor-stream.mjs and the shared stream contract.
+The same host loop owns readiness, lease, frame capture and teardown.
+A reader leaving editor-frame.png in place gets only the bootstrap.
+The new consumer removes it, then consumes one editor-live.frame at a time.
+The temporary file and final name are private to the current launch.
+The header stores the admitted session and the pre-capture Director count.
+Local Node tests passed 35 with the delegated cgroup case left for CI.
+The view is capped at 10 samples per second and has no input or scripts.
+Dashboard and release state unchanged.
