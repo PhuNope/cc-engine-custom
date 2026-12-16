@@ -49,7 +49,7 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false } = {}) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false } = {}) {
     const chrome = editorFrame ? process.env.COCOS_MANAGED_GAME_CHROME : process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -251,14 +251,35 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             phase = 'live-qualification';
             assert.ok(authored && cameraProfile && typeof whileLive === 'function');
-            const capture = async () => {
-                const bounds = await evaluate('(()=>{if(!(' + onPage + '))return null;'
-                    + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
-                    + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
-                    + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
-                return captureEditorFrame(pipe, sessionId, bounds);
+            const bounds = () => evaluate('(()=>{if(!(' + onPage + '))return null;'
+                + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
+                + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
+                + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
+            const capture = async () => captureEditorFrame(pipe, sessionId, await bounds());
+            const transport = {
+                bounds,
+                mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
+                key: params => pipe.command('Input.dispatchKeyEvent', params, sessionId, 1000),
+                verify: async () => {
+                    const observed = await evaluate('globalThis.__cameraInputTest');
+                    assert.ok(observed?.press && observed.release && observed.wDown && observed.wUp,
+                        'Missing Cocos input or blur release: ' + JSON.stringify(observed));
+                },
             };
             if (editorFrame) {
+                // The web keyboard source listens on GameCanvas. Make its
+                // existing mousedown focus() effective without changing the project.
+                assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;'
+                    + 'document.getElementById("GameCanvas").tabIndex=0;return true;})()'), true);
+                if (inputCI) {
+                    const observe = '(async()=>{const cc=await import(' + JSON.stringify(config.entry) + ');'
+                        + 'const r=globalThis.__cameraInputTest={},t=cc.Input.EventType;'
+                        + 'cc.input.on(t.MOUSE_DOWN,()=>{r.press=true;});'
+                        + 'cc.input.on(t.MOUSE_UP,()=>{if(r.press)r.release=true;});'
+                        + 'cc.input.on(t.KEY_DOWN,e=>{if(e.keyCode===87)r.wDown=true;});'
+                        + 'cc.input.on(t.KEY_UP,e=>{if(r.wDown&&e.keyCode===87)r.wUp=true;});return true;})()';
+                    assert.equal(await evaluate(observe, true), true);
+                }
                 const frame = await capture();
                 if (await stopRequested()) return;
                 await editorFrame(frame);
@@ -292,7 +313,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     assert.equal(status.signal, 'SIGKILL', 'Expected actual abrupt Chromium exit');
                     assert.equal(status.code, null);
                 } finally { clearTimeout(timer); }
-            }, editorFrame ? capture : undefined);
+            }, editorFrame ? capture : undefined, editorFrame ? transport : undefined);
         }
     } catch (error) {
         failureState = {

@@ -890,3 +890,12 @@ check failed at close. Give a successfully verified DOM probe the remaining
 part of its original 25 seconds for a clean exit and log shutdown evidence.
 No retry or relaxed exit evidence. Keep normal Camera teardown unchanged.
 Confirm the cold probe, both live texture cases and cleanup on CI.
+
+## PH2e.4e.3 — Game View mouse and keyboard (2026-12-16)
+
+The live stream passed with Editor 8c18838 and Engine 24341c6 after one
+cold Windows retry. The editor Camera host now forwards bounded primary mouse
+and keyboard batches to its own target, using the visible canvas bounds.
+The input CI mode checks Cocos mouse and W callbacks including releases on
+focus loss before pause. Next measure input latency and qualify a visible
+gameplay response. This profile still excludes project scripts.

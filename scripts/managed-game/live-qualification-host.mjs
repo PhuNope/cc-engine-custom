@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { RuntimeLease, LeaseExpiredError, LEASE_EXPIRED_EXIT } from './runtime-lease.mjs';
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { EditorInput } from './editor-input.mjs';
 import { EditorStream } from './editor-stream.mjs';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
@@ -60,7 +61,8 @@ async function main() {
     const genericCamera = flags[0] === '--generic-camera';
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
-    const editorCI = flags[3] === '--editor-camera-ci';
+    const inputCI = flags[3] === '--editor-input-ci';
+    const editorCI = inputCI || flags[3] === '--editor-camera-ci';
     const editor = editorCI || flags[3] === '--editor-camera';
     if (editor) {
         check(persistent && (process.platform === 'linux' || process.platform === 'win32'),
@@ -90,7 +92,7 @@ async function main() {
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
     let shutdownEvidence, crashBinding, failureState;
-    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture) => {
+    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture, transport) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
@@ -121,6 +123,7 @@ async function main() {
         // response is equivalent to cleanup confirmation.
         const deadline = persistent ? Infinity : performance.now() + 20000;
         const lease = persistent ? new RuntimeLease() : null;
+        const input = editor ? new EditorInput(control, challenge.readBigUInt64BE(4), transport) : null;
         const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline) : null;
         let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
@@ -135,6 +138,9 @@ async function main() {
             if (await stopRequested(stop)) {
                 if (!cancellable) check(frames >= baseline + 3, 'No post-readiness frame progress');
                 if (persistent) {
+                    // In the UI gate check the focus-loss releases before Stop cleanup.
+                    if (inputCI) await transport.verify();
+                    if (input) await input.release();
                     await pauseAndConfirm();
                     shutdownEvidence = { version: 1, kind: 'managed-game-paused-and-closed',
                         session: challenge.readBigUInt64BE(4).toString(),
@@ -144,7 +150,8 @@ async function main() {
                 return;
             }
             if (lease) await lease.check(join(control, 'lease'));
-            if (stream) await stream.offer(current, capture, earlyStop);
+            if (input) await input.poll(earlyStop);
+            if (stream && !await earlyStop()) await stream.offer(current, capture, earlyStop);
             if (crashProbe && frames >= baseline + 3 && await stopRequested(join(control, 'crash'))) {
                 await terminateOwnedBrowser();
                 // Publish only after observing the actual direct child exit.
@@ -162,7 +169,7 @@ async function main() {
         }
         throw new Error('Qualification host stop deadline');
     }, earlyStop, {
-        linuxScope, editorCI,
+        linuxScope, editorCI, inputCI,
         editorFrame: editor ? png => writeFile(join(control, 'editor-frame.png'), png, { flag: 'wx' }) : undefined,
         onFailure: state => { failureState = state; },
     }).catch(async error => {

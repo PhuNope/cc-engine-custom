@@ -917,3 +917,19 @@ exit 4700 ms failed before and passed after. Wrong DOM, nonzero and stalled
 exit probes still failed as required. Local managed suite passed 37 with
 one delegated test left for CI. Verify cold exit and both live cases on
 the new paired run. No tags or releases.
+
+## PH2e.4e.3 — Focused Game View input (2026-12-16)
+
+Engine 24341c6 passed 49744208189 and 49744208174. The cold Windows
+probe previously hit the 25 s timeout, then passed on retry with a clean
+zero exit at 6292 ms. Both live Camera exits passed before and after retry.
+
+Both jobs now pin Editor 9c6da03081b397859b2aa9bfbcdc954b7eeab937
+and compare 17 contracts. Read editor-input.mjs, live-qualification-host.mjs
+and boot-oracle.mjs. Each packet is private, session bound and sequenced.
+Mouse coordinates are relative to the visible crop. Only primary mouse,
+motion, WASD, arrows and Space are dispatched. Stop releases the held set.
+The --editor-input-ci test requires actual cc.input press and release events
+before Stop cleanup. Normal Editor mode does not install the observation.
+Local Node checks passed 39 with one delegated cgroup test left for CI.
+Verify both editor_camera tests on both platforms. No Dashboard or release.
