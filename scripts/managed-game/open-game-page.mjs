@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 
-// The original target, attach and navigation limits totalled 8 + 2 + 2s.
-// One monotonic deadline lets a slow renderer use time saved on startup.
-const STARTUP_MS = 12000;
+// Keep the original 12 + 45 second window. Navigation may borrow up
+// to one command from the scene wait when target creation runs cold.
+const TARGET_MS = 12000;
+const SCENE_MS = 45000;
 const COMMAND_MS = 8000;
 
 export async function openGamePage(pipe, page, { stopRequested, onPhase, now = () => performance.now() }) {
-    const deadline = now() + STARTUP_MS;
-    async function command(method, params, session) {
+    const targetDeadline = now() + TARGET_MS;
+    async function command(method, params, session, deadline = targetDeadline) {
         const started = now();
         const timeout = Math.min(COMMAND_MS, Math.floor(deadline - started));
         assert.ok(timeout > 0, 'Chromium startup deadline');
@@ -25,8 +26,8 @@ export async function openGamePage(pipe, page, { stopRequested, onPhase, now = (
     assert.ok(typeof sessionId === 'string' && sessionId, 'Missing Chromium session');
     if (await stopRequested()) return;
     onPhase('navigate');
-    const navigation = await command('Page.navigate', { url: page }, sessionId);
+    const navigation = await command('Page.navigate', { url: page }, sessionId, targetDeadline + COMMAND_MS);
     assert.ok(!navigation.errorText, 'Navigation failed');
     if (await stopRequested()) return;
-    return sessionId;
+    return { sessionId, deadline: Math.min(now(), targetDeadline) + SCENE_MS };
 }

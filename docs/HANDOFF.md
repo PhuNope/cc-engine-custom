@@ -967,3 +967,19 @@ for CI. Both jobs have 18 matching contracts. Check 12 sweep samples per
 exit per OS plus toggle, click, drag, Space, W and blur. Timings include
 Editor polling and image transfer. Compare by OS and keep authored Sprite
 qualification separate. No Dashboard, tag or release.
+
+## PH2e.4e.5a — Cold navigation (2026-12-16)
+Editor 884c1c4 Verify 49845337166 passed. With Engine 96e0d79, Windows
+153591450273 reported phase=navigate cdp=command-deadline child=live
+during the persistent launch before readiness. The log cannot distinguish
+an exhausted aggregate budget from a full command timeout. Both subsequent
+Pilot tests passed (24 alternating samples, median 203.5 ms, p95 344 ms).
+The Linux paired job was still running at this change.
+
+Keep target creation plus attach within 12 s. Navigation can now use its
+8 s CDP cap even on a slow target. Charge time above 12 s against the
+45 s scene/Director wait, with no extra retries or change to the Rust
+owner deadline or cleanup. A deterministic 17.7 s fixture reproduces
+the previous shortfall. All five open-page tests and 50 managed Node
+tests passed locally, with the delegated cgroup case left to CI. Check
+both paired runners again, including persistent Stop and both Pilot exits.

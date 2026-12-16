@@ -917,3 +917,8 @@ WebGL crop at render completion, wake supervision on input and switch
 between 10 idle and 30 active attempts per second. Measure 12 alternating
 targets per exit via egui texture updates on both platforms. Next qualify
 authored Sprite dependencies and material closure separately.
+
+## PH2e.4e.5a — Bound slow navigation within existing startup time (2026-12-16)
+Windows 153591450273 passed both Pilot exits but failed a separate
+persistent launch at navigation. Let navigation borrow from scene wait,
+retain the 8 s command cap and 57 s combined budget, and retest all gates.

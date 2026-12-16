@@ -143,17 +143,17 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
-        const sessionId = await openGamePage(pipe, page, {
+        const opened = await openGamePage(pipe, page, {
             stopRequested, onPhase: current => { phase = current; },
         });
-        if (sessionId === undefined) return;
+        if (opened === undefined) return;
+        const { sessionId, deadline } = opened;
         async function evaluate(expression, awaitPromise = false) {
             const reply = await pipe.command('Runtime.evaluate', { expression, awaitPromise, returnByValue: true, silent: true }, sessionId, 4000);
             assert.ok(!reply.exceptionDetails, 'Game probe evaluation failed');
             return reply.result?.value;
         }
         const onPage = 'window.top===window&&location.href===' + JSON.stringify(page);
-        const deadline = performance.now() + 45000;
         phase = 'await-scene';
         let state;
         while (performance.now() < deadline) {
