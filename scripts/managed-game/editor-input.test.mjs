@@ -14,6 +14,7 @@ async function fixture(t) {
     const calls = [];
     const input = new EditorInput(dir, 15n, {
         bounds: async () => ({ x: 20, y: 10, width: 360, height: 100 }),
+        pilot: async enabled => calls.push({ type: 'pilot', enabled }),
         mouse: async e => calls.push(e), key: async e => calls.push(e),
     });
     const send = async (events, sequence = 1, session = '15') => {
@@ -48,4 +49,16 @@ test('foreign sessions, replay, oversized batches and invalid tails never dispat
     await send([press, { ...press, down: false }, key, { ...key, down: false }]);
     await assert.rejects(send([press]));
     assert.deepEqual(calls.map(c => c.type), ['mousePressed', 'mouseReleased', 'rawKeyDown', 'keyUp']);
+});
+
+test('pilot is a boolean-only opt-in and changing it releases held controls', async t => {
+    const { calls, send } = await fixture(t);
+    const pilot = { type: 'pilot', enabled: true };
+    await assert.rejects(send([{ ...pilot, enabled: 1 }]));
+    await assert.rejects(send([{ ...pilot, module: 'other' }]));
+    await send([press, key, pilot]);
+    assert.deepEqual(calls.map(c => c.type), ['mousePressed', 'rawKeyDown', 'keyUp', 'mouseReleased', 'pilot']);
+    assert.equal(calls[4].enabled, true);
+    await send([{ ...pilot, enabled: false }], 2);
+    assert.equal(calls[5].enabled, false);
 });

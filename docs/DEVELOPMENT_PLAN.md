@@ -899,3 +899,13 @@ and keyboard batches to its own target, using the visible canvas bounds.
 The input CI mode checks Cocos mouse and W callbacks including releases on
 focus loss before pause. Next measure input latency and qualify a visible
 gameplay response. This profile still excludes project scripts.
+
+## PH2e.4e.4 — Interactive Camera pilot (2026-12-16)
+
+Input qualification passed on Engine 55ec5b2 and Editor 9c6da03. The
+Camera-only inventory now includes a fixed module for a transient pixel
+ship. Toggle it from the Editor, move through Cocos input and confirm
+movement in captured images. Test both platform exit paths and collect
+input-to-image latency samples. This demo does not qualify cc.Sprite,
+user scripts or general Canvas rendering. Those require separate asset,
+material and scene-profile work.

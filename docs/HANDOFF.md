@@ -933,3 +933,22 @@ The --editor-input-ci test requires actual cc.input press and release events
 before Stop cleanup. Normal Editor mode does not install the observation.
 Local Node checks passed 39 with one delegated cgroup test left for CI.
 Verify both editor_camera tests on both platforms. No Dashboard or release.
+
+## PH2e.4e.4 — Camera pilot (2026-12-16)
+
+Previous Engine 55ec5b2 passed 49773548778 and 49773548984, including
+both Cocos input and focus-loss checks. The new jobs pin Editor
+777e57a2fa73112407d7cd8ec9a08a868de8e577 and compare 18 contracts.
+Read scripts/managed-game/camera-pilot.mjs, editor-input.mjs and
+boot-oracle.mjs. The pilot starts disabled. Only a boolean pilot event
+can toggle the sealed module on the current tab. A runtime cc.Node
+uses cc.input and the Director. The temporary WebGL draw runs after the
+Camera pass and restores state before presentation. Disabling removes
+listeners and destroys the temporary node. No arbitrary project scripts.
+
+Local managed Node tests passed 44 with the delegated case left for CI.
+Check both editor_camera tests on each OS for measured click, drag, Space
+and W movement, enable/disable, held input on blur and graceful exit.
+Sample times include polling and image transport. Do not infer a stable
+frame rate. Next measure latency across a larger sample and qualify real
+Sprite asset dependencies separately. No Dashboard, tag or release.

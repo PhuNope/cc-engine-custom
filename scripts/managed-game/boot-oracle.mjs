@@ -260,6 +260,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 bounds,
                 mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
                 key: params => pipe.command('Input.dispatchKeyEvent', params, sessionId, 1000),
+                pilot: async enabled => {
+                    const toggle = '(async()=>{if(!(' + onPage + '))return false;'
+                        + 'const module=await import("/camera-pilot.mjs");'
+                        + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
+                        + 'module.setPilotDemo(cc,' + (enabled ? 'true' : 'false') + ');return true;})()';
+                    assert.equal(await evaluate(toggle, true), true, 'Camera pilot target mismatch');
+                },
                 verify: async () => {
                     const observed = await evaluate('globalThis.__cameraInputTest');
                     assert.ok(observed?.press && observed.release && observed.wDown && observed.wUp,

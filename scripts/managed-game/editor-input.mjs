@@ -13,6 +13,7 @@ function valid(event) {
     const count = Object.keys(event).length;
     switch (event.type) {
     case 'reset': return count === 1;
+    case 'pilot': return count === 2 && typeof event.enabled === 'boolean';
     case 'key': return count === 3 && keys.has(event.code) && typeof event.down === 'boolean';
     case 'move': return count === 3 && coordinate(event.x) && coordinate(event.y);
     case 'button': return count === 4 && coordinate(event.x) && coordinate(event.y) && typeof event.down === 'boolean';
@@ -54,7 +55,10 @@ export class EditorInput {
         for (const event of packet.events) {
             if (await stopped()) return;
             if (event.type === 'reset') await this.release();
-            else if (event.type === 'key') await this.#key(event.code, event.down);
+            else if (event.type === 'pilot') {
+                await this.release();
+                await this.#transport.pilot(event.enabled);
+            } else if (event.type === 'key') await this.#key(event.code, event.down);
             else {
                 this.#point = {
                     x: bounds.x + event.x * (bounds.width - 1) / 65535,

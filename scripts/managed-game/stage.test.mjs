@@ -43,6 +43,7 @@ test('stage writes distinct game inputs without receipt or diagnostic hook', asy
     assert.deepEqual(await readFile(join(request.assets, 'scene.json')), scene);
     const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
     assert.equal(config.profile, 'managed-game-webgl-scene-v1');
+    await assert.rejects(readFile(join(request.assets, 'camera-pilot.mjs')), { code: 'ENOENT' });
     assert.equal(config.entry, '/engine/cc.js');
     const entry = await readFile(join(request.assets, 'game-entry.mjs'), 'utf8');
     assert.match(entry, /cc\.game\.init/);
@@ -103,4 +104,6 @@ test('camera profile is explicit and checks exact component ownership and target
     await stageGame({ ...request, profile: CAMERA_PROFILE }, fakeCompiler);
     const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
     assert.equal(config.profile, CAMERA_PROFILE);
+    assert.deepEqual(await readFile(join(request.assets, 'camera-pilot.mjs')),
+        await readFile(new URL('./camera-pilot.mjs', import.meta.url)));
 });
