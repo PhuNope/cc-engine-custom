@@ -12,6 +12,10 @@ export async function captureEditorFrame(pipe, sessionId, bounds) {
         format: 'png', fromSurface: true, captureBeyondViewport: false,
         clip: { x, y, width, height, scale },
     }, sessionId, 4000);
+    return validateCameraPng(data);
+}
+
+export function validateCameraPng(data) {
     assert.ok(typeof data === 'string' && data.length <= 699052, 'Invalid Camera frame size');
     const png = Buffer.from(data, 'base64');
     assert.ok(png.length >= 33 && png.length <= 524288 && png.toString('base64') === data

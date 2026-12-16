@@ -6,6 +6,7 @@ import { RuntimeLease, LeaseExpiredError, LEASE_EXPIRED_EXIT } from './runtime-l
 import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EditorInput } from './editor-input.mjs';
+import { EditorPacing } from './editor-pacing.mjs';
 import { EditorStream } from './editor-stream.mjs';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
@@ -91,7 +92,7 @@ async function main() {
     check(initial.length === 0 || (cancellable && initial.length === 1
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
-    let shutdownEvidence, crashBinding, failureState;
+    let shutdownEvidence, crashBinding, failureState, pacing;
     const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture, transport) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
@@ -125,9 +126,11 @@ async function main() {
         const lease = persistent ? new RuntimeLease() : null;
         const input = editor ? new EditorInput(control, challenge.readBigUInt64BE(4), transport) : null;
         const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline) : null;
+        if (editor) pacing = new EditorPacing(control);
         let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
-            await delay(100);
+            if (pacing) await pacing.wait();
+            else await delay(100);
             const current = await checkLive();
             if (persistent) {
                 check(current >= frames, 'Director frame counter regressed');
@@ -150,8 +153,12 @@ async function main() {
                 return;
             }
             if (lease) await lease.check(join(control, 'lease'));
-            if (input) await input.poll(earlyStop);
-            if (stream && !await earlyStop()) await stream.offer(current, capture, earlyStop);
+            if (stream) {
+                const received = await input.poll(earlyStop);
+                if (pacing.captureDue(received || input.held) && !await earlyStop()) {
+                    await stream.offer(current, capture, earlyStop);
+                }
+            }
             if (crashProbe && frames >= baseline + 3 && await stopRequested(join(control, 'crash'))) {
                 await terminateOwnedBrowser();
                 // Publish only after observing the actual direct child exit.
@@ -172,7 +179,7 @@ async function main() {
         linuxScope, editorCI, inputCI,
         editorFrame: editor ? png => writeFile(join(control, 'editor-frame.png'), png, { flag: 'wx' }) : undefined,
         onFailure: state => { failureState = state; },
-    }).catch(async error => {
+    }).finally(() => pacing?.close()).catch(async error => {
         // Private fixed-token evidence, written only on actual boot/host
         // failure, after all original cleanup attempts. Best effort only.
         await recordQualificationFailure(control, failureState ?? { phase: 'host-preflight' });

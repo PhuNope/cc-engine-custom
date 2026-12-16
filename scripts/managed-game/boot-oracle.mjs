@@ -11,7 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
-import { captureEditorFrame } from './editor-frame.mjs';
+import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
 import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
 import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
@@ -255,7 +255,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
                 + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
                 + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
-            const capture = async () => captureEditorFrame(pipe, sessionId, await bounds());
+            let capture;
             const transport = {
                 bounds,
                 mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
@@ -287,7 +287,14 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         + 'cc.input.on(t.KEY_UP,e=>{if(r.wDown&&e.keyCode===87)r.wUp=true;});return true;})()';
                     assert.equal(await evaluate(observe, true), true);
                 }
-                const frame = await capture();
+                const frame = await captureEditorFrame(pipe, sessionId, await bounds());
+                // Use the exact initial Chromium crop dimensions for this fixed viewport.
+                const width = frame.readUInt32BE(16), height = frame.readUInt32BE(20);
+                const readback = '(async()=>{if(!(' + onPage + '))return null;'
+                    + 'const {readCamera}=await import("/camera-readback.mjs");'
+                    + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
+                    + 'return readCamera(cc,' + width + ',' + height + ');})()';
+                capture = async () => validateCameraPng(await evaluate(readback, true));
                 if (await stopRequested()) return;
                 await editorFrame(frame);
             }

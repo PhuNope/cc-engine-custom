@@ -909,3 +909,11 @@ movement in captured images. Test both platform exit paths and collect
 input-to-image latency samples. This demo does not qualify cc.Sprite,
 user scripts or general Canvas rendering. Those require separate asset,
 material and scene-profile work.
+
+## PH2e.4e.5 — Camera response (2026-12-16)
+Pilot passed both exits in Engine 49783352639 with Editor 777e57a.
+Keep the independent bootstrap and single-packet bound. Sample a sealed
+WebGL crop at render completion, wake supervision on input and switch
+between 10 idle and 30 active attempts per second. Measure 12 alternating
+targets per exit via egui texture updates on both platforms. Next qualify
+authored Sprite dependencies and material closure separately.

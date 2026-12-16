@@ -176,7 +176,9 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
     if (profile === CAMERA_PROFILE) {
         // Part of the sealed inventory. Only the explicit Editor action imports it.
-        await writeFile(resolve(assets, 'camera-pilot.mjs'), await readFile(resolve(here, 'camera-pilot.mjs')), { flag: 'wx' });
+        for (const file of ['camera-pilot.mjs', 'camera-readback.mjs']) {
+            await writeFile(resolve(assets, file), await readFile(resolve(here, file)), { flag: 'wx' });
+        }
     }
     // No receipt: the Rust owner seals and independently verifies the exact
     // full staged inventory after successful producer completion.

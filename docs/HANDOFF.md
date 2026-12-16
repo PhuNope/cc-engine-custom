@@ -952,3 +952,18 @@ and W movement, enable/disable, held input on blur and graceful exit.
 Sample times include polling and image transport. Do not infer a stable
 frame rate. Next measure latency across a larger sample and qualify real
 Sprite asset dependencies separately. No Dashboard, tag or release.
+
+## PH2e.4e.5 — Camera response (2026-12-16)
+Both runners pin Editor 884c1c4d3b18e1899f35dfd333d7b7842823d462. The revised stream contract must
+match byte for byte. EditorPacing treats control notifications as hints,
+keeps timed checks and serializes capture with Stop, lease and input.
+Only pointer batches query bounds. The first screenshot defines the crop
+size. Subsequent PNGs use the Camera-only readback module at
+EVENT_AFTER_RENDER and share the existing budget checks. Held input and
+500 ms of recent activity use the faster ceiling. No frame rate guarantee.
+
+Local managed Node suite passed 49 with one delegated cgroup case left
+for CI. Both jobs have 18 matching contracts. Check 12 sweep samples per
+exit per OS plus toggle, click, drag, Space, W and blur. Timings include
+Editor polling and image transfer. Compare by OS and keep authored Sprite
+qualification separate. No Dashboard, tag or release.

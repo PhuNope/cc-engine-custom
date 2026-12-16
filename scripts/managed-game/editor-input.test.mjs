@@ -12,8 +12,9 @@ async function fixture(t) {
     const dir = await mkdtemp(join(tmpdir(), 'editor-input-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const calls = [];
+    let reads = 0;
     const input = new EditorInput(dir, 15n, {
-        bounds: async () => ({ x: 20, y: 10, width: 360, height: 100 }),
+        bounds: async () => { reads++; return { x: 20, y: 10, width: 360, height: 100 }; },
         pilot: async enabled => calls.push({ type: 'pilot', enabled }),
         mouse: async e => calls.push(e), key: async e => calls.push(e),
     });
@@ -21,7 +22,7 @@ async function fixture(t) {
         await writeFile(join(dir, 'editor-input.json'), JSON.stringify({ session, sequence, events }));
         await input.poll(async () => false);
     };
-    return { calls, input, send };
+    return { calls, input, send, reads: () => reads };
 }
 
 test('maps clipped image edges, filters held repeats and releases on blur', async t => {
@@ -61,4 +62,19 @@ test('pilot is a boolean-only opt-in and changing it releases held controls', as
     assert.equal(calls[4].enabled, true);
     await send([{ ...pilot, enabled: false }], 2);
     assert.equal(calls[5].enabled, false);
+});
+
+test('only pointer batches query bounds and held state ends at reset', async t => {
+    const { input, send, reads } = await fixture(t);
+    await send([key]);
+    assert.equal(input.held, true);
+    await send([{ type: 'reset' }], 2);
+    assert.equal(input.held, false);
+    assert.equal(reads(), 0);
+    await send([press, { type: 'move', x: 10, y: 15 }], 3);
+    assert.equal(input.held, true);
+    assert.equal(reads(), 1);
+    await send([{ type: 'reset' }], 4);
+    assert.equal(input.held, false);
+    assert.equal(reads(), 1);
 });

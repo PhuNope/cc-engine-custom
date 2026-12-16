@@ -104,6 +104,8 @@ test('camera profile is explicit and checks exact component ownership and target
     await stageGame({ ...request, profile: CAMERA_PROFILE }, fakeCompiler);
     const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
     assert.equal(config.profile, CAMERA_PROFILE);
+    assert.deepEqual(await readFile(join(request.assets, 'camera-readback.mjs')),
+        await readFile(new URL('./camera-readback.mjs', import.meta.url)));
     assert.deepEqual(await readFile(join(request.assets, 'camera-pilot.mjs')),
         await readFile(new URL('./camera-pilot.mjs', import.meta.url)));
 });

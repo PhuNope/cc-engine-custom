@@ -38,6 +38,8 @@ export class EditorInput {
         this.#transport = transport;
     }
 
+    get held() { return this.#pressed || this.#held.size > 0; }
+
     async poll(stopped) {
         let info;
         try { info = await lstat(this.#slot); }
@@ -48,10 +50,13 @@ export class EditorInput {
             && Number.isSafeInteger(packet.sequence) && packet.sequence === this.#sequence + 1
             && Array.isArray(packet.events) && packet.events.length > 0 && packet.events.length <= 16
             && packet.events.every(valid), 'Invalid Camera input batch');
-        const bounds = await this.#transport.bounds();
-        assert.ok(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
-            && bounds.x >= 0 && bounds.y >= 0 && bounds.width >= 1 && bounds.height >= 1
-            && bounds.x + bounds.width <= 8192 && bounds.y + bounds.height <= 8192);
+        let bounds;
+        if (packet.events.some(event => event.type === 'move' || event.type === 'button')) {
+            bounds = await this.#transport.bounds();
+            assert.ok(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+                && bounds.x >= 0 && bounds.y >= 0 && bounds.width >= 1 && bounds.height >= 1
+                && bounds.x + bounds.width <= 8192 && bounds.y + bounds.height <= 8192);
+        }
         for (const event of packet.events) {
             if (await stopped()) return;
             if (event.type === 'reset') await this.release();
@@ -69,6 +74,7 @@ export class EditorInput {
         }
         this.#sequence++;
         await unlink(this.#slot);
+        return true;
     }
 
     async #key(code, down) {
