@@ -59,7 +59,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-cross libvulkan-dev mesa-vulkan-drivers g++
+      - run: bash .github/scripts/install-ubuntu-packages.sh glslang-tools spirv-cross libvulkan-dev mesa-vulkan-drivers g++
       - run: dpkg-query -W glslang-tools spirv-cross && glslangValidator --version
       - run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
         working-directory: scripts/shader-precompile

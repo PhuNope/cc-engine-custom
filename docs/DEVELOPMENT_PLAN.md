@@ -847,3 +847,13 @@ Pin the two managed game jobs to Editor b75faf183511ba7ae1903c233cb8a5bf26c221d3
 The independent Windows cold start now uses a private CDP pipe, fresh about:blank target, DOM write and separate readback, clean browser exit and disposable profile. A fixed first-command Browser.getVersion handshake allows 15 seconds within the 25-second total. Ordinary commands retain the 8-second ceiling. No retries or deadline changes to Game. Report the last phase and elapsed time. Linux keeps its existing DOM check.
 
 Locally verified 13 contract mirrors per platform, 12 exact Windows test selections and 32 passing Node tests with one delegated cgroup test deferred to CI. An isolated process fixture confirmed normal, wrong-DOM and nonzero-exit handling. Inspect both restart steps, first Windows launch, Stop/Join and supervisor gates in CI. No production Play, automatic restart, quarantine reset, new dependencies, Dashboard, tag or release changes.
+
+## PH2e.4d.2 — EditorApp Camera shutdown (2026-12-16)
+
+Engine 41c2503 Verify 49454041550 and Feature Plan 49454041586 passed including Windows and Linux direct restart tests. Editor c69644b Verify 49525850158 passed the four controlled app tests. Pin the two managed jobs to Editor 40bb1a5f707cb47d7421a28d8cfc000181b0fa1c and compare managed-game-editor-camera-v1.md. Keep the direct worker, restart and owner-death gates. Run actual_editor_camera_stop and actual_editor_camera_window_close as independent exact ignored tests on each platform.
+
+The app edits the Camera during a real build. Verify the admitted original digest and the surviving edited scene and history. Require PauseAndCloseConfirmed for both paths and deferred close without command dispatch. Check both EditorApp steps on each platform before counting this as qualified. No production Play selection, dependency, Dashboard, tag or release changes.
+
+### Ubuntu runner package sources (2026-12-16)
+
+Editor Linux job 153096747685 on 1ebc2a0 failed before Rust when the unrelated Microsoft apt feed returned HTTP 403. Use only the runner's Ubuntu sources for the X11 and Vulkan prerequisites. Restrict update and install per command, keep package signatures enforced and leave system source files intact. Check the Linux package step and subsequent tests separately.

@@ -149,8 +149,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          bash .github/scripts/install-ubuntu-packages.sh pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
       - name: Actual compiled WASM debug preview through Rust receiver
@@ -359,14 +358,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b75faf183511ba7ae1903c233cb8a5bf26c221d3
+          ref: 40bb1a5f707cb47d7421a28d8cfc000181b0fa1c
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
         id: game_tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          bash .github/scripts/install-ubuntu-packages.sh pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
           rustup toolchain install 1.100.1 --profile minimal
           rustc +1.100.1 --version --verbose
       - name: Actual Linux delegated cgroup orphan containment
@@ -547,6 +545,7 @@ jobs:
           diff -u docs/contracts/managed-game-browser-crash-v1.md .game-editor/docs/contracts/managed-game-browser-crash-v1.md
           diff -u docs/contracts/managed-game-linux-scope-v1.md .game-editor/docs/contracts/managed-game-linux-scope-v1.md
           diff -u docs/contracts/managed-game-host-restart-v1.md .game-editor/docs/contracts/managed-game-host-restart-v1.md
+          diff -u docs/contracts/managed-game-editor-camera-v1.md .game-editor/docs/contracts/managed-game-editor-camera-v1.md
           diff -u docs/contracts/managed-game-linux-outer-scope-v1.md .game-editor/docs/contracts/managed-game-linux-outer-scope-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-rust-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-rust-v1.md
@@ -609,6 +608,16 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death
+      - name: Actual Linux EditorApp Camera Stop and Join
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop
+      - name: Actual Linux EditorApp Camera deferred window close
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close
       - name: Rust worker asynchronous supervisor boot baseline (no owner death)
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -637,7 +646,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b75faf183511ba7ae1903c233cb8a5bf26c221d3
+          ref: 40bb1a5f707cb47d7421a28d8cfc000181b0fa1c
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -678,6 +687,7 @@ jobs:
             'managed-game-windows-job-pipes-v1.md',
             'managed-game-windows-job-readiness-v1.md',
             'managed-game-host-restart-v1.md',
+            'managed-game-editor-camera-v1.md',
             'managed-game-windows-owner-death-v1.md',
             'managed-game-windows-job-host-death-v1.md'
           )
@@ -741,6 +751,14 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death'
+      - name: Actual Windows EditorApp Camera Stop and Join
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop'
+      - name: Actual Windows EditorApp Camera deferred window close
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close'
       - name: Actual Windows Camera and Chromium containment after Rust owner death
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
