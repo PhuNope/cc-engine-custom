@@ -2,6 +2,9 @@
 // Narrow CDP request/reply client over inherited private pipes. Not a
 // network DevTools server, arbitrary command bridge or event queue.
 const MAX_MESSAGE=1024*1024;
+// The startup owner starts this deadline at launch, before the first CDP
+// write. A late version reply cannot extend the DOM or clean-exit deadline.
+const COLD_START_LIMIT_MS=25000;
 
 class ChromiumDebugPipe {
     constructor(input,output){
@@ -45,7 +48,7 @@ class ChromiumDebugPipe {
     // This fixed, session-free command cannot extend a game command.
     firstBrowserVersion(){
         if(this.nextId!==1)return Promise.reject(new Error('Version probe requires first command'));
-        return this.#send('Browser.getVersion',{},undefined,15000);
+        return this.#send('Browser.getVersion',{},undefined,COLD_START_LIMIT_MS);
     }
     command(method,params={},sessionId,timeoutMs=2000){
         if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>8000)return Promise.reject(new Error('Invalid Chromium deadline'));
@@ -74,4 +77,4 @@ class ChromiumDebugPipe {
         this.input.destroy();this.output.destroy();
     }
 }
-module.exports={ChromiumDebugPipe};
+module.exports={ChromiumDebugPipe,COLD_START_LIMIT_MS};

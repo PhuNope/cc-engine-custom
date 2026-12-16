@@ -5,10 +5,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { ChromiumDebugPipe } from '../physics/physics-debug-chromium-pipe.cjs';
+import { ChromiumDebugPipe, COLD_START_LIMIT_MS as LIMIT_MS } from '../physics/physics-debug-chromium-pipe.cjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
-
-const LIMIT_MS = 25000;
 
 export async function verifyStartupDom(pipe, phase = () => {}) {
     phase('version');
@@ -57,7 +55,12 @@ export async function checkChromiumStartup(chrome) {
         }, Math.max(1, LIMIT_MS - (performance.now() - start)));
         let shutdown;
         try {
-            await verifyStartupDom(pipe, step => { phase = step; });
+            await verifyStartupDom(pipe, step => {
+                if (step === 'target') {
+                    console.log('Chromium version acknowledged after %dms', Math.round(performance.now() - start));
+                }
+                phase = step;
+            });
             phase = 'close';
         } finally {
             shutdown = await stopChromiumChild(child, exited, pipe);

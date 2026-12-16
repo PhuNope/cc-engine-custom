@@ -53,3 +53,24 @@ test('missing startup identities, script exceptions and unexecuted DOM all fail 
         assert.equal(f.calls.length, index + 1);
     }
 });
+
+test('only the initial version probe can use the entire cold-start budget', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const first = new ChromiumDebugPipe(new PassThrough(), new PassThrough());
+    const stalled = new ChromiumDebugPipe(new PassThrough(), new PassThrough());
+    try {
+        const version = first.firstBrowserVersion();
+        const timedOut = assert.rejects(stalled.firstBrowserVersion(), /command-deadline/);
+        t.mock.timers.tick(19000);
+        first.output.write(JSON.stringify({ id: 1, result: { product: 'Chrome' } }) + '\0');
+        assert.equal((await version).product, 'Chrome');
+        t.mock.timers.tick(5999);
+        assert.equal(stalled.closed, false);
+        t.mock.timers.tick(1);
+        await timedOut;
+        assert.equal(stalled.closed, true);
+    } finally {
+        first.close();
+        stalled.close();
+    }
+});

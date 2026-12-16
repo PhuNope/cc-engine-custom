@@ -859,3 +859,9 @@ The app edits the Camera during a real build. Verify the admitted original diges
 ### Ubuntu runner package sources (2026-12-16)
 
 Editor Linux job 153096747685 on 1ebc2a0 failed before Rust when the unrelated Microsoft apt feed returned HTTP 403. Use only the runner's Ubuntu sources for the X11 and Vulkan prerequisites. Restrict update and install per command, keep package signatures enforced and leave system source files intact. Check the Linux package step and subsequent tests separately.
+
+## PH2e.4d.2a — Windows first browser response (2026-12-16)
+
+Engine 1537259 Windows job 153098745601 passed both EditorApp Camera gates on Editor 40bb1a5 and every worker containment test. Its separate startup check failed at Browser.getVersion on the 15 second command timer, with elapsed time 19084 ms including teardown. That measurement does not establish the browser's actual startup time. The Linux job is still running. Feature Plan 49701210861 passed.
+
+Use the same 25 second budget for the initial version handshake and the entire cold-launch check. The launch timer still limits the whole process, DOM write, independent readback and clean zero exit included. Log handshake time separately. No retries, ordinary command deadline changes or production launcher changes. A simulated 19 second response failed before the patch and now succeeds. A stalled handshake fails at 25 seconds. Local Node tests passed 31 with one delegated test left for CI. Separate subprocess probes accepted the correct DOM and rejected wrong DOM and nonzero exit. Verify the two Camera steps and cold probe on the new revision before marking them complete.
