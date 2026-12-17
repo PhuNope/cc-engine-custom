@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 884c1c4d3b18e1899f35dfd333d7b7842823d462
+          ref: f476a95612598e415ec40d50cf4c3505eaf8ae69
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -377,7 +377,7 @@ jobs:
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
@@ -550,6 +550,7 @@ jobs:
           diff -u docs/contracts/managed-game-camera-stream-v1.md .game-editor/docs/contracts/managed-game-camera-stream-v1.md
           diff -u docs/contracts/managed-game-camera-input-v1.md .game-editor/docs/contracts/managed-game-camera-input-v1.md
           diff -u docs/contracts/managed-game-camera-pilot-v1.md .game-editor/docs/contracts/managed-game-camera-pilot-v1.md
+          diff -u docs/contracts/managed-game-camera-sprite-v1.md .game-editor/docs/contracts/managed-game-camera-sprite-v1.md
           diff -u docs/contracts/managed-game-linux-outer-scope-v1.md .game-editor/docs/contracts/managed-game-linux-outer-scope-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-v1.md
           diff -u docs/contracts/managed-game-linux-supervisor-rust-v1.md .game-editor/docs/contracts/managed-game-linux-supervisor-rust-v1.md
@@ -617,6 +618,11 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop
+      - name: Actual Linux EditorApp Camera Sprite PNG to Game View
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite
       - name: Actual Linux EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -650,7 +656,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 884c1c4d3b18e1899f35dfd333d7b7842823d462
+          ref: f476a95612598e415ec40d50cf4c3505eaf8ae69
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -697,6 +703,7 @@ jobs:
             'managed-game-camera-stream-v1.md',
             'managed-game-camera-input-v1.md',
             'managed-game-camera-pilot-v1.md',
+            'managed-game-camera-sprite-v1.md',
             'managed-game-windows-owner-death-v1.md',
             'managed-game-windows-job-host-death-v1.md'
           )
@@ -712,7 +719,7 @@ jobs:
           }
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs
       - name: Windows private temp contention error policy
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
@@ -764,6 +771,10 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop'
+      - name: Actual Windows EditorApp Camera Sprite PNG to Game View
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite'
       - name: Actual Windows EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

@@ -922,3 +922,10 @@ authored Sprite dependencies and material closure separately.
 Windows 153591450273 passed both Pilot exits but failed a separate
 persistent launch at navigation. Let navigation borrow from scene wait,
 retain the 8 s command cap and 57 s combined budget, and retest all gates.
+
+## PH2e.4f.1 — Authored Sprite (2026-12-17)
+Camera pacing and both exit paths passed on ca703f2 (49849404174).
+The separate camera-sprite profile consumes exactly one typed image.
+Use real Cocos texture and frame resources with a dedicated WebGL2
+world pass. Require paired oriented-pixel tests before broadening to
+multiple Sprites, materials or Canvas. Keep existing profiles strict.

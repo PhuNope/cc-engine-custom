@@ -2,8 +2,8 @@
 // Child indices, not names or UUID guesses, identify the unique camera owner.
 import { validateScene, CAMERA_PROFILE } from './stage.mjs';
 function check(value, message) { if (!value) throw new Error(message); }
-export function cameraExpectation(bytes, design) {
-    validateScene(bytes, CAMERA_PROFILE);
+export function cameraExpectation(bytes, design, profile = CAMERA_PROFILE) {
+    validateScene(bytes, profile);
     check(design && Object.keys(design).length === 2 &&
         ['width', 'height'].every(k => Number.isInteger(design[k]) && design[k] >= 1 && design[k] <= 4096),
         'Invalid Camera design');

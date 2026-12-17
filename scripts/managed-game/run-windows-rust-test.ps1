@@ -16,6 +16,7 @@ $normal = @(
 $ignored = @(
     'infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
+    'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close',
     'infrastructure::game_windows_job::owner_death::actual_camera_job_drains_after_rust_owner_death',
     'infrastructure::game_windows_job::tests::actual_windows_job_private_pipe_readiness_eof',

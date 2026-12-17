@@ -16,7 +16,8 @@ addEventListener('unhandledrejection', fail);
 async function boot() {
     phase('config');
     const config = await (await read('/config.json')).json();
-    if (config.version !== 1 || !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile)) {
+    const sprite = config.profile === 'managed-game-webgl-camera-sprite-v1';
+    if (config.version !== 1 || (!sprite && !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile))) {
         throw new Error('Unsupported game profile');
     }
     phase('engine-import');
@@ -33,8 +34,16 @@ async function boot() {
         throw new Error('WebGL render infrastructure unavailable');
     }
     phase('scene-deserialize');
+    const table = await (await read('/scene.json')).json();
+    let attach;
+    if (sprite) {
+        phase('sprite-bind');
+        const { prepareSprite } = await import('/camera-sprite.mjs');
+        attach = prepareSprite(cc, table, await (await read('/sprite.rgba')).arrayBuffer());
+        phase('scene-deserialize');
+    }
     const details = new cc.Details();
-    const asset = cc.deserialize(await (await read('/scene.json')).text(), details, {
+    const asset = cc.deserialize(table, details, {
         reportMissingClass: () => { throw new Error('Unknown serialized class'); },
     });
     if (!(asset instanceof cc.SceneAsset) || !asset.validate() || details.uuidList.length) {
@@ -45,6 +54,10 @@ async function boot() {
         try {
             cc.director.runSceneImmediate(asset);
             if (cc.director.getScene() !== asset.scene) throw new Error('Scene activation incomplete');
+            if (attach) {
+                phase('sprite-pass');
+                attach(asset.scene);
+            }
             phase('scene-active');
         } catch {
             fail();

@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
+import { SPRITE_PROFILE } from './sprite-source.mjs';
+import { unpack, withSpriteState } from './camera-sprite.mjs';
+
+const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
+const ref = __id__ => ({ __id__ });
+const bytes = table => Buffer.from(JSON.stringify(table));
+const packet = Buffer.concat([Buffer.from(uuid), Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 22, 245, 193, 255])]);
+const data = buffer => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length);
+const camera = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
+function scene() {
+    const table = structuredClone(camera);
+    table[1]._children.push(ref(12));
+    table.push({ __type__: 'cc.Node', _active: true, _parent: ref(1), _components: [ref(13), ref(14)], _layer: 1073741824 },
+        { __type__: 'cc.UITransform', _enabled: true, node: ref(12),
+            _contentSize: { __type__: 'cc.Size', width: 8, height: 9 }, _anchorPoint: { __type__: 'cc.Vec2', x: 0.5, y: 0.5 } },
+        { __type__: 'cc.Sprite', node: ref(12), _enabled: true, _type: 0, _sizeMode: 0,
+            _color: { __type__: 'cc.Color', r: 255, g: 255, b: 255, a: 255 },
+            _spriteFrame: { __uuid__: uuid, __expectedType__: 'cc.SpriteFrame' } });
+    return table;
+}
+
+test('only a typed owned Sprite can introduce a single UUID', () => {
+    const table = scene();
+    assert.equal(validateScene(bytes(table), SPRITE_PROFILE), uuid);
+    assert.throws(() => validateScene(bytes(table), CAMERA_PROFILE));
+    assert.throws(() => validateScene(bytes(table)));
+    assert.throws(() => validateScene(bytes(camera), SPRITE_PROFILE));
+    for (const mutate of [
+        t => t[12]._components[0] = ref(14),
+        t => t[12]._active = false,
+        t => t[12]._parent = ref(2),
+        t => t[12]._layer = 1,
+        t => t[13]._anchorPoint.y = 2,
+        t => t[13]._contentSize.width = -1,
+        t => t[13].node = ref(2),
+        t => t[14]._customMaterial = null,
+        t => t[14]._sizeMode = 1,
+        t => t[14]._type = 3,
+        t => t[14]._spriteFrame.__expectedType__ = 'cc.Texture2D',
+        t => t[14]._spriteFrame.__uuid__ = '../image',
+        t => t[2].foreign = t[14]._spriteFrame,
+        t => t[2].extra = ref(13),
+        t => t.push(t[14]),
+    ]) {
+        const invalid = scene();
+        mutate(invalid);
+        assert.throws(() => validateScene(bytes(invalid), SPRITE_PROFILE));
+    }
+});
+
+test('wrong identity, incomplete RGBA or excess bytes never reach compilation or upload', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'sprite-source-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const request = { profile: SPRITE_PROFILE, width: 640, height: 480, assets: join(root, 'assets'),
+        scenePath: join(root, 'scene.json'), spritePath: join(root, 'input') };
+    await mkdir(request.assets);
+    await writeFile(request.scenePath, bytes(scene()));
+    const foreign = Buffer.from(packet), wide = Buffer.from(packet);
+    foreign[0] = 97;
+    wide.writeUInt32BE(1025, 36);
+    for (const invalid of [foreign, wide, packet.subarray(0, -1), Buffer.concat([packet, packet])]) {
+        await writeFile(request.spritePath, invalid);
+        let invoked = false;
+        await assert.rejects(stageGame(request, () => { invoked = true; }), /Sprite packet/);
+        assert.equal(invoked, false);
+        assert.throws(() => unpack(data(invalid), uuid));
+    }
+    await writeFile(request.spritePath, packet);
+    await stageGame(request, async ({ out, features }) => {
+        assert.ok(features.includes('gfx-webgl2'));
+        await writeFile(join(out, 'cc.js'), '// test module');
+        return { exports: { cc: 'cc.js' } };
+    });
+    assert.deepEqual(await readFile(join(request.assets, 'sprite.rgba')), packet);
+    assert.deepEqual(await readFile(join(request.assets, 'camera-sprite.mjs')),
+        await readFile(new URL('./camera-sprite.mjs', import.meta.url)));
+    assert.deepEqual([...unpack(data(packet), uuid).pixels], [22, 245, 193, 255]);
+});
+
+test('failed world draw restores target, texture, sampler, program, masks and toggles', () => {
+    const calls = [];
+    const gl = new Proxy({
+        getParameter: key => ['VIEWPORT', 'COLOR_WRITEMASK'].includes(key) ? [1, 2, 3, 4] : 'old-' + key,
+        isEnabled: flag => flag === 'DEPTH_TEST',
+    }, { get: (obj, key) => obj[key] ?? (key === key.toUpperCase() ? key : (...args) => calls.push([key, ...args])) });
+    assert.throws(() => withSpriteState(gl, () => { throw new Error('failed draw'); }), /failed draw/);
+    const last = name => calls.findLast(([key]) => key === name).slice(1);
+    assert.deepEqual(last('bindFramebuffer'), ['DRAW_FRAMEBUFFER', 'old-DRAW_FRAMEBUFFER_BINDING']);
+    assert.deepEqual(last('bindSampler'), [0, 'old-SAMPLER_BINDING']);
+    assert.deepEqual(last('bindTexture'), ['TEXTURE_2D', 'old-TEXTURE_BINDING_2D']);
+    assert.deepEqual(last('activeTexture'), ['old-ACTIVE_TEXTURE']);
+    assert.deepEqual(last('useProgram'), ['old-CURRENT_PROGRAM']);
+    assert.deepEqual(last('colorMask'), [1, 2, 3, 4]);
+    assert.deepEqual(last('enable'), ['DEPTH_TEST']);
+    assert.deepEqual(last('disable'), ['BLEND']);
+});

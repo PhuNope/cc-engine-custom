@@ -983,3 +983,20 @@ owner deadline or cleanup. A deterministic 17.7 s fixture reproduces
 the previous shortfall. All five open-page tests and 50 managed Node
 tests passed locally, with the delegated cgroup case left to CI. Check
 both paired runners again, including persistent Stop and both Pilot exits.
+
+## PH2e.4f.1 — Authored Sprite (2026-12-17)
+Both jobs pin Editor f476a95612598e415ec40d50cf4c3505eaf8ae69. Compare
+the 19 mirrored contracts. The new profile admits one visible direct child,
+CUSTOM/SIMPLE Sprite plus UITransform and one exact UUID-bound RGBA packet.
+Read sprite-source.mjs and camera-sprite.mjs. The page deserializes the
+Sprite as a standalone descriptor, avoiding the Canvas material lifecycle.
+It binds a Cocos Texture2D and SpriteFrame, follows the live UITransform,
+node world and Camera matrices and renders an unlit WebGL2 quad at
+EVENT_AFTER_RENDER. Only this variant requests gfx-webgl2. No arbitrary
+materials, scripts, atlases or general UI support.
+
+Local Node checks passed 53, with the delegated cgroup fixture left to CI.
+Verify compiled Sprite boot and both actual_editor_camera_sprite runs,
+including the initial and live oriented pixel evidence, Pilot and Stop.
+Compare with the original Camera-only exit gates. Next qualify multiple
+draw ordering and effect/material dependencies. No tag or release.

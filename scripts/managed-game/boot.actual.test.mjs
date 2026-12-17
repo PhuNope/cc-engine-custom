@@ -1,5 +1,50 @@
 import test from 'node:test';
-import { qualifyBoot } from './boot-oracle.mjs';
+
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { qualifyBoot, snapshot } from './boot-oracle.mjs';
+import { artifactIdentity } from './artifact-identity.mjs';
+import { stageGame } from './stage.mjs';
+import { SPRITE_PROFILE } from './sprite-source.mjs';
 
 test('actual game boot activates native scene and advances Director frames on WebGL', async () => qualifyBoot(false));
 test('actual camera game completes render passes, queue submits and presents', async () => qualifyBoot(true));
+
+test('compiled Sprite pass binds a native frame and produces both Camera captures', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'cocos-sprite-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const assets = join(root, 'assets'), scenePath = join(root, 'scene.json'), spritePath = join(root, 'sprite.rgba');
+    const table = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
+    const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
+    const node = table[2];
+    node._components = [{ __id__: table.length }, { __id__: table.length + 1 }];
+    node._layer = table[11]._visibility;
+    node._lpos.x = node._lpos.y = 0;
+    table.push({ __type__: 'cc.UITransform', _enabled: true, node: { __id__: 2 },
+        _contentSize: { __type__: 'cc.Size', width: 6, height: 6 }, _anchorPoint: { __type__: 'cc.Vec2', x: .5, y: .5 } },
+    { __type__: 'cc.Sprite', _enabled: true, node: { __id__: 2 }, _type: 0, _sizeMode: 0,
+        _color: { __type__: 'cc.Color', r: 255, g: 255, b: 255, a: 255 },
+        _spriteFrame: { __uuid__: uuid, __expectedType__: 'cc.SpriteFrame' } });
+    await mkdir(assets);
+    await writeFile(scenePath, JSON.stringify(table));
+    await writeFile(spritePath, Buffer.concat([Buffer.from(uuid), Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 22, 245, 193, 255])]));
+    await stageGame({ scenePath, assets, width: 640, height: 480, spritePath, profile: SPRITE_PROFILE });
+    const identity = artifactIdentity(await snapshot(assets));
+    const saved = process.env.COCOS_MANAGED_GAME_CHROME;
+    process.env.COCOS_MANAGED_GAME_CHROME = process.env.COCOS_TEST_CHROME;
+    t.after(() => {
+        if (saved === undefined) delete process.env.COCOS_MANAGED_GAME_CHROME;
+        else process.env.COCOS_MANAGED_GAME_CHROME = saved;
+    });
+    let initial;
+    await qualifyBoot(true, { ...identity, assetsPath: assets, genericCamera: true },
+        async (live, pause, _terminate, capture) => {
+            assert.ok(await live() > 0);
+            const frame = await capture();
+            assert.deepEqual(frame.subarray(16, 24), initial.subarray(16, 24));
+            await pause();
+        }, undefined, { editorCI: true, editorFrame: png => { initial = png; } });
+    assert.ok(initial);
+});

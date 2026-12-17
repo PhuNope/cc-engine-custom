@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
+import { SPRITE_PROFILE, spriteSource, readSprite } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
 const require = createRequire(resolve(engine, 'package.json'));
@@ -18,18 +19,21 @@ const TYPES = new Set(['cc.SceneAsset','cc.Scene','cc.Node','cc.SceneGlobals','c
 function check(condition, message) { if (!condition) throw new Error(message); }
 
 export function validateScene(bytes, profile = PROFILE) {
-    check(profile === PROFILE || profile === CAMERA_PROFILE, 'Unsupported game profile');
-    const cameraProfile = profile === CAMERA_PROFILE;
+    check([PROFILE, CAMERA_PROFILE, SPRITE_PROFILE].includes(profile), 'Unsupported game profile');
+    const cameraProfile = profile !== PROFILE;
     check(bytes.length > 0 && bytes.length <= MAX_SCENE, 'Invalid native scene byte budget');
     const table = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
+    const sprite = profile === SPRITE_PROFILE ? spriteSource(table) : null;
+    const spriteRefs = new Set(sprite?.owner._components ?? []);
+    const pair = new Set(sprite?.ids.map(id => table[id]) ?? []);
+    const allowed = item => TYPES.has(item.__type__) || (cameraProfile && item.__type__ === 'cc.Camera') || pair.has(item);
     const cameraIds = new Set();
     const cameraOwners = new Map();
     const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
-    // Only a single enabled, directly owned, on-screen camera. Every
-    // component reference must resolve to that camera, exactly once.
+    // The Sprite pair has already been checked against its own owner.
     if (cameraProfile) {
         for (const [i, record] of table.entries()) {
             if (record?.__type__ !== 'cc.Camera') continue;
@@ -55,6 +59,7 @@ export function validateScene(bytes, profile = PROFILE) {
         check(cameraIds.size === 1, 'Camera profile requires exactly one camera');
         for (const [i, record] of table.entries()) {
             if (!Array.isArray(record?._components)) continue;
+            if (record === sprite?.owner) continue;
             for (const ref of record._components) {
                 check(record.__type__ === 'cc.Node' && record._active === true
                     && isRecord(ref) && Object.keys(ref).length === 1 && cameraIds.has(ref.__id__)
@@ -73,8 +78,9 @@ export function validateScene(bytes, profile = PROFILE) {
         if (!value || typeof value !== 'object') return;
         if (Array.isArray(value)) { for (const item of value) visit(item, depth + 1); return; }
         if (Object.hasOwn(value, '__type__')) check(TYPES.has(value.__type__)
-            || (cameraProfile && topLevel && value.__type__ === 'cc.Camera'), 'Unsupported scene class for game profile');
-        check(!Object.hasOwn(value, '__uuid__'), 'External asset dependency unsupported');
+            || (topLevel && allowed(value)) || value === sprite?.size, 'Unsupported scene class for game profile');
+        if (sprite && sprite.ids.includes(value.__id__)) check(spriteRefs.has(value), 'Unexpected Sprite component ref');
+        check(!Object.hasOwn(value, '__uuid__') || value === sprite?.frame, 'External asset dependency unsupported');
         if (Object.hasOwn(value, '__id__')) check(Number.isInteger(value.__id__) && value.__id__ >= 0
             && value.__id__ < table.length, 'Invalid scene table reference');
         if (Object.hasOwn(value, '_components')) check(Array.isArray(value._components)
@@ -84,10 +90,10 @@ export function validateScene(bytes, profile = PROFILE) {
         for (const child of Object.values(value)) visit(child, depth + 1);
     }
     for (const item of table) {
-        check(item && typeof item === 'object' && (TYPES.has(item.__type__)
-            || (cameraProfile && item.__type__ === 'cc.Camera')), 'Unsupported scene table record');
+        check(item && typeof item === 'object' && allowed(item), 'Unsupported scene table record');
         visit(item, 0, true);
     }
+    return sprite?.frame.__uuid__;
 }
 async function readScene(path, profile) {
     const info = await lstat(path);
@@ -102,8 +108,7 @@ async function readScene(path, profile) {
             offset += bytesRead;
         }
         const bytes = buffer.subarray(0, offset);
-        validateScene(bytes, profile);
-        return bytes;
+        return { bytes, uuid: validateScene(bytes, profile) };
     } finally { await handle.close(); }
 }
 function portableName(name) {
@@ -146,15 +151,17 @@ async function compile(options) {
     const { buildEngine } = require('@cocos/ccbuild');
     return buildEngine(options);
 }
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE }, compiler = compile) {
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath }, compiler = compile) {
     width = dimension(width); height = dimension(height);
-    const scene = await readScene(scenePath, profile);
+    const { bytes: scene, uuid } = await readScene(scenePath, profile);
+    check((profile === SPRITE_PROFILE) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
+    const sprite = uuid ? await readSprite(spritePath, uuid) : undefined;
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');
     const out = resolve(assets, 'engine');
     await mkdir(out);
     const result = await compiler({ engine, out, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
-        features: [...FEATURES], split: false, compress: false, sourceMap: false });
+        features: sprite ? [...FEATURES, 'gfx-webgl2'] : [...FEATURES], split: false, compress: false, sourceMap: false });
     check(result && !result.hasCriticalWarns, 'Engine compile critical warnings');
     const inventory = await verifyCompilerOutput(out);
     const url = (name) => {
@@ -174,7 +181,11 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
-    if (profile === CAMERA_PROFILE) {
+    if (sprite) {
+        await writeFile(resolve(assets, 'sprite.rgba'), sprite, { flag: 'wx' });
+        await writeFile(resolve(assets, 'camera-sprite.mjs'), await readFile(resolve(here, 'camera-sprite.mjs')), { flag: 'wx' });
+    }
+    if (profile !== PROFILE) {
         // Part of the sealed inventory. Only the explicit Editor action imports it.
         for (const file of ['camera-pilot.mjs', 'camera-readback.mjs']) {
             await writeFile(resolve(assets, file), await readFile(resolve(here, file)), { flag: 'wx' });
@@ -184,9 +195,10 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     // full staged inventory after successful producer completion.
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    check(process.argv.length === 6 || (process.argv.length === 7 && process.argv[6] === '--camera'),
-        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera]');
-    const [scenePath, assets, width, height, camera] = process.argv.slice(2);
+    check(process.argv.length === 6 || (process.argv.length === 7 && process.argv[6] === '--camera')
+        || (process.argv.length === 8 && process.argv[6] === '--camera-sprite'),
+        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera | --camera-sprite <packet>]');
+    const [scenePath, assets, width, height, camera, spritePath] = process.argv.slice(2);
     await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
-        profile: camera ? CAMERA_PROFILE : PROFILE });
+        profile: spritePath ? SPRITE_PROFILE : camera ? CAMERA_PROFILE : PROFILE, spritePath });
 }

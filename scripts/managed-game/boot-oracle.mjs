@@ -11,6 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
+import { SPRITE_PROFILE } from './sprite-source.mjs';
 import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
 import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
@@ -82,7 +83,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const assets = await snapshot(assetsPath);
         const config = JSON.parse(assets.get('/config.json').toString('utf8'));
         assert.equal(config.version, 1);
-        assert.equal(config.profile, cameraProfile ? CAMERA_PROFILE : 'managed-game-webgl-scene-v1');
+        const sprite = config.profile === SPRITE_PROFILE;
+        if (sprite) assert.ok(cameraProfile && authored?.genericCamera && editorFrame, 'Sprite requires the Editor Camera');
+        else assert.equal(config.profile, cameraProfile ? CAMERA_PROFILE : 'managed-game-webgl-scene-v1');
         const generic = authored?.genericCamera === true;
         if (generic) assert.ok(cameraProfile && whileLive !== undefined, 'Generic Camera requires live artifact qualification');
         else assert.deepEqual(config.design, { width: 640, height: 480 });
@@ -94,7 +97,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
             }
         }
-        const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design) : null;
+        const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
         if (await stopRequested()) return;
         const locate = generic
             ? 'const node=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene);'
@@ -102,7 +105,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const cameraLocate = generic
             ? 'const camera=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene)?.getComponent(cc.Camera);'
             : 'const camera=scene?.getChildByName("RenderCamera")?.getComponent(cc.Camera);';
-        const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+        const mime = { '.rgba': 'application/octet-stream', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
             '.json': 'application/json', '.wasm': 'application/wasm', '.css': 'text/css' };
         const requests = new Set(), missing = new Set();
         server = createServer((req, res) => {
@@ -239,6 +242,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
         }
+        if (sprite) assert.ok(requests.has('/sprite.rgba') && requests.has('/camera-sprite.mjs'), 'Missing Sprite request');
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
         }

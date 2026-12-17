@@ -13,6 +13,7 @@ case "$test_name" in
     infrastructure::game_linux_scope::tests::actual_rust_outer_scope_cleans_node_host_death_and_preserves_sibling|\
     infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop|\
+    presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close|\
     infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death) ;;
     *) echo "Unknown delegated qualification test" >&2; exit 2 ;;
