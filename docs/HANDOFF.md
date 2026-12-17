@@ -1045,3 +1045,14 @@ The half-diamond scene expects two base draws, one writer and one redraw
 actual_editor_camera_render_objects pixel logs. Local managed Node tests
 passed 64 with one delegated Linux test reserved for CI. Next qualify
 RO2 material assets and effect dependencies. No release or tag.
+
+## PH2e.4f.4 · Project Material (2026-12-17)
+RO1 passed 50004557672 and 50004557867. Both paired jobs now pin Editor
+46418d7b21767d9251c1f9631eea4309d6c7be30. RO2a uses sprite-material.mjs
+and the existing Effect source extractor. The worker snapshot contains
+the Material and Effect with SHA-256. The host rechecks the selected
+pass before serving the scene. Use runtime-sprite-material.scene to
+check the split color and unchanged left half in actual_editor_camera_material.
+Local managed tests passed 68, with the delegated Linux test left to CI.
+Both sample passes produced expected colors on Mesa OpenGL ES. Continue
+RO2b as described in RENDER_OBJECTS_ROADMAP.md. No release or tag.

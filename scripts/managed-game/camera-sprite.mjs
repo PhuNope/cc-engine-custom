@@ -15,7 +15,10 @@ void main() {
     vec4 bounds = geometry[gl_InstanceID];
     gl_Position = clipFromLocal[gl_InstanceID] * vec4((corner - bounds.zw) * bounds.xy, 0., 1.);
 }`;
-const fragment = `#version 300 es
+// One program per session. The selected fragment is called only on
+// the filtered redraw, never by the base pass or stencil writer.
+export function fragmentSource(project) {
+    return `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D imageTexture;
@@ -23,6 +26,7 @@ in vec4 tint;
 out vec4 result;
 uniform int materialMode;
 uniform vec4 solidColor;
+${project?.source ?? ''}
 void main() {
     vec4 source = texture(imageTexture, uv) * tint;
     if (source.a <= 0.0) discard;
@@ -33,9 +37,15 @@ void main() {
         float gray = dot(source.rgb, vec3(0.2126, 0.7152, 0.0722));
         result = vec4(vec3(gray), source.a);
     }
+    ${project ? `if (materialMode == 3) {
+        vec4 custom = frag(source, solidColor);
+        result = vec4(custom.rgb, source.a * custom.a);
+    }` : ''}
 }`;
+}
 
-function createProgram(gl) {
+function createProgram(gl, project) {
+    const fragment = fragmentSource(project);
     const program = gl.createProgram();
     try {
         for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -122,14 +132,18 @@ function upload(cc, { width, height, pixels }) {
     return frame;
 }
 
-export function prepareSprite(cc, table, buffer) {
+export function prepareSprite(cc, table, buffer, project = null) {
+    const feature = table[0].renderObjectsV1;
+    if ((feature?.material === 3) !== Boolean(project)
+        || (project && (project.uuid !== feature.materialUuid || project.passIndex !== feature.passIndex))) {
+        throw new Error('Sprite Material binding mismatch');
+    }
     const device = cc.director.root.device;
     if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
     const draws = spriteLayout(table);
     const sources = decodeTextures(new Uint8Array(buffer), draws.map(draw => draw.uuid));
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
-    const feature = table[0].renderObjectsV1;
     delete table[0].renderObjectsV1;
     const descriptors = new Map();
     for (const draw of draws) {
@@ -143,7 +157,7 @@ export function prepareSprite(cc, table, buffer) {
             descriptors: run.items.map(draw => descriptors.get(draw)),
         })),
     }));
-    return scene => install(cc, scene, passes, frames, feature);
+    return scene => install(cc, scene, passes, frames, feature, project);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -201,14 +215,14 @@ export function withStencil(gl, mode, write, redraw) {
     }
 }
 
-function install(cc, scene, passes, frames, feature) {
+function install(cc, scene, passes, frames, feature, project) {
     const camera = scene.getComponentInChildren(cc.Camera);
     if (!camera?.camera) throw new Error('Missing Sprite Camera');
     const gl = cc.director.root.device.gl;
     const batches = new Map(passes.map(({ kind, runs }) => [
         kind, runs.map(run => liveBatch(cc, scene, gl, run)),
     ]));
-    const program = createProgram(gl), vao = gl.createVertexArray(), sampler = gl.createSampler();
+    const program = createProgram(gl, project), vao = gl.createVertexArray(), sampler = gl.createSampler();
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     const matrix = new cc.Mat4();
@@ -218,7 +232,7 @@ function install(cc, scene, passes, frames, feature) {
     const mvp = uniform('clipFromLocal[0]'), bounds = uniform('geometry[0]');
     const tint = uniform('colors[0]'), image = uniform('imageTexture');
     const material = uniform('materialMode'), solid = uniform('solidColor');
-    const rgba = feature?.color.map(channel => channel / 255);
+    const rgba = (project?.color ?? feature?.color)?.map(channel => channel / 255);
     const draw = batch => {
         let count = 0;
         for (const { owner, ui, color } of batch.items) {

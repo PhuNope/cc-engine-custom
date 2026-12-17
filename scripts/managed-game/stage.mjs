@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
+import { readProjectMaterial } from './sprite-material.mjs';
 import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, validateRenderObjects } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
@@ -155,10 +156,12 @@ async function compile(options) {
     const { buildEngine } = require('@cocos/ccbuild');
     return buildEngine(options);
 }
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath }, compiler = compile) {
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath }, compiler = compile) {
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
+    const feature = JSON.parse(scene)[0].renderObjectsV1;
+    const material = await readProjectMaterial(materialPath, feature);
     const sprite = uuids ? await readSprite(spritePath, uuids) : undefined;
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');
@@ -185,6 +188,10 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
+    if (material) {
+        await writeFile(resolve(assets, 'sprite-material.json'), material.packet, { flag: 'wx' });
+        await writeFile(resolve(assets, 'sprite-pass.json'), material.pass, { flag: 'wx' });
+    }
     if (sprite) {
         await writeFile(resolve(assets, 'sprite.rgba'), sprite, { flag: 'wx' });
         for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs']) {
@@ -202,11 +209,12 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     check(process.argv.length === 6 || (process.argv.length === 7 && process.argv[6] === '--camera')
-        || (process.argv.length === 8 && ['--camera-sprite', '--camera-sprites'].includes(process.argv[6])),
-        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera | --camera-sprite <packet> | --camera-sprites <packet>]');
-    const [scenePath, assets, width, height, camera, spritePath] = process.argv.slice(2);
+        || (process.argv.length === 8 && ['--camera-sprite', '--camera-sprites'].includes(process.argv[6]))
+        || (process.argv.length === 10 && process.argv[6] === '--camera-sprites' && process.argv[8] === '--material'),
+        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera | --camera-sprite <packet> | --camera-sprites <packet> [--material <json>]]');
+    const [scenePath, assets, width, height, camera, spritePath, , materialPath] = process.argv.slice(2);
     const modes = new Map([['--camera', CAMERA_PROFILE], ['--camera-sprite', SPRITE_PROFILE],
         ['--camera-sprites', STACK_PROFILE]]);
     await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
-        profile: modes.get(camera) ?? PROFILE, spritePath });
+        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath });
 }

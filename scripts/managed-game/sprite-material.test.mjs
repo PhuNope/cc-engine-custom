@@ -1,0 +1,115 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stageGame } from './stage.mjs';
+import { STACK_PROFILE } from './sprite-source.mjs';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { selectPass, verifyMaterial } from './sprite-material.mjs';
+import { validateRenderObjects } from './sprite-source.mjs';
+import { fragmentSource } from './camera-sprite.mjs';
+
+const uuid = '236f04fb-091d-47d5-9de6-d7fa21d6b213';
+const effectUuid = '412d2ceb-51a5-4c2c-a828-235dc2819bd7';
+const feature = { material: 3, materialUuid: uuid, passIndex: 1, color: [255,255,255,255], stencil: 1, writer: 4, filter: 8 };
+const pass = name => ({ vert: 'sprite-vs:vert', frag: name + ':frag' });
+const color = r => ({ mainColor: { __type__: 'cc.Color', r, g: 200, b: 100, a: 123 } });
+const sha = source => createHash('sha256').update(source).digest('hex');
+
+function fixture() {
+    return {
+        material: { __type__: 'cc.Material', _effectAsset: { __uuid__: effectUuid }, _techIdx: 0,
+            _defines: [{}, {}], _props: [color(1), color(2)] },
+        techniques: [{ passes: [pass('one'), pass('two')] }],
+        programs: ['one', 'two'].map((name, i) =>
+            'CCProgram ' + name + ' %{\nvec4 frag(vec4 src, vec4 color) { return ' + (i ? 'color.bgra' : 'src') + '; }\n}%\n'),
+    };
+}
+function packet(data = fixture(), index = 1, patch = {}) {
+    const material = JSON.stringify(data.material);
+    const effect = 'CCEffect %{\n' + JSON.stringify({ techniques: data.techniques }) + '\n}%\n' + data.programs.join('');
+    return Buffer.from(JSON.stringify({ uuid, passIndex: index, material, effectUuid, effect,
+        materialSha256: sha(material), effectSha256: sha(effect), ...patch }));
+}
+
+test('Material selects the exact technique pass, program and per-pass RGBA', () => {
+    validateRenderObjects(feature);
+    const first = JSON.parse(selectPass(packet(fixture(), 0), { ...feature, passIndex: 0 }));
+    const second = JSON.parse(selectPass(packet(), feature));
+    assert.deepEqual(first.color, [1,200,100,123]);
+    assert.deepEqual(second.color, [2,200,100,123]);
+    assert.match(fragmentSource(second), /return color.bgra/);
+    assert.doesNotMatch(fragmentSource(first), /return color.bgra/);
+    assert.doesNotMatch(fragmentSource(), /return color.bgra/);
+    const data = fixture();
+    data.techniques.unshift({ passes: [pass('two'), pass('one')] });
+    data.material._techIdx = 1;
+    assert.deepEqual(JSON.parse(selectPass(packet(data), feature)), second);
+});
+
+test('Material rejects descriptor drift, unknown inputs and unsupported passes', () => {
+    for (const patch of [{passIndex: -1}, {passIndex: 16}, {materialUuid: 'bad'}, {material: 2}]) {
+        assert.throws(() => validateRenderObjects({ ...feature, ...patch }));
+    }
+    for (const patch of [{ passIndex: 0 }, { uuid: effectUuid }, { effectUuid: uuid },
+        { materialSha256: '0'.repeat(64) }, { effectSha256: '1'.repeat(64) }, { unknown: true }]) {
+        assert.throws(() => selectPass(packet(fixture(), 1, patch), feature));
+    }
+    for (const mutate of [
+        x => x.material._techIdx = 8, x => x.material._props[1].mainColor.r = 256,
+        x => x.material._defines[1].UNBOUND = 1, x => x.material._states = [{}],
+        x => x.material._props[1].texture = {}, x => x.material._effectAsset.__uuid__ = uuid,
+        x => x.techniques[0].passes[1].vert = 'other:vert', x => x.techniques[0].passes.pop(),
+        x => x.programs.pop(), x => x.programs.push(x.programs[0]),
+        x => x.programs[1] = x.programs[1].replace('vec4 frag', '#include <extra>\nvec4 frag'),
+    ]) {
+        const data = fixture();
+        mutate(data);
+        assert.throws(() => selectPass(packet(data), feature));
+    }
+});
+
+test('host checks the derived pass bytes against the sealed Material and exact selection', () => {
+    const files = new Map([['/sprite-material.json', packet()], ['/sprite-pass.json', selectPass(packet(), feature)]]);
+    verifyMaterial(files, feature);
+    assert.throws(() => verifyMaterial(files, undefined));
+    files.set('/sprite-pass.json', Buffer.from('{}'));
+    assert.throws(() => verifyMaterial(files, feature));
+    files.delete('/sprite-material.json');
+    assert.throws(() => verifyMaterial(files, feature));
+    verifyMaterial(new Map(), undefined);
+});
+
+test('stage fails before compilation on missing or changed material, then seals sources and the selected pass', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'sprite-material-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const request = { profile: STACK_PROFILE, width: 640, height: 480, assets: join(root, 'assets'),
+        scenePath: join(root, 'scene.json'), spritePath: join(root, 'image') };
+    await mkdir(request.assets);
+    const table = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
+    const ref = __id__ => ({ __id__ });
+    const node = ref(table.length), index = table.length;
+    table[0].renderObjectsV1 = feature;
+    table[1]._children.push(node);
+    table.push({ __type__: 'cc.Node', _active: true, _layer: table[11]._visibility, _parent: ref(1),
+        _components: [ref(index + 1), ref(index + 2)] },
+    { __type__: 'cc.UITransform', node, _enabled: true, _contentSize: { __type__: 'cc.Size', width: 1, height: 1 },
+        _anchorPoint: { __type__: 'cc.Vec2', x: 0, y: 0 } },
+    { __type__: 'cc.Sprite', node, _enabled: true, _type: 0, _sizeMode: 0, _color: color(0).mainColor,
+        _spriteFrame: { __uuid__: effectUuid, __expectedType__: 'cc.SpriteFrame' } });
+    await writeFile(request.scenePath, JSON.stringify(table));
+    await writeFile(request.spritePath, Buffer.concat([Buffer.from(effectUuid), Buffer.from([0,0,0,1,0,0,0,1,1,2,3,255])]));
+    const unexpected = () => assert.fail('compiler reached');
+    await assert.rejects(stageGame(request, unexpected), /Missing Material/);
+    request.materialPath = join(root, 'project.json');
+    await writeFile(request.materialPath, packet(fixture(), 0));
+    await assert.rejects(stageGame(request, unexpected), /selection mismatch/);
+    await writeFile(request.materialPath, packet());
+    await stageGame(request, async ({ out }) => {
+        await writeFile(join(out, 'cc.js'), '// fixture');
+        return { exports: { cc: 'cc.js' } };
+    });
+    assert.deepEqual(await readFile(join(request.assets, 'sprite-material.json')), packet());
+    assert.deepEqual(await readFile(join(request.assets, 'sprite-pass.json')), selectPass(packet(), feature));
+});

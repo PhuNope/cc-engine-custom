@@ -118,3 +118,9 @@ Keep M5 engine host/cc module resolution and minimum E7 asset import on critical
 Camera V2 world Sprite redraw, layer filters, built-in overrides and
 stencil. Next qualify real Material and effect dependencies before
 generalizing renderer assets, queue and pass filters and render state.
+
+## R13 · RO2a (2026-12-17)
+Camera V2 supports a project .mtl and one selected Sprite fragment
+pass per play session. The fixed vertex interface, per-pass color
+and verified sources are described in the [contract](contracts/managed-game-camera-sprites-v1.md).
+Follow [RO2b](RENDER_OBJECTS_ROADMAP.md) for chunks, variants and samplers.

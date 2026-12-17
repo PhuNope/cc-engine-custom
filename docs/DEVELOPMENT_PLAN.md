@@ -948,3 +948,9 @@ Next evaluate material and effect closure, then Canvas-specific ordering.
 Camera V2 world Sprite redraw, layer filters, built-in overrides and
 stencil. Next qualify real Material and effect dependencies before
 generalizing renderer assets, queue and pass filters and render state.
+
+## PH2e.4f.4 · Project Material (2026-12-17)
+RO2a selects a .mtl, checks its Effect dependency and stages a selected
+Sprite fragment pass. Require actual Game View pixel tests for pass 1
+and independent mode 0..2 coverage. Continue with RO2b in
+[Render Objects](RENDER_OBJECTS_ROADMAP.md).

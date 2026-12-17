@@ -94,9 +94,14 @@ export async function readSprite(path, uuids) {
 
 export function validateRenderObjects(feature) {
     const uint = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
-    assert.ok(feature && Object.keys(feature).length === 5
+    const project = feature?.material === 3;
+    if (project) {
+        assert.ok(typeof feature.materialUuid === 'string' && UUID.test(feature.materialUuid)
+            && uint(feature.passIndex, 15), 'Invalid Render Objects Material');
+    }
+    assert.ok(feature && Object.keys(feature).length === (project ? 7 : 5)
         && uint(feature.filter, 0xffffffff) && uint(feature.writer, 0xffffffff)
-        && uint(feature.material, 2) && uint(feature.stencil, 2)
+        && uint(feature.material, 3) && uint(feature.stencil, 2)
         && Array.isArray(feature.color) && feature.color.length === 4
         && feature.color.every(x => uint(x, 255)), 'Invalid Render Objects descriptor');
 }
