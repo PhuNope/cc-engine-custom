@@ -16,7 +16,7 @@ addEventListener('unhandledrejection', fail);
 async function boot() {
     phase('config');
     const config = await (await read('/config.json')).json();
-    const sprite = config.profile === 'managed-game-webgl-camera-sprite-v1';
+    const sprite = ['managed-game-webgl-camera-sprite-v1', 'managed-game-webgl-camera-sprites-v1'].includes(config.profile);
     if (config.version !== 1 || (!sprite && !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile))) {
         throw new Error('Unsupported game profile');
     }

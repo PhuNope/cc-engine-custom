@@ -11,7 +11,8 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
-import { SPRITE_PROFILE } from './sprite-source.mjs';
+import { spriteLayout, textureRuns } from './sprite-layout.mjs';
+import { isSpriteProfile } from './sprite-source.mjs';
 import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
 import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
@@ -83,7 +84,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const assets = await snapshot(assetsPath);
         const config = JSON.parse(assets.get('/config.json').toString('utf8'));
         assert.equal(config.version, 1);
-        const sprite = config.profile === SPRITE_PROFILE;
+        const sprite = isSpriteProfile(config.profile);
         if (sprite) assert.ok(cameraProfile && authored?.genericCamera && editorFrame, 'Sprite requires the Editor Camera');
         else assert.equal(config.profile, cameraProfile ? CAMERA_PROFILE : 'managed-game-webgl-scene-v1');
         const generic = authored?.genericCamera === true;
@@ -208,6 +209,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             // Test-only observers wrap actual engine methods, preserve receiver
             // and arguments, increment only after the original call returns.
             // No extra draw, synthetic frame, fake queue or production hook.
+            const draws = sprite && editorCI ? spriteLayout(JSON.parse(assets.get('/scene.json'))) : null;
             const install = '(async()=>{if(!(' + onPage + '))return false;const cc=await import('
                 + JSON.stringify(config.entry) + ');const root=cc.director.root,scene=cc.director.getScene();'
                 + cameraLocate
@@ -220,10 +222,11 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 + 'const device=root.device,queue=device.queue,cmd=device.commandBuffer,counts={passes:0,submits:0,presents:0,renders:0};'
                 + 'const originals=[];const wrap=(obj,key,count)=>{const original=obj[key];'
                 + 'if(typeof original!=="function")throw Error("Missing render method");'
-                + 'const had=Object.hasOwn(obj,key);const wrapper=function(...args){const result=original.apply(this,args);counts[count]++;return result;};'
+                + 'const had=Object.hasOwn(obj,key);const wrapper=function(...args){const result=original.apply(this,args);counts[count]++;if(count==="spriteDraws")counts.instances+=args[3];return result;};'
                 + 'obj[key]=wrapper;if(obj[key]!==wrapper)throw Error("Cannot observe render method");'
                 + 'originals.push(()=>{if(had)obj[key]=original;else delete obj[key];});};'
                 + 'wrap(cmd,"endRenderPass","passes");wrap(queue,"submit","submits");wrap(device,"present","presents");'
+                + (draws ? 'counts.spriteDraws=0;counts.instances=0;wrap(device.gl,"drawArraysInstanced","spriteDraws");' : '')
                 + 'const rendered=()=>counts.renders++;cc.director.on(cc.Director.EVENT_AFTER_RENDER,rendered);'
                 + 'globalThis.__managedGameRenderTest={counts,restore:()=>{cc.director.off(cc.Director.EVENT_AFTER_RENDER,rendered);'
                 + 'originals.reverse().forEach(restore=>restore());delete globalThis.__managedGameRenderTest;}};return true;})()';
@@ -240,9 +243,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             for (const key of ['passes', 'submits', 'presents', 'renders']) {
                 assert.ok(Number.isSafeInteger(counts[key]) && counts[key] >= 3, 'Missing actual render operation: ' + key);
             }
+            if (draws) {
+                assert.equal(counts.instances, counts.renders * draws.length, 'Unexpected Sprite instance count');
+                assert.equal(counts.spriteDraws, counts.renders * textureRuns(draws).length, 'Unexpected Sprite draw count');
+            }
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
         }
-        if (sprite) assert.ok(requests.has('/sprite.rgba') && requests.has('/camera-sprite.mjs'), 'Missing Sprite request');
+        if (sprite) assert.ok(requests.has('/sprite.rgba') && requests.has('/sprite-layout.mjs') && requests.has('/camera-sprite.mjs'), 'Missing Sprite request');
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
         }

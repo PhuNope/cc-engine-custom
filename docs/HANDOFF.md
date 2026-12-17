@@ -1017,3 +1017,20 @@ window. Never retry or admit a late reply. No change to post-ready ACK.
 Local tests passed 10 focused cases and 55 managed cases with the cgroup
 case delegated to CI. Check both Sprite and Camera-only exits on both
 platforms with the same Editor pin. No Dashboard, release or tag.
+
+## PH2e.4f.2 — Camera Sprite sorting and instancing (2026-12-17)
+Both paired jobs pin Editor b0137f84ce57d1615f233112550a262d25180de3. Compare
+20 contracts. Plain and single-Sprite modes stay strict. The new option
+--camera-sprites accepts the ordered, deduplicated set of full PNG
+records. The same sprite-layout.mjs validates record boundaries on each
+side of staging and plans adjacent texture runs. One Texture2D and one
+SpriteFrame per UUID are shared until pagehide. The unlit WebGL2 pass
+packs live transforms, geometry and tint for at most 32 instances per
+draw. Check the orientation and panel areas in actual_editor_camera_sprite_layers.
+The sample requires 4 instances in 2 draws. The CI observer counts the
+actual WebGL calls before readiness. The original exit and Sprite tests
+remain in both jobs.
+
+Local Node managed tests passed 61 with the delegated cgroup case left
+to CI. Verify both platforms again before adding material dependencies.
+No Dashboard changes, tag or release.

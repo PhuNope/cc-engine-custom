@@ -1,19 +1,25 @@
-// Dedicated single-quad world pass. The authored cc.Sprite is a descriptor,
+import { MAX_INSTANCES, decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
+
+// Dedicated instanced world pass. The authored cc.Sprite is a descriptor,
 // never a second Canvas draw. Camera and owner transforms stay live in Cocos.
 const vertex = `#version 300 es
-uniform mat4 clipFromLocal;
-uniform vec4 bounds;
+uniform mat4 clipFromLocal[${MAX_INSTANCES}];
+uniform vec4 geometry[${MAX_INSTANCES}];
+uniform vec4 colors[${MAX_INSTANCES}];
+out vec4 tint;
 out vec2 uv;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     uv = vec2(corner.x, 1.0 - corner.y);
-    gl_Position = clipFromLocal * vec4((corner - bounds.zw) * bounds.xy, 0., 1.);
+    tint = colors[gl_InstanceID];
+    vec4 bounds = geometry[gl_InstanceID];
+    gl_Position = clipFromLocal[gl_InstanceID] * vec4((corner - bounds.zw) * bounds.xy, 0., 1.);
 }`;
 const fragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D imageTexture;
-uniform vec4 tint;
+in vec4 tint;
 out vec4 result;
 void main() { result = texture(imageTexture, uv) * tint; }`;
 
@@ -77,73 +83,109 @@ export function withSpriteState(gl, draw) {
 }
 
 export function unpack(buffer, uuid) {
-    if (buffer.byteLength < 48 || buffer.byteLength > 44 + 1024 * 1024 * 4
-        || new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(buffer, 0, 36)) !== uuid) {
-        throw new Error('SpriteFrame identity');
-    }
-    const view = new DataView(buffer);
-    const width = view.getUint32(36), height = view.getUint32(40);
-    if (!width || width > 1024 || !height || height > 1024 || buffer.byteLength !== 44 + width * height * 4) {
-        throw new Error('SpriteFrame dimensions');
-    }
-    return { width, height, pixels: new Uint8Array(buffer, 44) };
+    return decodeTextures(new Uint8Array(buffer), [uuid]).get(uuid);
 }
 
-export function prepareSprite(cc, table, buffer) {
-    const device = cc.director.root.device;
-    if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
-    const index = table.findIndex(item => item.__type__ === 'cc.Sprite');
-    const record = table[index], id = record.node.__id__, owner = table[id];
-    const child = table[1]._children.findIndex(ref => ref.__id__ === id);
-    if (child < 0) throw new Error('Missing Sprite owner');
-    // Keep table indices intact. Deserialize the Sprite separately so its UI
-    // material lifecycle never runs on this Canvas-free world node.
-    owner._components = owner._components.filter(ref => ref.__id__ !== index);
+function bindDescriptor(cc, draw, frame) {
+    const { record, uuid } = draw;
+    // Leave only the UITransform in the live scene. The world pass owns
+    // Sprite and Sorting2D semantics, without activating the UI batcher.
     const details = new cc.Details();
     const sprite = cc.deserialize({ ...record, node: null }, details);
     if (!(sprite instanceof cc.Sprite) || details.uuidList.length !== 1 || details.uuidObjList[0] !== sprite
-        || details.uuidPropList[0] !== '_spriteFrame' || details.uuidList[0] !== record._spriteFrame.__uuid__) {
+        || details.uuidPropList[0] !== '_spriteFrame' || details.uuidList[0] !== uuid) {
         throw new Error('Unexpected SpriteFrame binding');
     }
-    const { width, height, pixels } = unpack(buffer, details.uuidList[0]);
+    sprite[details.uuidPropList[0]] = frame;
+    if (sprite.spriteFrame !== frame) throw new Error('SpriteFrame binding failed');
+    return { child: draw.child, color: sprite.color };
+}
+
+function upload(cc, { width, height, pixels }) {
     const texture = new cc.Texture2D();
     texture.reset({ width, height });
     texture.uploadData(pixels);
     const frame = new cc.SpriteFrame();
     frame.texture = texture;
-    sprite[details.uuidPropList[0]] = frame;
-    if (sprite.spriteFrame !== frame || frame.texture !== texture) throw new Error('SpriteFrame upload');
-    return scene => install(cc, scene, scene.children[child], sprite);
+    return frame;
 }
 
-function install(cc, scene, owner, sprite) {
+export function prepareSprite(cc, table, buffer) {
+    const device = cc.director.root.device;
+    if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
+    const draws = spriteLayout(table);
+    const sources = decodeTextures(new Uint8Array(buffer), draws.map(draw => draw.uuid));
+    const frames = new Map();
+    for (const [id, source] of sources) frames.set(id, upload(cc, source));
+    const runs = textureRuns(draws).map(({ uuid, items }) => {
+        const frame = frames.get(uuid);
+        const descriptors = items.map(draw => {
+            draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
+            return bindDescriptor(cc, draw, frame);
+        });
+        return { frame, descriptors };
+    });
+    return scene => install(cc, scene, runs, frames);
+}
+
+function liveBatch(cc, scene, gl, { frame, descriptors }) {
+    const texture = frame.getGFXTexture()?.gpuTexture?.glTexture;
+    if (!texture || !gl.isTexture(texture)) throw new Error('Sprite texture unavailable');
+    const items = descriptors.map(({ child, color }) => {
+        const owner = scene.children[child], ui = owner?.getComponent(cc.UITransform);
+        if (!ui) throw new Error('Missing live Sprite UITransform');
+        return { owner, ui, color };
+    });
+    return { texture, items };
+}
+
+function install(cc, scene, runs, frames) {
     const camera = scene.getComponentInChildren(cc.Camera);
-    const ui = owner.getComponent(cc.UITransform);
+    if (!camera?.camera) throw new Error('Missing Sprite Camera');
     const gl = cc.director.root.device.gl;
-    const texture = sprite.spriteFrame.getGFXTexture()?.gpuTexture?.glTexture;
-    if (!camera?.camera || !ui || !texture || !gl.isTexture(texture)) throw new Error('Sprite runtime binding');
+    const batches = runs.map(run => liveBatch(cc, scene, gl, run));
     const program = createProgram(gl), vao = gl.createVertexArray(), sampler = gl.createSampler();
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    const matrix = new cc.Mat4(), values = new Float32Array(16);
+    const matrix = new cc.Mat4();
+    const matrices = new Float32Array(MAX_INSTANCES * 16);
+    const geometry = new Float32Array(MAX_INSTANCES * 4), colors = new Float32Array(MAX_INSTANCES * 4);
     const uniform = name => gl.getUniformLocation(program, name);
-    const mvp = uniform('clipFromLocal'), bounds = uniform('bounds'), tint = uniform('tint'), image = uniform('imageTexture');
+    const mvp = uniform('clipFromLocal[0]'), bounds = uniform('geometry[0]');
+    const tint = uniform('colors[0]'), image = uniform('imageTexture');
+    const draw = batch => {
+        let count = 0;
+        for (const { owner, ui, color } of batch.items) {
+            if (!owner.activeInHierarchy || !(owner.layer & camera.visibility)) continue;
+            cc.Mat4.multiply(matrix, camera.camera.matViewProj, owner.worldMatrix);
+            cc.Mat4.toArray(matrices, matrix, count * 16);
+            const i = count * 4;
+            geometry[i] = ui.width;
+            geometry[i + 1] = ui.height;
+            geometry[i + 2] = ui.anchorX;
+            geometry[i + 3] = ui.anchorY;
+            colors[i] = color.r / 255;
+            colors[i + 1] = color.g / 255;
+            colors[i + 2] = color.b / 255;
+            colors[i + 3] = color.a / 255;
+            count++;
+        }
+        if (!count) return;
+        gl.bindTexture(gl.TEXTURE_2D, batch.texture);
+        gl.uniformMatrix4fv(mvp, false, matrices, 0, count * 16);
+        gl.uniform4fv(bounds, geometry, 0, count * 4);
+        gl.uniform4fv(tint, colors, 0, count * 4);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    };
+    const pass = () => {
+        gl.useProgram(program);
+        gl.bindVertexArray(vao);
+        gl.bindSampler(0, sampler);
+        gl.uniform1i(image, 0);
+        for (const batch of batches) draw(batch);
+    };
     const render = () => {
-        if (!owner.activeInHierarchy || !camera.enabledInHierarchy || !(owner.layer & camera.visibility)) return;
-        cc.Mat4.multiply(matrix, camera.camera.matViewProj, owner.worldMatrix);
-        cc.Mat4.toArray(values, matrix);
-        const color = sprite.color;
-        withSpriteState(gl, () => {
-            gl.useProgram(program);
-            gl.bindVertexArray(vao);
-            gl.bindSampler(0, sampler);
-            gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.uniform1i(image, 0);
-            gl.uniformMatrix4fv(mvp, false, values);
-            gl.uniform4f(bounds, ui.width, ui.height, ui.anchorX, ui.anchorY);
-            gl.uniform4f(tint, color.r / 255, color.g / 255, color.b / 255, color.a / 255);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        });
+        if (camera.enabledInHierarchy) withSpriteState(gl, pass);
     };
     cc.director.on(cc.Director.EVENT_AFTER_RENDER, render);
     addEventListener('pagehide', () => {
@@ -151,7 +193,9 @@ function install(cc, scene, owner, sprite) {
         gl.deleteSampler(sampler);
         gl.deleteVertexArray(vao);
         gl.deleteProgram(program);
-        sprite.spriteFrame.texture.destroy();
-        sprite.spriteFrame.destroy();
+        for (const frame of frames.values()) {
+            frame.texture.destroy();
+            frame.destroy();
+        }
     }, { once: true });
 }

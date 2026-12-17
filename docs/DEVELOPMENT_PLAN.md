@@ -935,3 +935,10 @@ The Windows Sprite gate passed on 637f2ad. A separate Camera-only launch
 hit the navigation command limit before readiness. Use unused target time
 for the single game navigation, preserving 20 s through navigation and 57 s
 through the scene wait. Check early Stop during navigation on a stalled peer.
+
+## PH2e.4f.2 — Camera Sprite sorting and instancing (2026-12-17)
+The single-Sprite stage and interruptible navigation passed on c2158f1
+(49963725157). Add an explicit stack profile for 64 Sprites and 16 shared
+textures at most. Sort by fixed rank, signed order and sibling. Require
+actual WebGL2 draw/instance counts plus visual overlap on both platforms.
+Next evaluate material and effect closure, then Canvas-specific ordering.
