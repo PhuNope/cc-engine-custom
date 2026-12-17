@@ -7,6 +7,9 @@ function fixture(delays, stopAt = 0) {
     let clock = 120;
     const responses = [{ targetId: 'target' }, { sessionId: 'session' }, { frameId: 'frame' }];
     const pipe = {
+        navigateGame(url, session, timeout) {
+            return this.command('Page.navigate', { url }, session, timeout);
+        },
         async command(method, params, session, timeout) {
             calls.push({ method, params, session, timeout });
             clock += delays[calls.length - 1];
@@ -24,7 +27,7 @@ function fixture(delays, stopAt = 0) {
 test('first navigation can use spare startup time without exceeding the CDP cap', async () => {
     const f = fixture([5000, 500, 3500]);
     assert.deepEqual(await f.run(), { sessionId: 'session', deadline: 120 + 9000 + 45000 });
-    assert.deepEqual(f.calls.map(c => c.timeout), [8000, 7000, 8000]);
+    assert.deepEqual(f.calls.map(c => c.timeout), [8000, 7000, 14500]);
     assert.deepEqual(f.calls.map(c => c.method), ['Target.createTarget', 'Target.attachToTarget', 'Page.navigate']);
     assert.equal(f.calls[1].params.targetId, 'target');
     assert.equal(f.calls[2].session, 'session');
@@ -32,9 +35,9 @@ test('first navigation can use spare startup time without exceeding the CDP cap'
 });
 
 test('startup rejects late callbacks and never retries a failed command', async () => {
-    const late = fixture([7800, 1200, 8000]);
+    const late = fixture([7800, 1200, 11000]);
     await assert.rejects(late.run(), /deadline/);
-    assert.deepEqual(late.calls.map(c => c.timeout), [8000, 4200, 8000]);
+    assert.deepEqual(late.calls.map(c => c.timeout), [8000, 4200, 11000]);
     const capped = fixture([8001, 1, 1]);
     await assert.rejects(capped.run(), /deadline/);
     assert.equal(capped.calls.length, 1);
@@ -73,8 +76,30 @@ test('missing identities and navigation errors cannot admit a page', async () =>
 test('slow target and navigation share the original 57 s budget with Director progress', async () => {
     const cold = fixture([7400, 3800, 6500]);
     assert.deepEqual(await cold.run(), { sessionId: 'session', deadline: 120 + 57000 });
-    assert.deepEqual(cold.calls.map(c => c.timeout), [8000, 4600, 8000]);
+    assert.deepEqual(cold.calls.map(c => c.timeout), [8000, 4600, 8800]);
     const lateAttach = fixture([7400, 4600, 1]);
     await assert.rejects(lateAttach.run(), /deadline/);
     assert.equal(lateAttach.calls.length, 2);
+});
+
+test('a slow local navigation uses unused target time, still within 20 s total', async () => {
+    const f = fixture([5100, 500, 10500]);
+    assert.deepEqual(await f.run(), { sessionId: 'session', deadline: 120 + 57000 });
+    assert.equal(f.calls[2].timeout, 14400);
+    const over = fixture([300, 200, 15001]);
+    await assert.rejects(over.run(), /deadline/);
+    assert.equal(over.calls[2].timeout, 15000);
+});
+
+test('early Stop can interrupt a stalled navigation before owner shutdown', { timeout: 2000 }, async () => {
+    const f = fixture([1000, 100], 3);
+    let closed = false;
+    f.pipe.navigateGame = () => {
+        f.calls.push({ method: 'Page.navigate' });
+        return new Promise(() => {});
+    };
+    f.pipe.close = () => { closed = true; };
+    assert.equal(await f.run(), undefined);
+    assert.equal(closed, true);
+    assert.equal(f.calls.length, 3);
 });

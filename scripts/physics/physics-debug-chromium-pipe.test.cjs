@@ -41,3 +41,24 @@ test('valid reply leaves diagnostic unset until explicit close',async()=>{
     f.pipe.close();
     assert.equal(f.pipe.closeReason,'explicit-close');
 });
+
+test('extra startup time is limited to the single loopback game navigation',async()=>{
+    const {pipe,output}=fixture();
+    const url='http://127.0.0.1:5555/';
+    await assert.rejects(pipe.navigateGame(url,'s',12000),/navigation/);
+    for(const [index,method] of ['Target.createTarget','Target.attachToTarget'].entries()){
+        const reply=pipe.command(method);
+        output.write(JSON.stringify({id:index+1,result:{}})+'\0');
+        await reply;
+    }
+    await assert.rejects(pipe.command('Page.navigate',{url},'s',8001),/deadline/);
+    for(const bad of ['http://example.org/',url+'path','http://127.0.0.1:65536/']){
+        await assert.rejects(pipe.navigateGame(bad,'s',12000),/navigation/);
+    }
+    await assert.rejects(pipe.navigateGame(url,'s',15001),/navigation/);
+    const reply=pipe.navigateGame(url,'s',12000);
+    output.write(JSON.stringify({id:3,sessionId:'s',result:{frameId:'f'}})+'\0');
+    assert.deepEqual(await reply,{frameId:'f'});
+    await assert.rejects(pipe.navigateGame(url,'s',12000),/navigation/);
+    pipe.close();
+});

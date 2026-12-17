@@ -929,3 +929,9 @@ The separate camera-sprite profile consumes exactly one typed image.
 Use real Cocos texture and frame resources with a dedicated WebGL2
 world pass. Require paired oriented-pixel tests before broadening to
 multiple Sprites, materials or Canvas. Keep existing profiles strict.
+
+## PH2e.4f.1a — Cold Camera navigation (2026-12-17)
+The Windows Sprite gate passed on 637f2ad. A separate Camera-only launch
+hit the navigation command limit before readiness. Use unused target time
+for the single game navigation, preserving 20 s through navigation and 57 s
+through the scene wait. Check early Stop during navigation on a stalled peer.

@@ -5,14 +5,48 @@ import assert from 'node:assert/strict';
 const TARGET_MS = 12000;
 const SCENE_MS = 45000;
 const COMMAND_MS = 8000;
+const NAVIGATION_MS = 15000;
+
+// A cold renderer can outlast the owner's 12 s Stop window. Poll only
+// during navigation. A late Stop check cannot close an admitted pipe.
+async function navigate(pipe, page, sessionId, deadline, stopRequested, now) {
+    const start = now();
+    const timeout = Math.min(NAVIGATION_MS, Math.floor(deadline - start));
+    assert.ok(timeout > 0, 'Chromium navigation deadline');
+    let timer, done = false;
+    const stopped = new Promise((resolve, reject) => {
+        const check = async () => {
+            try {
+                const stop = await stopRequested();
+                if (done) return;
+                if (stop) resolve(undefined);
+                else timer = setTimeout(check, 100);
+            } catch (error) { reject(error); }
+        };
+        timer = setTimeout(check, 100);
+    });
+    try {
+        const result = await Promise.race([pipe.navigateGame(page, sessionId, timeout), stopped]);
+        if (result === undefined) {
+            pipe.close();
+            return;
+        }
+        assert.ok(now() < start + timeout, 'Chromium navigation deadline');
+        assert.ok(!result.errorText, 'Navigation failed');
+        return result;
+    } finally {
+        done = true;
+        clearTimeout(timer);
+    }
+}
 
 export async function openGamePage(pipe, page, { stopRequested, onPhase, now = () => performance.now() }) {
     const targetDeadline = now() + TARGET_MS;
-    async function command(method, params, session, deadline = targetDeadline) {
+    async function command(method, params) {
         const started = now();
-        const timeout = Math.min(COMMAND_MS, Math.floor(deadline - started));
+        const timeout = Math.min(COMMAND_MS, Math.floor(targetDeadline - started));
         assert.ok(timeout > 0, 'Chromium startup deadline');
-        const result = await pipe.command(method, params, session, timeout);
+        const result = await pipe.command(method, params, undefined, timeout);
         // A delayed event loop can deliver a reply before the timeout callback.
         assert.ok(now() < started + timeout, 'Chromium startup command deadline');
         return result;
@@ -26,8 +60,7 @@ export async function openGamePage(pipe, page, { stopRequested, onPhase, now = (
     assert.ok(typeof sessionId === 'string' && sessionId, 'Missing Chromium session');
     if (await stopRequested()) return;
     onPhase('navigate');
-    const navigation = await command('Page.navigate', { url: page }, sessionId, targetDeadline + COMMAND_MS);
-    assert.ok(!navigation.errorText, 'Navigation failed');
-    if (await stopRequested()) return;
+    const navigation = await navigate(pipe, page, sessionId, targetDeadline + COMMAND_MS, stopRequested, now);
+    if (!navigation || await stopRequested()) return;
     return { sessionId, deadline: Math.min(now(), targetDeadline) + SCENE_MS };
 }

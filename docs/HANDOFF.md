@@ -1000,3 +1000,20 @@ Verify compiled Sprite boot and both actual_editor_camera_sprite runs,
 including the initial and live oriented pixel evidence, Pilot and Stop.
 Compare with the original Camera-only exit gates. Next qualify multiple
 draw ordering and effect/material dependencies. No tag or release.
+
+## PH2e.4f.1a — Interruptible cold navigation (2026-12-17)
+Editor f476a95 passed Verify 49960994784. On Engine 637f2ad, Linux
+compiled Sprite boot and Windows 153999212566 Sprite pixels passed
+(Director 0, 31, 36, 43). The subsequent Camera-only window-close test
+failed before Running at phase=navigate with cdp=command-deadline.
+The exact cause of the slow Chromium response remains unknown.
+
+Allow only the third-command game Page.navigate to the exact local server
+root up to 15 s, bounded by time left in the existing 20 s page budget.
+The target and attach window stays 12 s, ordinary commands retain the 8 s
+cap and the overall scene budget stays 57 s. Poll early Stop during the
+request so the longer command cannot monopolize the owner's shutdown
+window. Never retry or admit a late reply. No change to post-ready ACK.
+Local tests passed 10 focused cases and 55 managed cases with the cgroup
+case delegated to CI. Check both Sprite and Camera-only exits on both
+platforms with the same Editor pin. No Dashboard, release or tag.
