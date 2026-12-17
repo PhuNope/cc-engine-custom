@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 46418d7b21767d9251c1f9631eea4309d6c7be30
+          ref: 7d5be00bd29205b6e5b73a1c3d06cbb1661d7511
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -639,6 +639,11 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material
+      - name: Actual Linux EditorApp Camera Prism nested includes, pass variant and detail texture
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism
       - name: Actual Linux EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -672,7 +677,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 46418d7b21767d9251c1f9631eea4309d6c7be30
+          ref: 7d5be00bd29205b6e5b73a1c3d06cbb1661d7511
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -804,6 +809,10 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material'
+      - name: Actual Windows EditorApp Camera Prism nested includes, pass variant and detail texture
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism'
       - name: Actual Windows EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

@@ -22,6 +22,7 @@ export function fragmentSource(project) {
 precision highp float;
 in vec2 uv;
 uniform sampler2D imageTexture;
+${project?.detailUuid ? 'uniform sampler2D detailTexture;' : ''}
 in vec4 tint;
 out vec4 result;
 uniform int materialMode;
@@ -141,7 +142,9 @@ export function prepareSprite(cc, table, buffer, project = null) {
     const device = cc.director.root.device;
     if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
     const draws = spriteLayout(table);
-    const sources = decodeTextures(new Uint8Array(buffer), draws.map(draw => draw.uuid));
+    const ids = draws.map(draw => draw.uuid);
+    if (project?.detailUuid) ids.push(project.detailUuid);
+    const sources = decodeTextures(new Uint8Array(buffer), ids);
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
     delete table[0].renderObjectsV1;
@@ -215,6 +218,24 @@ export function withStencil(gl, mode, write, redraw) {
     }
 }
 
+// Called inside withSpriteState. Unit zero stays active for Sprite batches.
+export function withDetail(gl, texture, sampler, redraw) {
+    gl.activeTexture(gl.TEXTURE1);
+    const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const oldSampler = gl.getParameter(gl.SAMPLER_BINDING);
+    try {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindSampler(1, sampler);
+        gl.activeTexture(gl.TEXTURE0);
+        redraw();
+    } finally {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, previous);
+        gl.bindSampler(1, oldSampler);
+        gl.activeTexture(gl.TEXTURE0);
+    }
+}
+
 function install(cc, scene, passes, frames, feature, project) {
     const camera = scene.getComponentInChildren(cc.Camera);
     if (!camera?.camera) throw new Error('Missing Sprite Camera');
@@ -222,6 +243,8 @@ function install(cc, scene, passes, frames, feature, project) {
     const batches = new Map(passes.map(({ kind, runs }) => [
         kind, runs.map(run => liveBatch(cc, scene, gl, run)),
     ]));
+    const detail = project?.detailUuid && frames.get(project.detailUuid)?.getGFXTexture()?.gpuTexture?.glTexture;
+    if (project?.detailUuid && (!detail || !gl.isTexture(detail))) throw Error('Missing Sprite detail texture');
     const program = createProgram(gl, project), vao = gl.createVertexArray(), sampler = gl.createSampler();
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -262,12 +285,21 @@ function install(cc, scene, passes, frames, feature, project) {
         for (const batch of batches.get(kind)) draw(batch);
     };
     const write = () => submit('writer');
-    const redraw = () => submit('redraw');
+    const detailUniform = detail && uniform('detailTexture');
+    const submitRedraw = () => {
+        if (detail) gl.uniform1i(detailUniform, 1);
+        submit('redraw');
+    };
+    const redraw = () => {
+        if (detail) withDetail(gl, detail, sampler, submitRedraw);
+        else submitRedraw();
+    };
     const pass = () => {
         gl.useProgram(program);
         gl.bindVertexArray(vao);
         gl.bindSampler(0, sampler);
         gl.uniform1i(image, 0);
+        if (detail) gl.uniform1i(detailUniform, 0);
         submit('base');
         if (!batches.has('redraw')) return;
         gl.uniform4fv(solid, rgba);

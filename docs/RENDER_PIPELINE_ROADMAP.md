@@ -124,3 +124,8 @@ Camera V2 supports a project .mtl and one selected Sprite fragment
 pass per play session. The fixed vertex interface, per-pass color
 and verified sources are described in the [contract](contracts/managed-game-camera-sprites-v1.md).
 Follow [RO2b](RENDER_OBJECTS_ROADMAP.md) for chunks, variants and samplers.
+
+## PH2e.4f.5 · RO2b
+Camera V2 supports nested chunk sources, sorted per-pass numeric defines
+and a detail PNG in the shared texture cache. See the paired Sprite stack
+contract and RENDER_OBJECTS_ROADMAP.md for RO2c.

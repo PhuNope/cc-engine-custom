@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
 import { SPRITE_PROFILE } from './sprite-source.mjs';
-import { unpack, withSpriteState, withStencil } from './camera-sprite.mjs';
+import { unpack, withSpriteState, withStencil, withDetail } from './camera-sprite.mjs';
 
 const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
 const ref = __id__ => ({ __id__ });
@@ -131,4 +131,23 @@ test('masked redraw reserves bit 0 only and restores both stencil faces on error
         assert.equal(named('stencilOpSeparate').length, 2);
     }
     assert.throws(() => withStencil({ getParameter: () => 0 }, 1, assert.fail, assert.fail), /requires stencil/);
+});
+
+test('detail sampler restores unit one and returns to the Sprite unit on failure', () => {
+    const units = [{ texture: 'base' }, { texture: 'previous', sampler: 'old' }];
+    let unit = 0;
+    const gl = {
+        TEXTURE0: 0, TEXTURE1: 1, TEXTURE_BINDING_2D: 'texture', SAMPLER_BINDING: 'sampler',
+        activeTexture: index => { unit = index; },
+        getParameter: key => units[unit][key],
+        bindTexture: (_, texture) => { units[unit].texture = texture; },
+        bindSampler: (index, sampler) => { units[index].sampler = sampler; },
+    };
+    assert.throws(() => withDetail(gl, 'detail', 'nearest', () => {
+        assert.equal(unit, 0);
+        assert.deepEqual(units[1], { texture: 'detail', sampler: 'nearest' });
+        throw Error('draw aborted');
+    }), /draw aborted/);
+    assert.equal(unit, 0);
+    assert.deepEqual(units, [{ texture: 'base' }, { texture: 'previous', sampler: 'old' }]);
 });

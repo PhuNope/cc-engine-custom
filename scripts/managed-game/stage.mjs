@@ -162,6 +162,8 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
     const feature = JSON.parse(scene)[0].renderObjectsV1;
     const material = await readProjectMaterial(materialPath, feature);
+    const detail = material && JSON.parse(material.pass).detailUuid;
+    if (detail) uuids.push(detail);
     const sprite = uuids ? await readSprite(spritePath, uuids) : undefined;
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');

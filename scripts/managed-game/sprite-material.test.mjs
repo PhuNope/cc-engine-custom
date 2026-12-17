@@ -113,3 +113,40 @@ test('stage fails before compilation on missing or changed material, then seals 
     assert.deepEqual(await readFile(join(request.assets, 'sprite-material.json')), packet());
     assert.deepEqual(await readFile(join(request.assets, 'sprite-pass.json')), selectPass(packet(), feature));
 });
+
+test('nested chunks emit once and per-pass defines affect the compiled source deterministically', () => {
+    const data = fixture();
+    data.programs[1] = data.programs[1].replace('vec4 frag', '#include <fx/a>\n#include <b>\nvec4 frag');
+    data.material._defines[1] = { RO_Z: -5, RO_FLIP: true };
+    data.material._props[1].detailTexture = { __uuid__: uuid, __expectedType__: 'cc.Texture2D' };
+    const chunks = { 'fx/a': '#include <b>', b: 'vec4 sampleDetail() { return texture(detailTexture, uv); }' };
+    const resolve = () => JSON.parse(selectPass(packet(data, 1, { chunks }), feature));
+    const first = resolve();
+    assert.equal(first.detailUuid, uuid);
+    assert.match(fragmentSource(first), /uniform sampler2D detailTexture;/);
+    assert.match(first.source, /^#define RO_FLIP \(1\)\n#define RO_Z \(-5\)/);
+    assert.equal(first.source.match(/vec4 sampleDetail/g).length, 1);
+    data.material._defines[1] = { RO_FLIP: true, RO_Z: -5 };
+    assert.equal(resolve().variant, first.variant);
+    data.material._defines[1].RO_FLIP = false;
+    assert.notEqual(resolve().variant, first.variant);
+    for (const value of [1.1, -32769, 32768, 'bad']) {
+        data.material._defines[1].RO_Z = value;
+        assert.throws(resolve, /define/);
+    }
+    data.material._defines[1] = {};
+    delete data.material._props[1].detailTexture;
+    assert.throws(resolve, /sampler/);
+});
+
+test('includes reject cycles, excessive depth, surplus inputs and path traversal', () => {
+    const data = fixture();
+    data.programs[1] = data.programs[1].replace('vec4 frag', '#include <a>\nvec4 frag');
+    const resolve = chunks => selectPass(packet(data, 1, { chunks }), feature);
+    for (const chunks of [{}, { a: '#include <a>' }, { a: '#include <../b>' }, { a: '#define RO_X 7' },
+        { a: 'x', extra: 'anything' }, { a: ' '.repeat(32769) }]) assert.throws(() => resolve(chunks));
+    const chain = { a: '#include <0>' };
+    for (let i = 0; i < 8; i++) chain[i] = '#include <' + (i + 1) + '>';
+    chain[8] = '';
+    assert.throws(() => resolve(chain), /depth/);
+});

@@ -1056,3 +1056,12 @@ check the split color and unchanged left half in actual_editor_camera_material.
 Local managed tests passed 68, with the delegated Linux test left to CI.
 Both sample passes produced expected colors on Mesa OpenGL ES. Continue
 RO2b as described in RENDER_OBJECTS_ROADMAP.md. No release or tag.
+
+## PH2e.4f.5 · RO2b (2026-12-17)
+RO2a passed 50010899052 and 50010899032. Both jobs now pin
+7d5be00bd29205b6e5b73a1c3d06cbb1661d7511. Check actual_editor_camera_prism
+for yellow above mint in the right half after RO_FLIP changes the UV.
+The existing Aurora test remains. See sprite-variants.mjs for the
+bounded graph and stable variant key, stage.mjs for detail UUID union
+and camera-sprite.mjs for unit one isolation. Mesa OpenGL ES passed
+both sample variants locally. See RO2c for remaining work. No tag.
