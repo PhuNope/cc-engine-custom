@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b0137f84ce57d1615f233112550a262d25180de3
+          ref: e13505d449e9ab76f67affae8bd0bb74861fd7ee
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -629,6 +629,11 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers
+      - name: Actual Linux EditorApp Camera Render Objects filter, material and stencil
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_objects
       - name: Actual Linux EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -662,7 +667,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b0137f84ce57d1615f233112550a262d25180de3
+          ref: e13505d449e9ab76f67affae8bd0bb74861fd7ee
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -786,6 +791,10 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers'
+      - name: Actual Windows EditorApp Camera Render Objects filter, material and stencil
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_objects'
       - name: Actual Windows EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

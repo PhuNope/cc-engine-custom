@@ -67,3 +67,16 @@ export function decodeTextures(bytes, references) {
     if (cursor !== bytes.length) throw new Error('Sprite packet trailing bytes');
     return textures;
 }
+
+// Select only from the sorted list. Layer membership is frozen in the
+// snapshot. Live active and visibility checks still apply to every pass.
+export function spritePasses(draws, feature) {
+    const passes = [{ kind: 'base', items: draws }];
+    if (!feature) return passes;
+    const select = mask => draws.filter(draw => (draw.owner._layer & mask) !== 0);
+    const items = select(feature.filter);
+    if (!items.length) return passes;
+    if (feature.stencil) passes.push({ kind: 'writer', items: select(feature.writer) });
+    passes.push({ kind: 'redraw', items });
+    return passes;
+}

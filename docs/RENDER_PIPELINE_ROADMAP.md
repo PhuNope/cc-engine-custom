@@ -112,3 +112,9 @@ Keep M5 engine host/cc module resolution and minimum E7 asset import on critical
 
 ## Shader precompilation / cross-package warmup — 2026-12-05
 [SHADER_PRECOMPILATION_ROADMAP.md](SHADER_PRECOMPILATION_ROADMAP.md) controls SP0–SP8: offline shader/compute compilation, per-package variant and PSO collections, late-load warmup before scene/DLC activation, content hash and feature/ABI gates, driver-specific cache, Web/Mobile/PC real qualification. SP0a deterministic planning-only package/variant resolver implemented, 5/5 local tests, CI extended. No actual GPU compilation/warmup or size/stall measurement. M5/E3/E7 critical; SP0b/FC0b verified mappings next. No legacy runtime/tag/release.
+
+## PH2e.4f.3 · Render Objects (2026-12-17)
+[RO1–RO6](RENDER_OBJECTS_ROADMAP.md) extends R13. Start with the
+Camera V2 world Sprite redraw, layer filters, built-in overrides and
+stencil. Next qualify real Material and effect dependencies before
+generalizing renderer assets, queue and pass filters and render state.

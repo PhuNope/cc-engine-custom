@@ -11,7 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
-import { spriteLayout, textureRuns } from './sprite-layout.mjs';
+import { spriteLayout, spritePasses, textureRuns } from './sprite-layout.mjs';
 import { isSpriteProfile } from './sprite-source.mjs';
 import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
 import { openGamePage } from './open-game-page.mjs';
@@ -209,7 +209,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             // Test-only observers wrap actual engine methods, preserve receiver
             // and arguments, increment only after the original call returns.
             // No extra draw, synthetic frame, fake queue or production hook.
-            const draws = sprite && editorCI ? spriteLayout(JSON.parse(assets.get('/scene.json'))) : null;
+            const table = sprite && editorCI ? JSON.parse(assets.get('/scene.json')) : null;
+            const passes = table && spritePasses(spriteLayout(table), table[0].renderObjectsV1);
+            const draws = passes?.flatMap(pass => pass.items);
             const install = '(async()=>{if(!(' + onPage + '))return false;const cc=await import('
                 + JSON.stringify(config.entry) + ');const root=cc.director.root,scene=cc.director.getScene();'
                 + cameraLocate
@@ -245,7 +247,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             if (draws) {
                 assert.equal(counts.instances, counts.renders * draws.length, 'Unexpected Sprite instance count');
-                assert.equal(counts.spriteDraws, counts.renders * textureRuns(draws).length, 'Unexpected Sprite draw count');
+                assert.equal(counts.spriteDraws, counts.renders * passes.flatMap(pass => textureRuns(pass.items)).length, 'Unexpected Sprite draw count');
             }
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
         }

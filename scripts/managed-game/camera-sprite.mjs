@@ -1,4 +1,4 @@
-import { MAX_INSTANCES, decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
+import { MAX_INSTANCES, decodeTextures, spriteLayout, spritePasses, textureRuns } from './sprite-layout.mjs';
 
 // Dedicated instanced world pass. The authored cc.Sprite is a descriptor,
 // never a second Canvas draw. Camera and owner transforms stay live in Cocos.
@@ -21,7 +21,19 @@ in vec2 uv;
 uniform sampler2D imageTexture;
 in vec4 tint;
 out vec4 result;
-void main() { result = texture(imageTexture, uv) * tint; }`;
+uniform int materialMode;
+uniform vec4 solidColor;
+void main() {
+    vec4 source = texture(imageTexture, uv) * tint;
+    if (source.a <= 0.0) discard;
+    result = source;
+    if (materialMode == 1) {
+        result = vec4(solidColor.rgb, solidColor.a * source.a);
+    } else if (materialMode == 2) {
+        float gray = dot(source.rgb, vec3(0.2126, 0.7152, 0.0722));
+        result = vec4(vec3(gray), source.a);
+    }
+}`;
 
 function createProgram(gl) {
     const program = gl.createProgram();
@@ -117,15 +129,21 @@ export function prepareSprite(cc, table, buffer) {
     const sources = decodeTextures(new Uint8Array(buffer), draws.map(draw => draw.uuid));
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
-    const runs = textureRuns(draws).map(({ uuid, items }) => {
-        const frame = frames.get(uuid);
-        const descriptors = items.map(draw => {
-            draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
-            return bindDescriptor(cc, draw, frame);
-        });
-        return { frame, descriptors };
-    });
-    return scene => install(cc, scene, runs, frames);
+    const feature = table[0].renderObjectsV1;
+    delete table[0].renderObjectsV1;
+    const descriptors = new Map();
+    for (const draw of draws) {
+        draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
+        descriptors.set(draw, bindDescriptor(cc, draw, frames.get(draw.uuid)));
+    }
+    const passes = spritePasses(draws, feature).map(({ kind, items }) => ({
+        kind,
+        runs: textureRuns(items).map(run => ({
+            frame: frames.get(run.uuid),
+            descriptors: run.items.map(draw => descriptors.get(draw)),
+        })),
+    }));
+    return scene => install(cc, scene, passes, frames, feature);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -139,11 +157,57 @@ function liveBatch(cc, scene, gl, { frame, descriptors }) {
     return { texture, items };
 }
 
-function install(cc, scene, runs, frames) {
+// The outer Sprite state scope has already bound the target and disabled
+// scissoring. This Camera owns bit zero only. Leave the other bits intact.
+export function withStencil(gl, mode, write, redraw) {
+    if (!(gl.getParameter(gl.STENCIL_BITS) > 0)) throw new Error('Render Objects requires stencil');
+    const previousClear = gl.getParameter(gl.STENCIL_CLEAR_VALUE);
+    const faces = [gl.FRONT, gl.BACK].map(face => {
+        const prefix = face === gl.FRONT ? 'STENCIL_' : 'STENCIL_BACK_';
+        const read = name => gl.getParameter(gl[prefix + name]);
+        return {
+            face, mask: read('WRITEMASK'),
+            func: [read('FUNC'), read('REF'), read('VALUE_MASK')],
+            op: [read('FAIL'), read('PASS_DEPTH_FAIL'), read('PASS_DEPTH_PASS')],
+        };
+    });
+    const clearBit = () => {
+        gl.stencilMask(1);
+        gl.clearStencil(0);
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+    };
+    try {
+        clearBit();
+        gl.enable(gl.STENCIL_TEST);
+        gl.colorMask(false, false, false, false);
+        gl.stencilFunc(gl.ALWAYS, 1, 1);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        write();
+        gl.colorMask(true, true, true, true);
+        gl.stencilMask(0);
+        gl.stencilFunc(mode === 1 ? gl.EQUAL : gl.NOTEQUAL, 1, 1);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        redraw();
+    } finally {
+        clearBit();
+        gl.clearStencil(previousClear);
+        gl.colorMask(true, true, true, true);
+        gl.disable(gl.STENCIL_TEST);
+        for (const { face, mask, func, op } of faces) {
+            gl.stencilMaskSeparate(face, mask);
+            gl.stencilFuncSeparate(face, ...func);
+            gl.stencilOpSeparate(face, ...op);
+        }
+    }
+}
+
+function install(cc, scene, passes, frames, feature) {
     const camera = scene.getComponentInChildren(cc.Camera);
     if (!camera?.camera) throw new Error('Missing Sprite Camera');
     const gl = cc.director.root.device.gl;
-    const batches = runs.map(run => liveBatch(cc, scene, gl, run));
+    const batches = new Map(passes.map(({ kind, runs }) => [
+        kind, runs.map(run => liveBatch(cc, scene, gl, run)),
+    ]));
     const program = createProgram(gl), vao = gl.createVertexArray(), sampler = gl.createSampler();
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -153,6 +217,8 @@ function install(cc, scene, runs, frames) {
     const uniform = name => gl.getUniformLocation(program, name);
     const mvp = uniform('clipFromLocal[0]'), bounds = uniform('geometry[0]');
     const tint = uniform('colors[0]'), image = uniform('imageTexture');
+    const material = uniform('materialMode'), solid = uniform('solidColor');
+    const rgba = feature?.color.map(channel => channel / 255);
     const draw = batch => {
         let count = 0;
         for (const { owner, ui, color } of batch.items) {
@@ -177,12 +243,22 @@ function install(cc, scene, runs, frames) {
         gl.uniform4fv(tint, colors, 0, count * 4);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     };
+    const submit = kind => {
+        gl.uniform1i(material, kind === 'redraw' ? feature.material : 0);
+        for (const batch of batches.get(kind)) draw(batch);
+    };
+    const write = () => submit('writer');
+    const redraw = () => submit('redraw');
     const pass = () => {
         gl.useProgram(program);
         gl.bindVertexArray(vao);
         gl.bindSampler(0, sampler);
         gl.uniform1i(image, 0);
-        for (const batch of batches) draw(batch);
+        submit('base');
+        if (!batches.has('redraw')) return;
+        gl.uniform4fv(solid, rgba);
+        if (feature.stencil) withStencil(gl, feature.stencil, write, redraw);
+        else redraw();
     };
     const render = () => {
         if (camera.enabledInHierarchy) withSpriteState(gl, pass);

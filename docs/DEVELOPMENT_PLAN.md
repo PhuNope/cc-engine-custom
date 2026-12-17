@@ -942,3 +942,9 @@ The single-Sprite stage and interruptible navigation passed on c2158f1
 textures at most. Sort by fixed rank, signed order and sibling. Require
 actual WebGL2 draw/instance counts plus visual overlap on both platforms.
 Next evaluate material and effect closure, then Canvas-specific ordering.
+
+## PH2e.4f.3 · Render Objects (2026-12-17)
+[RO1–RO6](RENDER_OBJECTS_ROADMAP.md) extends R13. Start with the
+Camera V2 world Sprite redraw, layer filters, built-in overrides and
+stencil. Next qualify real Material and effect dependencies before
+generalizing renderer assets, queue and pass filters and render state.

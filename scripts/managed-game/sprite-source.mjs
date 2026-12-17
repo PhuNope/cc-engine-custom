@@ -35,7 +35,7 @@ export function spriteSource(table, profile) {
         ids.add(index);
     }
     assert.ok(groups.size && groups.size <= MAX_SPRITES, 'Invalid Sprite count');
-    const stack = groups.size > 1 || ids.size > 2;
+    const stack = groups.size > 1 || ids.size > 2 || Object.hasOwn(table[0], "renderObjectsV1");
     assert.equal(stack, profile === STACK_PROFILE, 'Wrong Sprite profile');
     for (const [id, group] of groups) {
         const owner = table[id], sprite = table[group.get('cc.Sprite')], ui = table[group.get('cc.UITransform')];
@@ -90,4 +90,13 @@ export async function readSprite(path, uuids) {
         decodeTextures(packet, uuids);
         return packet;
     } finally { await handle.close(); }
+}
+
+export function validateRenderObjects(feature) {
+    const uint = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+    assert.ok(feature && Object.keys(feature).length === 5
+        && uint(feature.filter, 0xffffffff) && uint(feature.writer, 0xffffffff)
+        && uint(feature.material, 2) && uint(feature.stencil, 2)
+        && Array.isArray(feature.color) && feature.color.length === 4
+        && feature.color.every(x => uint(x, 255)), 'Invalid Render Objects descriptor');
 }

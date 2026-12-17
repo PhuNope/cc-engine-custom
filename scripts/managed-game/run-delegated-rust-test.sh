@@ -15,6 +15,7 @@ case "$test_name" in
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers|\
+    presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_objects|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close|\
     infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death) ;;
     *) echo "Unknown delegated qualification test" >&2; exit 2 ;;

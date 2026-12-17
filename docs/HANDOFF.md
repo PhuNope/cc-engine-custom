@@ -1034,3 +1034,14 @@ remain in both jobs.
 Local Node managed tests passed 61 with the delegated cgroup case left
 to CI. Verify both platforms again before adding material dependencies.
 No Dashboard changes, tag or release.
+
+## PH2e.4f.3 · Render Objects (2026-12-17)
+PH2e.4f.2 passed 49976750289 and 49976750317. Pin Editor
+e13505d449e9ab76f67affae8bd0bb74861fd7ee on Windows and Linux. The
+managed Sprite stack consumes renderObjectsV1 before deserialization.
+See RENDER_OBJECTS_ROADMAP.md and the paired Sprite stack contract.
+The half-diamond scene expects two base draws, one writer and one redraw
+(six instances), preserving the prior layer-only case. Verify paired
+actual_editor_camera_render_objects pixel logs. Local managed Node tests
+passed 64 with one delegated Linux test reserved for CI. Next qualify
+RO2 material assets and effect dependencies. No release or tag.

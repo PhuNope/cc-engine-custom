@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
 import { SPRITE_PROFILE } from './sprite-source.mjs';
-import { unpack, withSpriteState } from './camera-sprite.mjs';
+import { unpack, withSpriteState, withStencil } from './camera-sprite.mjs';
 
 const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
 const ref = __id__ => ({ __id__ });
@@ -99,4 +99,36 @@ test('failed world draw restores target, texture, sampler, program, masks and to
     assert.deepEqual(last('colorMask'), [1, 2, 3, 4]);
     assert.deepEqual(last('enable'), ['DEPTH_TEST']);
     assert.deepEqual(last('disable'), ['BLEND']);
+});
+
+test('masked redraw reserves bit 0 only and restores both stencil faces on errors', () => {
+    const calls = [];
+    const gl = new Proxy({
+        getParameter: key => key === 'STENCIL_BITS' ? 8 : 'saved-' + key,
+    }, { get: (obj, key) => obj[key] ?? (key === key.toUpperCase() ? key : (...args) => calls.push([key, ...args])) });
+    for (const [mode, compare] of [[1, 'EQUAL'], [2, 'NOTEQUAL']]) {
+        calls.length = 0;
+        const last = name => calls.findLast(([key]) => key === name).slice(1);
+        let wrote = false;
+        assert.throws(() => withStencil(gl, mode, () => {
+            assert.deepEqual(last('colorMask'), [false, false, false, false]);
+            assert.deepEqual(last('stencilFunc'), ['ALWAYS', 1, 1]);
+            assert.deepEqual(last('stencilOp'), ['KEEP', 'KEEP', 'REPLACE']);
+            wrote = true;
+        }, () => {
+            assert.ok(wrote);
+            assert.deepEqual(last('colorMask'), [true, true, true, true]);
+            assert.deepEqual(last('stencilFunc'), [compare, 1, 1]);
+            assert.deepEqual(last('stencilMask'), [0]);
+            throw Error('aborted redraw');
+        }), /aborted redraw/);
+        const named = name => calls.filter(([key]) => key === name).map(call => call.slice(1));
+        assert.deepEqual(named('stencilMask'), [[1], [0], [1]]);
+        assert.deepEqual(named('clear'), [['STENCIL_BUFFER_BIT'], ['STENCIL_BUFFER_BIT']]);
+        assert.deepEqual(last('clearStencil'), ['saved-STENCIL_CLEAR_VALUE']);
+        assert.deepEqual(named('stencilMaskSeparate'), [['FRONT', 'saved-STENCIL_WRITEMASK'], ['BACK', 'saved-STENCIL_BACK_WRITEMASK']]);
+        assert.deepEqual(last('stencilFuncSeparate'), ['BACK', 'saved-STENCIL_BACK_FUNC', 'saved-STENCIL_BACK_REF', 'saved-STENCIL_BACK_VALUE_MASK']);
+        assert.equal(named('stencilOpSeparate').length, 2);
+    }
+    assert.throws(() => withStencil({ getParameter: () => 0 }, 1, assert.fail, assert.fail), /requires stencil/);
 });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
 import { STACK_PROFILE, SPRITE_PROFILE } from './sprite-source.mjs';
-import { decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
+import { spritePasses, decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
 import { prepareSprite } from './camera-sprite.mjs';
 
 const camera = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
@@ -129,4 +129,41 @@ test('staging rejects wrong packet before compilation and seals the two-image in
     assert.equal(JSON.parse(await readFile(join(request.assets, 'config.json'))).profile, STACK_PROFILE);
     assert.deepEqual(await readFile(join(request.assets, 'sprite-layout.mjs')),
         await readFile(new URL('./sprite-layout.mjs', import.meta.url)));
+});
+
+const feature = { filter: 2, writer: 4, material: 1, color: [130, 255, 67, 255], stencil: 1 };
+
+test('Render Objects keeps ordered transparent draws and splits writer and redraw even with a shared texture', () => {
+    const table = stack();
+    table[11]._visibility = 7;
+    [12, 16, 20, 24].forEach((id, i) => table[id]._layer = [2, 4, 2, 1][i]);
+    table[0].renderObjectsV1 = feature;
+    validateScene(bytes(table), STACK_PROFILE);
+    const passes = spritePasses(spriteLayout(table), feature);
+    assert.deepEqual(passes.map(p => [p.kind, p.items.map(x => x.child)]), [
+        ['base', [5, 4, 3, 2]], ['writer', [3]], ['redraw', [4, 2]],
+    ]);
+    assert.deepEqual(passes.map(p => textureRuns(p.items).length), [2, 1, 2]);
+    assert.deepEqual(spritePasses(spriteLayout(table), { ...feature, filter: 0 }).map(p => p.kind), ['base']);
+    assert.deepEqual(spritePasses(spriteLayout(table), { ...feature, stencil: 0 }).map(p => p.kind), ['base', 'redraw']);
+    const noWriter = spritePasses(spriteLayout(table), { ...feature, writer: 0, stencil: 2 });
+    assert.equal(noWriter[1].items.length, 0);
+    assert.equal(noWriter[2].items.length, 2);
+});
+
+test('strict render feature schema, masks, modes and profile boundary', () => {
+    const one = stack([[1]]);
+    one[0].renderObjectsV1 = feature;
+    assert.deepEqual(validateScene(bytes(one), STACK_PROFILE), [id(1)]);
+    assert.throws(() => validateScene(bytes(one), SPRITE_PROFILE));
+    const plain = structuredClone(camera);
+    plain[0].renderObjectsV1 = feature;
+    assert.throws(() => validateScene(bytes(plain), CAMERA_PROFILE));
+    for (const bad of [null, {}, [], { ...feature, extra: true }, { ...feature, material: 3 },
+        { ...feature, filter: -1 }, { ...feature, writer: 2 ** 32 }, { ...feature, stencil: 1.5 },
+        { ...feature, color: [1, 2, 3] }, { ...feature, color: [1, 2, 3, 256] }]) {
+        const table = stack();
+        table[0].renderObjectsV1 = bad;
+        assert.throws(() => validateScene(bytes(table), STACK_PROFILE), /Render Objects/);
+    }
 });

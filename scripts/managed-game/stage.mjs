@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
-import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite } from './sprite-source.mjs';
+import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, validateRenderObjects } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
 const require = createRequire(resolve(engine, 'package.json'));
@@ -26,6 +26,10 @@ export function validateScene(bytes, profile = PROFILE) {
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
+    if (Object.hasOwn(table[0], "renderObjectsV1")) {
+        check(profile === STACK_PROFILE, "Render Objects requires Sprite stack");
+        validateRenderObjects(table[0].renderObjectsV1);
+    }
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
     const spriteRecords = new Set(Array.from(sprite?.ids ?? [], id => table[id]));
     const allowed = item => TYPES.has(item.__type__) || (cameraProfile && item.__type__ === 'cc.Camera') || spriteRecords.has(item);
