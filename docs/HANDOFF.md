@@ -1065,3 +1065,12 @@ The existing Aurora test remains. See sprite-variants.mjs for the
 bounded graph and stable variant key, stage.mjs for detail UUID union
 and camera-sprite.mjs for unit one isolation. Mesa OpenGL ES passed
 both sample variants locally. See RO2c for remaining work. No tag.
+
+## PH2e.4f.7 · RO2c.2a (2026-12-17)
+Prism now combines detailTexture with the panel PNG as maskTexture.
+Inspector derives up to four texture fields per pass from the Material.
+Stage checks the selected Effect properties, and redraw binds in name
+order. See docs/contracts/managed-game-camera-sprites-v1.md in both repos.
+Check actual_editor_camera_prism and sprite-material.test.mjs after changes.
+Next extend reflection to non-texture uniforms and reuse compiled programs.
+Paired Editor 9f3d95c1983efb2a7b12deafc88e897c803a3952 is pinned for the two-sampler scene.

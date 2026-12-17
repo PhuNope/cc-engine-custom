@@ -105,13 +105,17 @@ test('stage fails before compilation on missing or changed material, then seals 
     request.materialPath = join(root, 'project.json');
     await writeFile(request.materialPath, packet(fixture(), 0));
     await assert.rejects(stageGame(request, unexpected), /selection mismatch/);
-    await writeFile(request.materialPath, packet());
+    const selected = packet(multi());
+    await writeFile(request.materialPath, selected);
+    await assert.rejects(stageGame(request, unexpected), /Sprite/);
+    const extra = Buffer.concat([Buffer.from(uuid), Buffer.from([0,0,0,1,0,0,0,1,1,2,3,255])]);
+    await writeFile(request.spritePath, Buffer.concat([extra, await readFile(request.spritePath)]));
     await stageGame(request, async ({ out }) => {
         await writeFile(join(out, 'cc.js'), '// fixture');
         return { exports: { cc: 'cc.js' } };
     });
-    assert.deepEqual(await readFile(join(request.assets, 'sprite-material.json')), packet());
-    assert.deepEqual(await readFile(join(request.assets, 'sprite-pass.json')), selectPass(packet(), feature));
+    assert.deepEqual(await readFile(join(request.assets, 'sprite-material.json')), selected);
+    assert.deepEqual(await readFile(join(request.assets, 'sprite-pass.json')), selectPass(selected, feature));
 });
 
 test('nested chunks emit once and per-pass defines affect the compiled source deterministically', () => {
@@ -122,7 +126,7 @@ test('nested chunks emit once and per-pass defines affect the compiled source de
     const chunks = { 'fx/a': '#include <b>', b: 'vec4 sampleDetail() { return texture(detailTexture, uv); }' };
     const resolve = () => JSON.parse(selectPass(packet(data, 1, { chunks }), feature));
     const first = resolve();
-    assert.equal(first.detailUuid, uuid);
+    assert.deepEqual(first.samplers, [{ name: 'detailTexture', uuid }]);
     assert.match(fragmentSource(first), /uniform sampler2D detailTexture;/);
     assert.match(first.source, /^#define RO_FLIP \(1\)\n#define RO_Z \(-5\)/);
     assert.equal(first.source.match(/vec4 sampleDetail/g).length, 1);
@@ -149,4 +153,47 @@ test('includes reject cycles, excessive depth, surplus inputs and path traversal
     for (let i = 0; i < 8; i++) chain[i] = '#include <' + (i + 1) + '>';
     chain[8] = '';
     assert.throws(() => resolve(chain), /depth/);
+});
+
+function multi(names = ['maskTexture', 'detailTexture']) {
+    const data = fixture();
+    const properties = data.techniques[0].passes[1].properties = {};
+    for (const name of names) {
+        properties[name] = { type: 'sampler2D' };
+        data.material._props[1][name] = { __uuid__: name === 'maskTexture' ? effectUuid : uuid, __expectedType__: 'cc.Texture2D' };
+    }
+    data.programs[1] = data.programs[1].replace('color.bgra', names.map(name => 'texture(' + name + ', uv)').join(' * '));
+    return data;
+}
+
+test('Effect sampler order is canonical, changes in texture identity do not recompile a variant', () => {
+    const data = multi();
+    const resolve = () => JSON.parse(selectPass(packet(data), feature));
+    const original = resolve();
+    assert.deepEqual(original.samplers, [{ name: 'detailTexture', uuid }, { name: 'maskTexture', uuid: effectUuid }]);
+    assert.match(fragmentSource(original), /uniform sampler2D detailTexture;\nuniform sampler2D maskTexture;/);
+    data.material._props[1].maskTexture.__uuid__ = uuid;
+    assert.equal(resolve().variant, original.variant);
+    assert.equal(resolve().samplers[1].uuid, uuid);
+    assert.deepEqual(JSON.parse(selectPass(packet(data, 0), { ...feature, passIndex: 0 })).samplers, []);
+    const names = ['aTexture', 'bTexture', 'cTexture', 'dTexture'];
+    assert.equal(JSON.parse(selectPass(packet(multi(names)), feature)).samplers.length, 4);
+    assert.throws(() => selectPass(packet(multi([...names, 'eTexture'])), feature), /sampler/);
+});
+
+test('sampler metadata rejects invalid identifiers, missing, unused or mistyped bindings', () => {
+    for (const name of ['imageTexture', 'bad-Texture', 'x'.repeat(42) + 'Texture', 'xTexture;']) {
+        assert.throws(() => selectPass(packet(multi([name])), feature), /sampler/);
+    }
+    for (const mutate of [
+        d => delete d.material._props[1].maskTexture,
+        d => delete d.techniques[0].passes[1].properties.maskTexture,
+        d => d.techniques[0].passes[1].properties.maskTexture.type = 'samplerCube',
+        d => d.programs[1] = d.programs[1].replace('maskTexture', 'imageTexture /* maskTexture */'),
+        d => d.material._props[1].maskTexture.__expectedType__ = 'cc.SpriteFrame',
+    ]) {
+        const data = multi();
+        mutate(data);
+        assert.throws(() => selectPass(packet(data), feature), /sampler|texture/);
+    }
 });

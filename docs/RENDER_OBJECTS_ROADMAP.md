@@ -27,3 +27,11 @@ Camera V2 now captures nested shader chunks, per-pass RO_ numeric
 variants and one detail sampler. Use the Prism scene and paired
 pixel checks. RO2c remains for general property reflection, additional
 samplers and variant cache reuse before RO3 renderer feature ordering.
+
+## PH2e.4f.7 · RO2c.2a (2026-12-17)
+Prism now combines detailTexture with the panel PNG as maskTexture.
+Inspector derives up to four texture fields per pass from the Material.
+Stage checks the selected Effect properties, and redraw binds in name
+order. See docs/contracts/managed-game-camera-sprites-v1.md in both repos.
+Check actual_editor_camera_prism and sprite-material.test.mjs after changes.
+Next extend reflection to non-texture uniforms and reuse compiled programs.

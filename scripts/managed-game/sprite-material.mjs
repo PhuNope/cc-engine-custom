@@ -15,6 +15,14 @@ function fields(record, keys, label) {
         && Object.keys(record).every(k => keys.includes(k)), 'Unsupported ' + label);
 }
 
+function samplerNames(record) {
+    assert.ok(record && typeof record === 'object' && !Array.isArray(record), 'Invalid sampler map');
+    const names = Object.keys(record).sort();
+    assert.ok(names.length <= 4 && names.every(name => name !== 'imageTexture'
+        && /^[a-z][a-zA-Z0-9]{0,40}Texture$/.test(name)), 'Invalid Sprite sampler names or count');
+    return names;
+}
+
 function readMaterial(text, id) {
     const m = JSON.parse(text);
     fields(m, ['__type__', '_name', '_objFlags', '_native', '_effectAsset', '_techIdx', '_defines', '_props'], 'Material fields');
@@ -30,14 +38,14 @@ function readMaterial(text, id) {
         for (const defines of m._defines) variantDefines(defines);
     }
     const colors = m._props.map(props => {
-        fields(props, ['mainColor', 'detailTexture'], 'Material property');
-        if (Object.hasOwn(props, 'detailTexture')) {
-            const ref = props.detailTexture;
-            fields(ref, ['__uuid__', '__expectedType__'], 'Detail texture');
+        const { mainColor, ...textures } = props;
+        for (const name of samplerNames(textures)) {
+            const ref = textures[name];
+            fields(ref, ['__uuid__', '__expectedType__'], 'Material texture');
             assert.ok(typeof ref.__uuid__ === 'string' && uuid.test(ref.__uuid__)
-                && ref.__expectedType__ === 'cc.Texture2D', 'Invalid detail texture');
+                && ref.__expectedType__ === 'cc.Texture2D', 'Invalid Material texture');
         }
-        const c = props.mainColor;
+        const c = mainColor;
         fields(c, ['__type__', 'r', 'g', 'b', 'a'], 'mainColor');
         const rgba = [c.r, c.g, c.b, c.a];
         assert.ok(c.__type__ === 'cc.Color' && rgba.every(v => Number.isInteger(v) && v >= 0 && v <= 255),
@@ -47,7 +55,7 @@ function readMaterial(text, id) {
     return { technique: m._techIdx, colors, defines: m._defines, props: m._props };
 }
 
-function fragmentProgram(text, technique, index, count, chunks) {
+function fragmentProgram(text, technique, index, count, chunks, props) {
     const { metadata, programs } = extractEffectSource(Buffer.from(text));
     const meta = JSON.parse(metadata.source);
     fields(meta, ['techniques'], 'CCEffect metadata');
@@ -57,7 +65,7 @@ function fragmentProgram(text, technique, index, count, chunks) {
     assert.ok(list(selected.passes) && selected.passes.length === count && index < count,
         'Material pass index or property count mismatch');
     const pass = selected.passes[index];
-    fields(pass, ['vert', 'frag'], 'Sprite pass state');
+    fields(pass, ['vert', 'frag', 'properties'], 'Sprite pass state');
     assert.equal(pass.vert, 'sprite-vs:vert', 'Unsupported Sprite vertex program');
     const name = typeof pass.frag === 'string' && /^([a-zA-Z_][\w-]*):frag$/.exec(pass.frag)?.[1];
     const program = programs.find(p => p.id === name);
@@ -65,7 +73,19 @@ function fragmentProgram(text, technique, index, count, chunks) {
     const source = expandChunks(programs, program, chunks);
     assert.ok(/\bvec4\s+frag\s*\(\s*vec4\s+\w+\s*,\s*vec4\s+\w+\s*\)/.test(source),
         'Expected vec4 frag(vec4 source, vec4 mainColor)');
-    return source;
+    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+    // Existing single-detail Effects have no explicit property map.
+    const declarations = pass.properties === undefined
+        ? (/\bdetailTexture\b/.test(code) ? { detailTexture: { type: 'sampler2D' } } : {})
+        : pass.properties;
+    const names = samplerNames(declarations);
+    assert.deepEqual(names, Object.keys(props).filter(k => k !== 'mainColor').sort(), 'Effect sampler and Material mismatch');
+    for (const name of names) {
+        fields(declarations[name], ['type'], 'sampler metadata');
+        assert.equal(declarations[name].type, 'sampler2D', 'Unsupported sampler type');
+        assert.ok(new RegExp('\\b' + name + '\\b').test(code), 'Unused Material sampler ' + name);
+    }
+    return { body: source, samplers: names.map(name => ({ name, uuid: props[name].__uuid__ })) };
 }
 
 export function selectPass(bytes, feature) {
@@ -81,12 +101,11 @@ export function selectPass(bytes, feature) {
             'Invalid Material dependency ' + key);
     }
     const { technique, colors, defines, props } = readMaterial(data.material, data.effectUuid);
-    const body = fragmentProgram(data.effect, technique, data.passIndex, colors.length, data.chunks);
+    const { body, samplers } = fragmentProgram(data.effect, technique, data.passIndex, colors.length,
+        data.chunks, props[data.passIndex]);
     const source = variantDefines(defines?.[data.passIndex]) + body;
-    const detailUuid = props[data.passIndex].detailTexture?.__uuid__;
-    assert.equal(/\bdetailTexture\b/.test(body), Boolean(detailUuid), 'Detail sampler and Material mismatch');
-    const variant = variantKey(source, detailUuid);
-    return Buffer.from(JSON.stringify({ uuid: data.uuid, passIndex: data.passIndex, source, variant, detailUuid, color: colors[data.passIndex] }));
+    const variant = variantKey(source, samplers.map(s => s.name));
+    return Buffer.from(JSON.stringify({ uuid: data.uuid, passIndex: data.passIndex, source, variant, samplers, color: colors[data.passIndex] }));
 }
 
 export async function readProjectMaterial(path, feature) {

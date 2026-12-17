@@ -22,7 +22,7 @@ export function fragmentSource(project) {
 precision highp float;
 in vec2 uv;
 uniform sampler2D imageTexture;
-${project?.detailUuid ? 'uniform sampler2D detailTexture;' : ''}
+${(project?.samplers ?? []).map(s => 'uniform sampler2D ' + s.name + ';').join('\n')}
 in vec4 tint;
 out vec4 result;
 uniform int materialMode;
@@ -143,7 +143,7 @@ export function prepareSprite(cc, table, buffer, project = null) {
     if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
     const draws = spriteLayout(table);
     const ids = draws.map(draw => draw.uuid);
-    if (project?.detailUuid) ids.push(project.detailUuid);
+    for (const { uuid } of project?.samplers ?? []) ids.push(uuid);
     const sources = decodeTextures(new Uint8Array(buffer), ids);
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
@@ -219,19 +219,23 @@ export function withStencil(gl, mode, write, redraw) {
 }
 
 // Called inside withSpriteState. Unit zero stays active for Sprite batches.
-export function withDetail(gl, texture, sampler, redraw) {
-    gl.activeTexture(gl.TEXTURE1);
-    const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    const oldSampler = gl.getParameter(gl.SAMPLER_BINDING);
+export function withSamplers(gl, bindings, sampler, redraw) {
+    const saved = [];
     try {
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.bindSampler(1, sampler);
+        for (const { unit, texture } of bindings) {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            saved.push({ unit, texture: gl.getParameter(gl.TEXTURE_BINDING_2D), sampler: gl.getParameter(gl.SAMPLER_BINDING) });
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.bindSampler(unit, sampler);
+        }
         gl.activeTexture(gl.TEXTURE0);
-        redraw();
+        return redraw();
     } finally {
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, previous);
-        gl.bindSampler(1, oldSampler);
+        for (const previous of saved) {
+            gl.activeTexture(gl.TEXTURE0 + previous.unit);
+            gl.bindTexture(gl.TEXTURE_2D, previous.texture);
+            gl.bindSampler(previous.unit, previous.sampler);
+        }
         gl.activeTexture(gl.TEXTURE0);
     }
 }
@@ -243,8 +247,11 @@ function install(cc, scene, passes, frames, feature, project) {
     const batches = new Map(passes.map(({ kind, runs }) => [
         kind, runs.map(run => liveBatch(cc, scene, gl, run)),
     ]));
-    const detail = project?.detailUuid && frames.get(project.detailUuid)?.getGFXTexture()?.gpuTexture?.glTexture;
-    if (project?.detailUuid && (!detail || !gl.isTexture(detail))) throw Error('Missing Sprite detail texture');
+    const bindings = (project?.samplers ?? []).map(({ name, uuid }, i) => {
+        const texture = frames.get(uuid)?.getGFXTexture()?.gpuTexture?.glTexture;
+        if (!texture || !gl.isTexture(texture)) throw Error('Missing Sprite texture ' + name);
+        return { name, unit: i + 1, texture };
+    });
     const program = createProgram(gl, project), vao = gl.createVertexArray(), sampler = gl.createSampler();
     gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -285,21 +292,18 @@ function install(cc, scene, passes, frames, feature, project) {
         for (const batch of batches.get(kind)) draw(batch);
     };
     const write = () => submit('writer');
-    const detailUniform = detail && uniform('detailTexture');
+    for (const binding of bindings) binding.location = uniform(binding.name);
     const submitRedraw = () => {
-        if (detail) gl.uniform1i(detailUniform, 1);
+        for (const { location, unit } of bindings) gl.uniform1i(location, unit);
         submit('redraw');
     };
-    const redraw = () => {
-        if (detail) withDetail(gl, detail, sampler, submitRedraw);
-        else submitRedraw();
-    };
+    const redraw = bindings.length ? () => withSamplers(gl, bindings, sampler, submitRedraw) : submitRedraw;
     const pass = () => {
         gl.useProgram(program);
         gl.bindVertexArray(vao);
         gl.bindSampler(0, sampler);
         gl.uniform1i(image, 0);
-        if (detail) gl.uniform1i(detailUniform, 0);
+        for (const { location } of bindings) gl.uniform1i(location, 0);
         submit('base');
         if (!batches.has('redraw')) return;
         gl.uniform4fv(solid, rgba);
