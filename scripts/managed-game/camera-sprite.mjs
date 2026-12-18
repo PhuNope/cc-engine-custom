@@ -1,4 +1,5 @@
 import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, bindProjects, textureRuns } from './sprite-layout.mjs';
+import { assertSpriteTarget, compileSpriteResources } from './sprite-resources.mjs';
 
 // Dedicated instanced world pass. The authored cc.Sprite is a descriptor,
 // never a second Canvas draw. Camera and owner transforms stay live in Cocos.
@@ -216,6 +217,8 @@ export function prepareSprite(cc, table, buffer, project = null) {
     const device = cc.director.root.device;
     if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
     const draws = spriteLayout(table);
+    const groups = spriteGroups(draws, table[0]);
+    const resources = compileSpriteResources(groups);
     const ids = draws.map(draw => draw.uuid);
     for (const pass of projects) {
         for (const { uuid } of pass.samplers ?? []) ids.push(uuid);
@@ -223,7 +226,6 @@ export function prepareSprite(cc, table, buffer, project = null) {
     const sources = decodeTextures(new Uint8Array(buffer), ids);
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
-    const groups = spriteGroups(draws, table[0]);
     delete table[0].renderObjectsV1;
     delete table[0].renderObjectsV2;
     const descriptors = new Map();
@@ -243,7 +245,7 @@ export function prepareSprite(cc, table, buffer, project = null) {
             })),
         })),
     }));
-    return scene => install(cc, scene, prepared, frames, projects);
+    return scene => install(cc, scene, prepared, frames, projects, resources.target);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -338,7 +340,7 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, groups, frames, projects) {
+function install(cc, scene, groups, frames, projects, target) {
     const gl = cc.director.root.device.gl;
     const leases = [];
     let vao, sampler, render, disposed = false;
@@ -381,9 +383,13 @@ function install(cc, scene, groups, frames, projects) {
             });
             return makeRenderer(cc, camera, gl, batches, bindings, feature, material, lease, vao, sampler);
         });
-        const needsStencil = groups.some(group => group.feature?.stencil);
+        let width, height;
         const execute = () => {
-            if (needsStencil && !gl.getParameter(gl.STENCIL_BITS)) throw Error('Render Objects requires stencil');
+            if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
+                assertSpriteTarget(gl, target);
+                width = gl.drawingBufferWidth;
+                height = gl.drawingBufferHeight;
+            }
             gl.bindVertexArray(vao);
             gl.bindSampler(0, sampler);
             for (const command of commands) command();

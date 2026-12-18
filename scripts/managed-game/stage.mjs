@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
 import { readProjectMaterial } from './sprite-material.mjs';
-import { projectFeatures } from './sprite-layout.mjs';
+import { projectFeatures, spriteGroups, spriteLayout } from './sprite-layout.mjs';
+import { compileSpriteResources } from './sprite-resources.mjs';
 import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, hasRenderObjects, validateFeatures } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
@@ -161,7 +162,9 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
-    const features = projectFeatures(JSON.parse(scene)[0]);
+    const table = JSON.parse(scene);
+    if (uuids) compileSpriteResources(spriteGroups(spriteLayout(table), table[0]));
+    const features = projectFeatures(table[0]);
     const material = await readProjectMaterial(materialPath, features);
     if (material) {
         for (const pass of [JSON.parse(material.pass)].flat()) {
@@ -200,7 +203,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     }
     if (sprite) {
         await writeFile(resolve(assets, 'sprite.rgba'), sprite, { flag: 'wx' });
-        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs']) {
+        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs', 'sprite-resources.mjs']) {
             await writeFile(resolve(assets, file), await readFile(resolve(here, file)), { flag: 'wx' });
         }
     }

@@ -127,8 +127,9 @@ test('staging rejects wrong packet before compilation and seals the two-image in
     assert.deepEqual(await readFile(join(request.assets, 'sprite.rgba')), pair);
     assert.deepEqual(await readFile(join(request.assets, 'scene.json')), scene);
     assert.equal(JSON.parse(await readFile(join(request.assets, 'config.json'))).profile, STACK_PROFILE);
-    assert.deepEqual(await readFile(join(request.assets, 'sprite-layout.mjs')),
-        await readFile(new URL('./sprite-layout.mjs', import.meta.url)));
+    for (const name of ['sprite-layout.mjs', 'sprite-resources.mjs'])
+        assert.deepEqual(await readFile(join(request.assets, name)),
+            await readFile(new URL('./' + name, import.meta.url)));
 });
 
 const feature = { filter: 2, writer: 4, material: 1, color: [130, 255, 67, 255], stencil: 1 };
@@ -203,4 +204,20 @@ test('V2 validates disabled entries and rejects unsupported events, and profiles
     assert.throws(() => validateScene(bytes(table), SPRITE_PROFILE));
     table[0].renderObjectsV1 = feature;
     assert.throws(() => validateScene(bytes(table), STACK_PROFILE), /Ambiguous/);
+});
+
+test('compiled resource plan follows real sorted groups and skips disabled or zero-filter features', async () => {
+    const { compileSpriteResources } = await import('./sprite-resources.mjs');
+    const table = stack([[1]]);
+    table[11]._visibility = table[12]._layer = 6;
+    const inactive = { ...instance('disabled'), enabled: false };
+    const empty = instance('empty', { ...feature, filter: 0 });
+    const transparent = instance('unmasked', { ...feature, stencil: 0 }, 'beforeTransparent');
+    table[0].renderObjectsV2 = [inactive, empty, transparent];
+    const plan = () => compileSpriteResources(spriteGroups(spriteLayout(table), table[0]));
+    assert.deepEqual(plan().passes.map(p => p.kind), ['redraw', 'base']);
+    assert.equal(plan().target.stencilBits, 0);
+    table[0].renderObjectsV2.unshift(instance('mask', { ...feature, writer: 0, stencil: 2 }));
+    assert.deepEqual(plan().passes.map(p => p.stencil), ['none', 'none', 'clear-write-bit0', 'read-bit0']);
+    assert.equal(plan().target.stencilBits, 1);
 });

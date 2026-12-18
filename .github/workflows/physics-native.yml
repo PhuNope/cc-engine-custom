@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b4eabd397de4d5a3f2026653c7ced85b0581863b
+          ref: 132a6e78a846d1a93c49c10e4a84395872f653c8
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -377,7 +377,7 @@ jobs:
         run: bash scripts/managed-game/run-linux-owner-death-qualification.sh
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs scripts/managed-game/sprite-layout.test.mjs scripts/managed-game/sprite-material.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs scripts/managed-game/sprite-layout.test.mjs scripts/managed-game/sprite-material.test.mjs scripts/managed-game/sprite-resources.test.mjs
       - name: Actual OS anonymous pipe readiness EOF regression
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         run: python3 scripts/managed-game/readiness-output.os-pipe.test.py
@@ -687,7 +687,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b4eabd397de4d5a3f2026653c7ced85b0581863b
+          ref: 132a6e78a846d1a93c49c10e4a84395872f653c8
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -751,7 +751,7 @@ jobs:
           }
       - name: Managed game readiness, CDP startup and shutdown regressions
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
-        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs scripts/managed-game/sprite-layout.test.mjs scripts/managed-game/sprite-material.test.mjs
+        run: node --test scripts/managed-game/readiness-output.test.mjs scripts/managed-game/qualification-failure.test.mjs scripts/managed-game/open-game-page.test.mjs scripts/managed-game/child-shutdown.test.mjs scripts/managed-game/chromium-startup.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/camera-pilot.test.mjs scripts/managed-game/editor-pacing.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-sprite.test.mjs scripts/managed-game/sprite-layout.test.mjs scripts/managed-game/sprite-material.test.mjs scripts/managed-game/sprite-resources.test.mjs
       - name: Windows private temp contention error policy
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

@@ -46,11 +46,15 @@ async function checkPixels(t, probe, expected) {
     t.after(() => rm(root, { recursive: true, force: true }));
     const load = name => readFile(new URL(name, import.meta.url), 'utf8');
     const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
-    const source = (await load('./camera-sprite.mjs')).replace('./sprite-layout.mjs', moduleUrl(await load('./sprite-layout.mjs')));
+    const resourcesUrl = moduleUrl(await load('./sprite-resources.mjs'));
+    const source = (await load('./camera-sprite.mjs'))
+        .replace('./sprite-layout.mjs', moduleUrl(await load('./sprite-layout.mjs')))
+        .replace('./sprite-resources.mjs', resourcesUrl);
     const page = join(root, 'probe.html');
     await writeFile(page, `<!doctype html><body><script type="module">
         import * as api from "${moduleUrl(source)}";
-        try { document.body.textContent = (${probe})(api); }
+        import * as resources from "${resourcesUrl}";
+        try { document.body.textContent = (${probe})({ ...api, ...resources }); }
         catch (e) { document.body.textContent = String(e); }
         </script></body>`);
     const { stdout } = await promisify(execFile)(process.env.COCOS_TEST_CHROME, [
@@ -144,3 +148,30 @@ test('Chromium draws ordered features, isolates stencil and respects the base bo
         '0,0,255,255', '0,255,0,255', '255,255,0,255', '0,0,255,255', '0,0,255,255',
         '255,255,0,255', '20,40,60,255', '0,0,255,255',
     ].join('/')));
+
+function targetResources({ assertSpriteTarget, withSpriteState }) {
+    const context = stencil => document.createElement('canvas').getContext('webgl2', { stencil, depth: false });
+    const masked = { color: 'rgb8+', stencilBits: 1 }, unmasked = { color: 'rgb8+', stencilBits: 0 };
+    const noStencil = context(false);
+    const complete = noStencil.createFramebuffer();
+    noStencil.bindFramebuffer(noStencil.DRAW_FRAMEBUFFER, complete);
+    noStencil.colorMask(false, true, false, true);
+    noStencil.enable(noStencil.DEPTH_TEST);
+    let rejected = false;
+    try {
+        withSpriteState(noStencil, () => assertSpriteTarget(noStencil, masked));
+    } catch (error) {
+        rejected = /requires stencil/.test(error.message);
+    }
+    if (!rejected || noStencil.getParameter(noStencil.DRAW_FRAMEBUFFER_BINDING) !== complete
+        || noStencil.getParameter(noStencil.COLOR_WRITEMASK).join() !== 'false,true,false,true'
+        || !noStencil.isEnabled(noStencil.DEPTH_TEST)) throw Error('Target rejection failed to restore GL state');
+    withSpriteState(noStencil, () => assertSpriteTarget(noStencil, unmasked));
+    const withStencil = context(true);
+    withSpriteState(withStencil, () => assertSpriteTarget(withStencil, masked));
+    if (noStencil.getError() || withStencil.getError()) throw Error('Target capability probe caused a WebGL error');
+    return 'COLOR_AND_STENCIL_OK';
+}
+
+test('Chromium rejects an unavailable stencil attachment and restores bindings before Play', t =>
+    checkPixels(t, targetResources, 'COLOR_AND_STENCIL_OK'));
