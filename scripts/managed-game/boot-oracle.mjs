@@ -11,7 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
-import { spriteLayout, spritePasses, textureRuns } from './sprite-layout.mjs';
+import { spriteLayout, spriteGroups, projectFeature, textureRuns } from './sprite-layout.mjs';
 import { verifyMaterial } from './sprite-material.mjs';
 import { isSpriteProfile } from './sprite-source.mjs';
 import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
@@ -99,7 +99,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
             }
         }
-        const feature = JSON.parse(assets.get('/scene.json'))[0].renderObjectsV1;
+        const feature = projectFeature(JSON.parse(assets.get('/scene.json'))[0]);
         verifyMaterial(assets, feature);
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
         if (await stopRequested()) return;
@@ -213,7 +213,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             // and arguments, increment only after the original call returns.
             // No extra draw, synthetic frame, fake queue or production hook.
             const table = sprite && editorCI ? JSON.parse(assets.get('/scene.json')) : null;
-            const passes = table && spritePasses(spriteLayout(table), table[0].renderObjectsV1);
+            const passes = table && spriteGroups(spriteLayout(table), table[0]).flatMap(group => group.passes);
             const draws = passes?.flatMap(pass => pass.items);
             const install = '(async()=>{if(!(' + onPage + '))return false;const cc=await import('
                 + JSON.stringify(config.entry) + ');const root=cc.director.root,scene=cc.director.getScene();'

@@ -41,7 +41,7 @@ function sample({ acquireSpriteProgram, numericBindings }) {
     return pixels.join('/');
 }
 
-test('Chromium reuses a linked Sprite program for A/B/A and releases it at pagehide', async t => {
+async function checkPixels(t, probe, expected) {
     const root = await mkdtemp(join(tmpdir(), 'sprite-cache-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const load = name => readFile(new URL(name, import.meta.url), 'utf8');
@@ -50,7 +50,7 @@ test('Chromium reuses a linked Sprite program for A/B/A and releases it at pageh
     const page = join(root, 'probe.html');
     await writeFile(page, `<!doctype html><body><script type="module">
         import * as api from "${moduleUrl(source)}";
-        try { document.body.textContent = (${sample})(api); }
+        try { document.body.textContent = (${probe})(api); }
         catch (e) { document.body.textContent = String(e); }
         </script></body>`);
     const { stdout } = await promisify(execFile)(process.env.COCOS_TEST_CHROME, [
@@ -58,5 +58,73 @@ test('Chromium reuses a linked Sprite program for A/B/A and releases it at pageh
         '--disable-background-networking', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         ...(process.env.COCOS_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), pathToFileURL(page).href,
     ], { timeout: 45000 });
-    assert.match(stdout.slice(0, 512), /<body>200,100,50,255\/100,50,25,255\/200,100,50,255<\/body>/);
-});
+    assert.ok(stdout.includes('<body>' + expected + '</body>'), stdout.slice(0, 512));
+}
+
+test('Chromium reuses a linked Sprite program for A/B/A and releases it at pagehide', t =>
+    checkPixels(t, sample, '200,100,50,255/100,50,25,255/200,100,50,255'));
+
+// Minimal Cocos component adapters. Use the production packet decoder,
+// install callback, sorting, GL state scopes and real WebGL2 draw calls.
+function ordered({ prepareSprite }) {
+    const gl = document.createElement('canvas').getContext('webgl2', { stencil: true });
+    const uuid = '00000000-0000-0000-0000-000000000001';
+    const packet = new Uint8Array([...new TextEncoder().encode(uuid), 0,0,0,1,0,0,0,1, 10,20,30,255]);
+    let render;
+    const cc = {
+        gfx: { API: { WEBGL2: 1 } }, Director: {},
+        director: { root: { device: { gl, gfxAPI: 1 } }, on(_, fn) { render = fn; }, off() { render = null; } },
+        Mat4: class {
+            static multiply() {}
+            static toArray(target, _, offset) { target.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1], offset); }
+        },
+        Texture2D: class {
+            reset() { this.handle = gl.createTexture(); }
+            uploadData(bytes) {
+                gl.bindTexture(gl.TEXTURE_2D, this.handle);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+            }
+            destroy() { gl.deleteTexture(this.handle); }
+        },
+        SpriteFrame: class {
+            getGFXTexture() { return { gpuTexture: { glTexture: this.texture.handle } }; }
+            destroy() {}
+        },
+        Details: class {}, Sprite: class { get spriteFrame() { return this._spriteFrame; } },
+        deserialize(_, details) {
+            const sprite = new this.Sprite();
+            sprite.color = { r: 255, g: 255, b: 255, a: 255 };
+            Object.assign(details, { uuidList: [uuid], uuidObjList: [sprite], uuidPropList: ['_spriteFrame'] });
+            return sprite;
+        },
+    };
+    const scene = {
+        getComponentInChildren: () => ({ camera: {}, enabledInHierarchy: true, visibility: 1 }),
+        children: [{ activeInHierarchy: true, layer: 1,
+            getComponent: () => ({ width: 2, height: 2, anchorX: 0.5, anchorY: 0.5 }) }],
+    };
+    const draw = (renderObjectsV2, project) => {
+        const table = [{ renderObjectsV2 }, { _children: [{ __id__: 2 }] },
+            { _layer: 1, _components: [{ __id__: 3 }] }, { __type__: 'cc.Sprite', _spriteFrame: { __uuid__: uuid } }];
+        const dispose = prepareSprite(cc, table, packet.buffer, project)(scene);
+        render();
+        const pixel = new Uint8Array(4);
+        gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        dispose();
+        if (render || gl.getError() !== gl.NO_ERROR) throw Error('Stack cleanup failed');
+        return pixel.join(',');
+    };
+    const solid = (color, writer = 1) => ({ name: 'solid', enabled: true, event: 'afterTransparent',
+        settings: { color, filter: 1, writer, material: 1, stencil: 1 } });
+    const red = solid([255,0,0,255]), green = solid([0,255,0,255]);
+    const before = { ...red, event: 'beforeTransparent' };
+    const project = { uuid, passIndex: 0, color: [0,0,255,255],
+        source: 'vec4 frag(vec4 source, vec4 color) { return color; }' };
+    const blue = { ...green, settings: { ...green.settings, material: 3, materialUuid: uuid, passIndex: 0 } };
+    return [draw([red, green]), draw([green, red]), draw([green, before]), draw([before]),
+        draw([red, solid([0,0,255,255], 0)]), draw([blue, red, blue], project),
+        draw([blue, green], project)].join('/');
+}
+
+test('Chromium draws ordered features, isolates stencil and respects the base boundary', t =>
+    checkPixels(t, ordered, '0,255,0,255/255,0,0,255/0,255,0,255/10,20,30,255/255,0,0,255/0,0,255,255/0,255,0,255'));

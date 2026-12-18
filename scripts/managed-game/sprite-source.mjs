@@ -1,7 +1,7 @@
 // Only validated SpriteFrame reference objects may carry an external UUID.
 import assert from 'node:assert/strict';
 import { lstat, open } from 'node:fs/promises';
-import { MAX_PACKET, MAX_TEXTURES, MAX_SPRITES, decodeTextures, sortingKey } from './sprite-layout.mjs';
+import { projectFeature, MAX_PACKET, MAX_TEXTURES, MAX_SPRITES, decodeTextures, sortingKey } from './sprite-layout.mjs';
 
 export const SPRITE_PROFILE = 'managed-game-webgl-camera-sprite-v1';
 export const STACK_PROFILE = 'managed-game-webgl-camera-sprites-v1';
@@ -35,7 +35,7 @@ export function spriteSource(table, profile) {
         ids.add(index);
     }
     assert.ok(groups.size && groups.size <= MAX_SPRITES, 'Invalid Sprite count');
-    const stack = groups.size > 1 || ids.size > 2 || Object.hasOwn(table[0], "renderObjectsV1");
+    const stack = groups.size > 1 || ids.size > 2 || hasRenderObjects(table[0]);
     assert.equal(stack, profile === STACK_PROFILE, 'Wrong Sprite profile');
     for (const [id, group] of groups) {
         const owner = table[id], sprite = table[group.get('cc.Sprite')], ui = table[group.get('cc.UITransform')];
@@ -104,4 +104,33 @@ export function validateRenderObjects(feature) {
         && uint(feature.material, 3) && uint(feature.stencil, 2)
         && Array.isArray(feature.color) && feature.color.length === 4
         && feature.color.every(x => uint(x, 255)), 'Invalid Render Objects descriptor');
+}
+
+export function hasRenderObjects(asset) {
+    return Object.hasOwn(asset, 'renderObjectsV1') || Object.hasOwn(asset, 'renderObjectsV2');
+}
+
+export function validateFeatures(asset) {
+    if (Object.hasOwn(asset, 'renderObjectsV1')) {
+        assert.ok(!Object.hasOwn(asset, 'renderObjectsV2'), 'Ambiguous Render Objects versions');
+        return validateRenderObjects(asset.renderObjectsV1);
+    }
+    const entries = asset.renderObjectsV2;
+    assert.ok(Array.isArray(entries) && entries.length <= 16, 'Invalid Render Objects list');
+    for (const entry of entries) {
+        assert.ok(entry && Object.keys(entry).length === 4
+            && typeof entry.name === 'string' && entry.name.trim() && entry.name.length <= 64
+            && typeof entry.enabled === 'boolean'
+            && ['beforeTransparent', 'afterTransparent'].includes(entry.event),
+        'Invalid Render Objects instance');
+        validateRenderObjects(entry.settings);
+    }
+    // The current sealed packet can carry one project Material/pass pair.
+    const project = projectFeature(asset);
+    for (const { enabled, settings } of entries) {
+        if (enabled && settings.material === 3) {
+            assert.ok(settings.materialUuid === project.materialUuid && settings.passIndex === project.passIndex,
+                'Render Objects requires a single active project Material/pass');
+        }
+    }
 }

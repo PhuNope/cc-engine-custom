@@ -981,3 +981,9 @@ program reuse across draws with different materials remains RO2c.3.
 Implemented context-local Sprite shader sharing and idle LRU eviction.
 See SPRITE_PROGRAM_CACHE.md. RO3 is next for ordered feature instances,
 per-feature material leases, validation and Editor undo/redo.
+
+## PH2e.4f.10 · RO3a (2026-12-18)
+Engine accepts ordered renderObjectsV2 Sprite features before and after
+the base pass. Verified WebGL2 order, program switching and stencil
+isolation. RO3 remains open. Next implement Editor authoring and export
+per RENDER_OBJECTS_ROADMAP.md. Existing V1 snapshots remain valid.

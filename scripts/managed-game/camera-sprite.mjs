@@ -1,4 +1,4 @@
-import { MAX_INSTANCES, decodeTextures, spriteLayout, spritePasses, textureRuns } from './sprite-layout.mjs';
+import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, projectFeature, textureRuns } from './sprite-layout.mjs';
 
 // Dedicated instanced world pass. The authored cc.Sprite is a descriptor,
 // never a second Canvas draw. Camera and owner transforms stay live in Cocos.
@@ -212,7 +212,7 @@ function upload(cc, { width, height, pixels }) {
 }
 
 export function prepareSprite(cc, table, buffer, project = null) {
-    const feature = table[0].renderObjectsV1;
+    const feature = projectFeature(table[0]);
     if ((feature?.material === 3) !== Boolean(project)
         || (project && (project.uuid !== feature.materialUuid || project.passIndex !== feature.passIndex))) {
         throw new Error('Sprite Material binding mismatch');
@@ -225,20 +225,25 @@ export function prepareSprite(cc, table, buffer, project = null) {
     const sources = decodeTextures(new Uint8Array(buffer), ids);
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
+    const groups = spriteGroups(draws, table[0]);
     delete table[0].renderObjectsV1;
+    delete table[0].renderObjectsV2;
     const descriptors = new Map();
     for (const draw of draws) {
         draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
         descriptors.set(draw, bindDescriptor(cc, draw, frames.get(draw.uuid)));
     }
-    const passes = spritePasses(draws, feature).map(({ kind, items }) => ({
-        kind,
-        runs: textureRuns(items).map(run => ({
-            frame: frames.get(run.uuid),
-            descriptors: run.items.map(draw => descriptors.get(draw)),
+    const prepared = groups.map(({ feature, passes }) => ({
+        feature,
+        passes: passes.map(({ kind, items }) => ({
+            kind,
+            runs: textureRuns(items).map(run => ({
+                frame: frames.get(run.uuid),
+                descriptors: run.items.map(draw => descriptors.get(draw)),
+            })),
         })),
     }));
-    return scene => install(cc, scene, passes, frames, feature, project);
+    return scene => install(cc, scene, prepared, frames, project);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -333,26 +338,17 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, passes, frames, feature, project) {
-    const camera = scene.getComponentInChildren(cc.Camera);
-    if (!camera?.camera) throw new Error('Missing Sprite Camera');
+function install(cc, scene, groups, frames, project) {
     const gl = cc.director.root.device.gl;
-    const batches = new Map(passes.map(({ kind, runs }) => [
-        kind, runs.map(run => liveBatch(cc, scene, gl, run)),
-    ]));
-    const bindings = (project?.samplers ?? []).map(({ name, uuid }, i) => {
-        const texture = frames.get(uuid)?.getGFXTexture()?.gpuTexture?.glTexture;
-        if (!texture || !gl.isTexture(texture)) throw Error('Missing Sprite texture ' + name);
-        return { name, unit: i + 1, texture };
-    });
-    let lease, vao, sampler, render, disposed = false;
+    const leases = [];
+    let vao, sampler, render, disposed = false;
     const dispose = () => {
         if (disposed) return;
         disposed = true;
         globalThis.removeEventListener('pagehide', dispose);
         gl.canvas.removeEventListener('webglcontextlost', dispose);
         if (render) cc.director.off(cc.Director.EVENT_AFTER_RENDER, render);
-        lease?.release();
+        for (const lease of leases) lease.release();
         if (sampler) gl.deleteSampler(sampler);
         if (vao) gl.deleteVertexArray(vao);
         for (const frame of frames.values()) {
@@ -361,13 +357,41 @@ function install(cc, scene, passes, frames, feature, project) {
         }
     };
     try {
-        lease = acquireSpriteProgram(gl, project);
+        const camera = scene.getComponentInChildren(cc.Camera);
+        if (!camera?.camera) throw new Error('Missing Sprite Camera');
         vao = gl.createVertexArray();
         sampler = gl.createSampler();
         if (!vao || !sampler) throw Error('Sprite draw resource allocation');
         gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        render = makeRenderer(cc, camera, gl, batches, bindings, feature, project, lease, vao, sampler);
+        // Preserve eager link diagnostics even for a zero-match project filter.
+        if (project && !groups.some(group => group.feature?.material === 3)) {
+            acquireSpriteProgram(gl, project).release();
+        }
+        const commands = groups.map(({ feature, passes }) => {
+            const material = feature?.material === 3 ? project : null;
+            const lease = acquireSpriteProgram(gl, material);
+            leases.push(lease);
+            const batches = new Map(passes.map(({ kind, runs }) => [
+                kind, runs.map(run => liveBatch(cc, scene, gl, run)),
+            ]));
+            const bindings = (material?.samplers ?? []).map(({ name, uuid }, i) => {
+                const texture = frames.get(uuid)?.getGFXTexture()?.gpuTexture?.glTexture;
+                if (!texture || !gl.isTexture(texture)) throw Error('Missing Sprite texture ' + name);
+                return { name, unit: i + 1, texture };
+            });
+            return makeRenderer(cc, camera, gl, batches, bindings, feature, material, lease, vao, sampler);
+        });
+        const needsStencil = groups.some(group => group.feature?.stencil);
+        const execute = () => {
+            if (needsStencil && !gl.getParameter(gl.STENCIL_BITS)) throw Error('Render Objects requires stencil');
+            gl.bindVertexArray(vao);
+            gl.bindSampler(0, sampler);
+            for (const command of commands) command();
+        };
+        render = () => {
+            if (camera.enabledInHierarchy) withSpriteState(gl, execute);
+        };
         cc.director.on(cc.Director.EVENT_AFTER_RENDER, render);
         globalThis.addEventListener('pagehide', dispose, { once: true });
         gl.canvas.addEventListener('webglcontextlost', dispose, { once: true });
@@ -423,19 +447,13 @@ function makeRenderer(cc, camera, gl, batches, bindings, feature, project, { pro
         submit('redraw');
     };
     const redraw = bindings.length ? () => withSamplers(gl, bindings, sampler, submitRedraw) : submitRedraw;
-    const pass = () => {
+    return () => {
         gl.useProgram(program);
-        gl.bindVertexArray(vao);
-        gl.bindSampler(0, sampler);
         gl.uniform1i(image, 0);
+        if (!feature) return submit('base');
         for (const { location } of bindings) gl.uniform1i(location, 0);
-        submit('base');
-        if (!batches.has('redraw')) return;
         gl.uniform4fv(solid, rgba);
         if (feature.stencil) withStencil(gl, feature.stencil, write, redraw);
         else redraw();
-    };
-    return () => {
-        if (camera.enabledInHierarchy) withSpriteState(gl, pass);
     };
 }

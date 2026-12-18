@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
 import { readProjectMaterial } from './sprite-material.mjs';
-import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, validateRenderObjects } from './sprite-source.mjs';
+import { projectFeature } from './sprite-layout.mjs';
+import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, hasRenderObjects, validateFeatures } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
 const require = createRequire(resolve(engine, 'package.json'));
@@ -27,9 +28,9 @@ export function validateScene(bytes, profile = PROFILE) {
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
-    if (Object.hasOwn(table[0], "renderObjectsV1")) {
+    if (hasRenderObjects(table[0])) {
         check(profile === STACK_PROFILE, "Render Objects requires Sprite stack");
-        validateRenderObjects(table[0].renderObjectsV1);
+        validateFeatures(table[0]);
     }
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
     const spriteRecords = new Set(Array.from(sprite?.ids ?? [], id => table[id]));
@@ -160,7 +161,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
-    const feature = JSON.parse(scene)[0].renderObjectsV1;
+    const feature = projectFeature(JSON.parse(scene)[0]);
     const material = await readProjectMaterial(materialPath, feature);
     if (material) for (const { uuid } of JSON.parse(material.pass).samplers) uuids.push(uuid);
     const sprite = uuids ? await readSprite(spritePath, uuids) : undefined;

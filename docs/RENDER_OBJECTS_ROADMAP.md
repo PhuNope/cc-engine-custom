@@ -50,3 +50,11 @@ across compatible users on one WebGL2 context. Per-material values stay
 local. See [program ownership](SPRITE_PROGRAM_CACHE.md). The current
 single-feature Play path still has one material. RO3 should retain one
 lease per installed feature and release on removal or renderer teardown.
+
+### RO3a · 2026-12-18
+
+Engine stack scheduling landed for the two world Sprite transparent
+boundaries. See [the snapshot contract](contracts/managed-game-camera-sprites-v1.md).
+RO3b should author and export the list in Editor with undo, reorder,
+duplicate and paired Play coverage. Renderer assets, multiple project
+passes, other pipeline events and explicit resource dependencies remain open.

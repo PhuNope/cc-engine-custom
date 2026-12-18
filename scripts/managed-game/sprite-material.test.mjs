@@ -106,6 +106,9 @@ test('stage fails before compilation on missing or changed material, then seals 
     await writeFile(request.materialPath, packet(fixture(), 0));
     await assert.rejects(stageGame(request, unexpected), /selection mismatch/);
     const selected = packet(multi());
+    delete table[0].renderObjectsV1;
+    table[0].renderObjectsV2 = ["A", "B"].map(name => ({ name, enabled: true, event: "afterTransparent", settings: feature }));
+    await writeFile(request.scenePath, JSON.stringify(table));
     await writeFile(request.materialPath, selected);
     await assert.rejects(stageGame(request, unexpected), /Sprite/);
     const extra = Buffer.concat([Buffer.from(uuid), Buffer.from([0,0,0,1,0,0,0,1,1,2,3,255])]);

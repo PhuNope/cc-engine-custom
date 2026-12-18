@@ -1091,3 +1091,17 @@ A/B/A pixel test in the Linux managed-game-stage job and the paired
 actual_editor_camera_prism checks. Unit tests cover context loss, LRU,
 failed links and overlapping users. Next is RO3. Keep renderer-specific
 state outside the cache. No automatic recovery or cross-Play reuse.
+
+## PH2e.4f.10 · RO3a (2026-12-18)
+Engine only. Editor ee785bd still emits V1. Read the RO3a section in
+contracts/managed-game-camera-sprites-v1.md before adding the Editor
+list, history and Play export. The stage accepts one shared active
+project Material/pass pair. Use spriteGroups for both draw submission
+and the boot oracle. Keep writer/redraw pairs atomic and base unique.
+
+Local Node 24 run from scripts/managed-game covered all non-actual
+*.test.mjs files and sprite-cache.actual.test.mjs with COCOS_TEST_CHROME
+pointing to Chrome Headless Shell 131 (SwiftShader). 83 passed, one
+delegated cgroup test skipped. The new pixel test uses component
+adapters and production WebGL2 rendering. Full Editor Play and paired
+actual_editor_camera_prism remain unverified here. No tag or release.

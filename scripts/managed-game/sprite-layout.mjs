@@ -71,12 +71,40 @@ export function decodeTextures(bytes, references) {
 // Select only from the sorted list. Layer membership is frozen in the
 // snapshot. Live active and visibility checks still apply to every pass.
 export function spritePasses(draws, feature) {
-    const passes = [{ kind: 'base', items: draws }];
-    if (!feature) return passes;
+    return spriteGroups(draws, { renderObjectsV1: feature }).flatMap(group => group.passes);
+}
+
+function featurePasses(draws, feature) {
+    const passes = [];
     const select = mask => draws.filter(draw => (draw.owner._layer & mask) !== 0);
     const items = select(feature.filter);
     if (!items.length) return passes;
     if (feature.stencil) passes.push({ kind: 'writer', items: select(feature.writer) });
     passes.push({ kind: 'redraw', items });
     return passes;
+}
+
+// V1 is the existing single after-transparent descriptor. V2 events
+// surround only the world Sprite pass, inside the Camera V2 hook.
+function activeFeatures(asset) {
+    if (asset.renderObjectsV2) return asset.renderObjectsV2.filter(entry => entry.enabled);
+    return asset.renderObjectsV1
+        ? [{ event: 'afterTransparent', settings: asset.renderObjectsV1 }] : [];
+}
+
+export function projectFeature(asset) {
+    return activeFeatures(asset).find(entry => entry.settings.material === 3)?.settings;
+}
+
+export function spriteGroups(draws, asset) {
+    const features = activeFeatures(asset);
+    const at = event => features.filter(entry => entry.event === event).flatMap(({ settings }) => {
+        const passes = featurePasses(draws, settings);
+        return passes.length ? [{ feature: settings, passes }] : [];
+    });
+    return [
+        ...at('beforeTransparent'),
+        { passes: [{ kind: 'base', items: draws }] },
+        ...at('afterTransparent'),
+    ];
 }
