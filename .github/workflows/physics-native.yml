@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 16090cf9840a337a300d4f9f85f0763407d38ad0
+          ref: 4cf62d7a7069b00f017b207dcd486b16194e153a
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -687,7 +687,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 16090cf9840a337a300d4f9f85f0763407d38ad0
+          ref: 4cf62d7a7069b00f017b207dcd486b16194e153a
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools

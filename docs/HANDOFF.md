@@ -1130,3 +1130,12 @@ Advance only the two managed-game Editor pins: the former pin predates
 the ordered Material stack contract. Keep the WASM/physics Editor pin.
 Run the exact ordered and mixed-Material EditorApp cases through their
 platform-specific runners. No runtime contract changes and no release.
+
+## Ordered Features · Pilot detection follow-up (2026-12-18)
+
+Managed-game Windows and Linux now target the Editor revision that
+subtracts the Pilot-off Game View pixels in the input test. In run
+50226833069, Mixed Material Stack passed on both; the Ordered Features
+tests failed because static Coral matched the orange predicate.
+Keep the exact same Windows/Linux qualification steps and mirrored
+contract. No runtime, WASM/physics pin or publication changes.
