@@ -15,7 +15,7 @@ void main() {
     vec4 bounds = geometry[gl_InstanceID];
     gl_Position = clipFromLocal[gl_InstanceID] * vec4((corner - bounds.zw) * bounds.xy, 0., 1.);
 }`;
-// One program per session. The selected fragment is called only on
+// The selected fragment is called only on
 // the filtered redraw, never by the base pass or stencil writer.
 export function fragmentSource(project) {
     return `#version 300 es
@@ -46,12 +46,13 @@ void main() {
 }`;
 }
 
-function createProgram(gl, project) {
-    const fragment = fragmentSource(project);
+function createProgram(gl, fragment) {
     const program = gl.createProgram();
+    if (!program) throw Error('Sprite program allocation');
     try {
         for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
             const shader = gl.createShader(kind);
+            if (!shader) throw Error('Sprite shader allocation');
             try {
                 gl.shaderSource(shader, source);
                 gl.compileShader(shader);
@@ -66,6 +67,82 @@ function createProgram(gl, project) {
         gl.deleteProgram(program);
         throw error;
     }
+}
+
+// The vertex stage is constant for this module. Key by the exact compiled
+// fragment, including its generated interface, never by asset identity.
+const contexts = new WeakMap();
+const MAX_IDLE_PROGRAMS = 16;
+
+class SpritePrograms {
+    entries = new Map();
+    idle = new Map();
+
+    constructor(gl) {
+        this.gl = gl;
+        const lost = () => close(true);
+        const hide = () => close(false);
+        const close = invalid => {
+            gl.canvas?.removeEventListener('webglcontextlost', lost);
+            globalThis.removeEventListener?.('pagehide', hide);
+            contexts.delete(gl);
+            for (const entry of this.entries.values()) {
+                entry.invalid = invalid;
+                if (!invalid && !entry.users) gl.deleteProgram(entry.program);
+            }
+            this.entries.clear();
+            this.idle.clear();
+        };
+        gl.canvas?.addEventListener('webglcontextlost', lost);
+        globalThis.addEventListener?.('pagehide', hide);
+    }
+
+    acquire(fragment) {
+        let entry = this.entries.get(fragment);
+        if (!entry) {
+            const program = createProgram(this.gl, fragment);
+            const locations = new Map();
+            const uniform = name => {
+                if (!locations.has(name)) locations.set(name, this.gl.getUniformLocation(program, name));
+                return locations.get(name);
+            };
+            entry = { program, uniform, users: 0, invalid: false };
+            this.entries.set(fragment, entry);
+        }
+        this.idle.delete(fragment);
+        entry.users++;
+        let released = false;
+        return {
+            program: entry.program,
+            uniform: entry.uniform,
+            release: () => {
+                if (released) return;
+                released = true;
+                if (--entry.users || entry.invalid) return;
+                if (!this.entries.has(fragment)) {
+                    this.gl.deleteProgram(entry.program);
+                    return;
+                }
+                this.idle.set(fragment, entry);
+                if (this.idle.size > MAX_IDLE_PROGRAMS) {
+                    const [oldest, unused] = this.idle.entries().next().value;
+                    this.idle.delete(oldest);
+                    this.entries.delete(oldest);
+                    this.gl.deleteProgram(unused.program);
+                }
+            },
+        };
+    }
+}
+
+export function acquireSpriteProgram(gl, project) {
+    if (gl.isContextLost()) throw Error('Sprite context lost');
+    let cache = contexts.get(gl);
+    if (!cache) {
+        cache = new SpritePrograms(gl);
+        contexts.set(gl, cache);
+    }
+    return cache.acquire(fragmentSource(project));
 }
 
 // The Engine maintains a GL state cache. Restore the actual values even on
@@ -242,9 +319,9 @@ export function withSamplers(gl, bindings, sampler, redraw) {
 }
 
 // Resolve locations once per linked program, outside the frame loop.
-export function numericBindings(gl, program, uniforms = []) {
+export function numericBindings(gl, program, uniforms = [], lookup = name => gl.getUniformLocation(program, name)) {
     const setters = uniforms.map(({ name, type, value }) => {
-        const location = gl.getUniformLocation(program, name);
+        const location = lookup(name);
         switch (type) {
         case 'float': return () => gl.uniform1f(location, value);
         case 'vec2': return () => gl.uniform2fv(location, value);
@@ -268,13 +345,43 @@ function install(cc, scene, passes, frames, feature, project) {
         if (!texture || !gl.isTexture(texture)) throw Error('Missing Sprite texture ' + name);
         return { name, unit: i + 1, texture };
     });
-    const program = createProgram(gl, project), vao = gl.createVertexArray(), sampler = gl.createSampler();
-    gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    let lease, vao, sampler, render, disposed = false;
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        globalThis.removeEventListener('pagehide', dispose);
+        gl.canvas.removeEventListener('webglcontextlost', dispose);
+        if (render) cc.director.off(cc.Director.EVENT_AFTER_RENDER, render);
+        lease?.release();
+        if (sampler) gl.deleteSampler(sampler);
+        if (vao) gl.deleteVertexArray(vao);
+        for (const frame of frames.values()) {
+            frame.texture.destroy();
+            frame.destroy();
+        }
+    };
+    try {
+        lease = acquireSpriteProgram(gl, project);
+        vao = gl.createVertexArray();
+        sampler = gl.createSampler();
+        if (!vao || !sampler) throw Error('Sprite draw resource allocation');
+        gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        render = makeRenderer(cc, camera, gl, batches, bindings, feature, project, lease, vao, sampler);
+        cc.director.on(cc.Director.EVENT_AFTER_RENDER, render);
+        globalThis.addEventListener('pagehide', dispose, { once: true });
+        gl.canvas.addEventListener('webglcontextlost', dispose, { once: true });
+        return dispose;
+    } catch (error) {
+        dispose();
+        throw error;
+    }
+}
+
+function makeRenderer(cc, camera, gl, batches, bindings, feature, project, { program, uniform }, vao, sampler) {
     const matrix = new cc.Mat4();
     const matrices = new Float32Array(MAX_INSTANCES * 16);
     const geometry = new Float32Array(MAX_INSTANCES * 4), colors = new Float32Array(MAX_INSTANCES * 4);
-    const uniform = name => gl.getUniformLocation(program, name);
     const mvp = uniform('clipFromLocal[0]'), bounds = uniform('geometry[0]');
     const tint = uniform('colors[0]'), image = uniform('imageTexture');
     const material = uniform('materialMode'), solid = uniform('solidColor');
@@ -309,7 +416,7 @@ function install(cc, scene, passes, frames, feature, project) {
     };
     const write = () => submit('writer');
     for (const binding of bindings) binding.location = uniform(binding.name);
-    const bindNumbers = numericBindings(gl, program, project?.uniforms);
+    const bindNumbers = numericBindings(gl, program, project?.uniforms, uniform);
     const submitRedraw = () => {
         bindNumbers();
         for (const { location, unit } of bindings) gl.uniform1i(location, unit);
@@ -328,18 +435,7 @@ function install(cc, scene, passes, frames, feature, project) {
         if (feature.stencil) withStencil(gl, feature.stencil, write, redraw);
         else redraw();
     };
-    const render = () => {
+    return () => {
         if (camera.enabledInHierarchy) withSpriteState(gl, pass);
     };
-    cc.director.on(cc.Director.EVENT_AFTER_RENDER, render);
-    addEventListener('pagehide', () => {
-        cc.director.off(cc.Director.EVENT_AFTER_RENDER, render);
-        gl.deleteSampler(sampler);
-        gl.deleteVertexArray(vao);
-        gl.deleteProgram(program);
-        for (const frame of frames.values()) {
-            frame.texture.destroy();
-            frame.destroy();
-        }
-    }, { once: true });
 }

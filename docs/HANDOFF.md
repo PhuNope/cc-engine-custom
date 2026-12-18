@@ -1083,3 +1083,11 @@ the other half stays unchanged. Check actual_editor_camera_prism with
 default values. The stage keeps values out of the shader key. Linked
 program reuse across draws with different materials remains RO2c.3.
 Paired Editor ee785bdd0cdc50ec5d99214b220240ad957b0394 supplies the uniform test fixture.
+
+## PH2e.4f.9 · RO2c.3 (2026-12-18)
+Engine only. The Editor pin ee785bd and packet formats stay unchanged.
+Read SPRITE_PROGRAM_CACHE.md and camera-sprite.mjs. Check the Chromium
+A/B/A pixel test in the Linux managed-game-stage job and the paired
+actual_editor_camera_prism checks. Unit tests cover context loss, LRU,
+failed links and overlapping users. Next is RO3. Keep renderer-specific
+state outside the cache. No automatic recovery or cross-Play reuse.

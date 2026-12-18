@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
 import { SPRITE_PROFILE } from './sprite-source.mjs';
-import { unpack, withSpriteState, withStencil, withSamplers } from './camera-sprite.mjs';
+import { acquireSpriteProgram, numericBindings, unpack, withSpriteState, withStencil, withSamplers } from './camera-sprite.mjs';
 
 const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
 const ref = __id__ => ({ __id__ });
@@ -151,4 +151,95 @@ test('Material samplers restore both units and return to the Sprite unit on fail
     }), /draw aborted/);
     assert.equal(unit, 0);
     assert.deepEqual(units, [{ texture: 'base' }, { texture: 'previous', sampler: 'old' }, { texture: 'another', sampler: null }]);
+});
+
+function shaderDevice() {
+    const gl = {
+        canvas: new EventTarget(), lost: false, builds: 0, links: 0, locations: 0, deleted: [], numbers: [],
+        isContextLost() { return this.lost; },
+        createProgram() { return { id: ++this.builds }; },
+        createShader() { return {}; },
+        shaderSource() {}, compileShader() {}, attachShader() {}, deleteShader() {},
+        getShaderParameter() { return !this.compileError; },
+        getProgramParameter() { return !this.linkError; },
+        linkProgram() { this.links++; },
+        deleteProgram(p) { this.deleted.push(p.id); },
+        getUniformLocation(p, key) { this.locations++; return key === 'unused' ? null : [p.id, key]; },
+        uniform1f(location, n) { this.numbers.push([location, n]); },
+    };
+    return gl;
+}
+
+function material(gain, variant = 1) {
+    return {
+        uuid: 'material-' + gain, variant: 'same-untrusted-hint',
+        source: '#define RO_FLIP ' + variant + '\nvec4 frag(vec4 a, vec4 b) { return a * uGain; }',
+        uniforms: [{ name: 'uGain', type: 'float', value: gain }],
+        samplers: [{ name: 'maskTexture', uuid: 'texture-' + gain }],
+    };
+}
+
+test('compatible Sprite materials share a link and locations but upload independent values', () => {
+    const gl = shaderDevice();
+    const a = acquireSpriteProgram(gl, material(1));
+    const b = acquireSpriteProgram(gl, material(0.5));
+    assert.equal(a.program, b.program);
+    const first = numericBindings(gl, a.program, material(1).uniforms, a.uniform);
+    const second = numericBindings(gl, b.program, material(0.5).uniforms, b.uniform);
+    first(); second(); first();
+    assert.deepEqual(gl.numbers, [1, 0.5, 1].map(n => [[1, 'uGain'], n]));
+    assert.equal(a.uniform('unused'), null);
+    assert.equal(b.uniform('unused'), null);
+    assert.equal(gl.locations, 2);
+    a.release(); a.release(); b.release();
+    const again = acquireSpriteProgram(gl, material(2));
+    assert.equal(again.program, a.program);
+    assert.equal(gl.links, 1);
+    again.release();
+});
+
+test('distinct contexts, defines and uniform layouts cannot alias even with identical variant hints', () => {
+    const gl = shaderDevice();
+    const materials = [material(1), material(1, 0), { ...material(1), samplers: [] },
+        { ...material(1), uniforms: [{ name: 'uGain', type: 'vec4' }] }];
+    const leases = materials.map(m => acquireSpriteProgram(gl, m));
+    const other = acquireSpriteProgram(shaderDevice(), materials[0]);
+    assert.notEqual(other.program, leases[0].program);
+    assert.equal(new Set(leases.map(l => l.program)).size, 4);
+    for (const lease of [...leases, other]) lease.release();
+});
+
+test('idle LRU refreshes hits, protects active owners and drops stale programs on context loss', () => {
+    const gl = shaderDevice();
+    const acquire = i => acquireSpriteProgram(gl, material(1, i));
+    const active = acquire(99);
+    const shared = acquire(99);
+    active.release(); active.release();
+    for (let i = 0; i < 16; i++) acquire(i).release();
+    acquire(0).release();
+    acquire(16).release();
+    assert.deepEqual(gl.deleted, [3]);
+    assert.equal(gl.links, 18);
+    gl.lost = true;
+    gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+    assert.throws(() => acquire(0), /context lost/);
+    gl.lost = false;
+    const restored = acquire(99);
+    assert.notEqual(restored.program, shared.program);
+    shared.release(); restored.release();
+    assert.deepEqual(gl.deleted, [3]);
+});
+
+test('failed compile and link are cleaned up and never returned by the cache', () => {
+    const gl = shaderDevice();
+    gl.compileError = true;
+    assert.throws(() => acquireSpriteProgram(gl), /compilation/);
+    gl.compileError = false;
+    gl.linkError = true;
+    assert.throws(() => acquireSpriteProgram(gl), /link/);
+    gl.linkError = false;
+    const lease = acquireSpriteProgram(gl);
+    assert.deepEqual(gl.deleted, [1, 2]);
+    assert.equal(lease.program.id, 3);
+    lease.release();
 });

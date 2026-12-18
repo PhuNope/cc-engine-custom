@@ -43,3 +43,10 @@ Test Pass 1 with uGain at 0.5 and restart Play. The filtered half darkens,
 the other half stays unchanged. Check actual_editor_camera_prism with
 default values. The stage keeps values out of the shader key. Linked
 program reuse across draws with different materials remains RO2c.3.
+
+## PH2e.4f.9 · RO2c.3 (2026-12-18)
+Camera V2 now shares a linked Sprite program and uniform locations
+across compatible users on one WebGL2 context. Per-material values stay
+local. See [program ownership](SPRITE_PROGRAM_CACHE.md). The current
+single-feature Play path still has one material. RO3 should retain one
+lease per installed feature and release on removal or renderer teardown.

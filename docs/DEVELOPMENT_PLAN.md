@@ -976,3 +976,8 @@ Test Pass 1 with uGain at 0.5 and restart Play. The filtered half darkens,
 the other half stays unchanged. Check actual_editor_camera_prism with
 default values. The stage keeps values out of the shader key. Linked
 program reuse across draws with different materials remains RO2c.3.
+
+## PH2e.4f.9 · RO2c.3 (2026-12-18)
+Implemented context-local Sprite shader sharing and idle LRU eviction.
+See SPRITE_PROGRAM_CACHE.md. RO3 is next for ordered feature instances,
+per-feature material leases, validation and Editor undo/redo.
