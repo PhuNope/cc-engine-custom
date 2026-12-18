@@ -1123,3 +1123,10 @@ bindings, event reordering and detached packet mutations. The Editor
 paired_material_stack_matches_engine_stage test supplies the Rust
 packets with a stub compiler. Full live Editor Play is pending.
 No tag or release.
+
+## RO3c · Editor/Engine Play qualification (2026-12-18)
+
+Advance only the two managed-game Editor pins: the former pin predates
+the ordered Material stack contract. Keep the WASM/physics Editor pin.
+Run the exact ordered and mixed-Material EditorApp cases through their
+platform-specific runners. No runtime contract changes and no release.

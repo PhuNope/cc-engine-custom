@@ -20,6 +20,8 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_objects',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material',
+    'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_features',
+    'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material_stack',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close',
     'infrastructure::game_windows_job::owner_death::actual_camera_job_drains_after_rust_owner_death',

@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ee785bdd0cdc50ec5d99214b220240ad957b0394
+          ref: 16090cf9840a337a300d4f9f85f0763407d38ad0
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -644,6 +644,16 @@ jobs:
         env:
           TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
         run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism
+      - name: Actual Linux EditorApp Camera Ordered Renderer Features
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_features
+      - name: Actual Linux EditorApp Camera Mixed Material Stack pixels and source preservation
+        if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
+        env:
+          TEST_BIN: ${{ steps.game_rust_test_bin.outputs.executable }}
+        run: bash scripts/managed-game/run-delegated-rust-test.sh "$TEST_BIN" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material_stack
       - name: Actual Linux EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_rust_test_bin.outcome == 'success' }}
         env:
@@ -677,7 +687,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ee785bdd0cdc50ec5d99214b220240ad957b0394
+          ref: 16090cf9840a337a300d4f9f85f0763407d38ad0
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools
@@ -813,6 +823,14 @@ jobs:
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism'
+      - name: Actual Windows EditorApp Camera Ordered Renderer Features
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_features'
+      - name: Actual Windows EditorApp Camera Mixed Material Stack pixels and source preservation
+        if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material_stack'
       - name: Actual Windows EditorApp Camera deferred window close
         if: ${{ !cancelled() && steps.game_windows_tools.outcome == 'success' && steps.game_windows_contracts.outcome == 'success' }}
         shell: pwsh

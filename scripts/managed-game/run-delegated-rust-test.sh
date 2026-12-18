@@ -17,6 +17,8 @@ case "$test_name" in
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_objects|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material|\
+    presentation::app::managed_game::tests::editor_camera::actual_editor_camera_render_features|\
+    presentation::app::managed_game::tests::editor_camera::actual_editor_camera_material_stack|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_prism|\
     presentation::app::managed_game::tests::editor_camera::actual_editor_camera_window_close|\
     infrastructure::game_runtime_stage::tests::actual_managed_camera_worker_outer_scope_host_death) ;;

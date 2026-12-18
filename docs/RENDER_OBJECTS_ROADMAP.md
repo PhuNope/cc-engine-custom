@@ -65,3 +65,10 @@ Independent Material/pass bindings now work across both Sprite events.
 See [the paired packet contract](contracts/managed-game-camera-sprites-v1.md).
 Remaining RO3 work includes shared Renderer Assets, Camera selection,
 additional pipeline events and resource dependency validation.
+
+### RO3c · Paired Editor Play qualification
+
+The managed-game workflows must use the Editor revision that mirrors the
+current Sprite stack contract. Run both the ordered-feature and two-Material
+Game View tests on delegated Linux and Windows Job hosts. Do not infer the
+live result from packet tests or unrelated WASM/physics jobs.
