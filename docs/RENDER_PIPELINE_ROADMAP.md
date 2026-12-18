@@ -150,3 +150,12 @@ program reuse across draws with different materials remains RO2c.3.
 Camera V2 caches WebGL2 programs by final shader source within one
 context. Capture uniform values separately and rebind them on every
 redraw. RO3 can share compatible programs across the ordered stack.
+
+## RO3g / R0 · Camera CRP clear checkpoint
+The isolated [CRP Camera probe](MANAGED_CRP_CAMERA_PROBE.md) compiles
+WebGL2 with the actual custom pipeline and no legacy pipeline, then uses
+a fixed test layout to execute two real Camera clears. Chromium must read
+both expected colors on distinct Director frames. A missing descriptor set
+must fail the qualification. No production profile has changed; next
+qualify the Builtin effect bundle and an authored opaque draw before
+enabling additional injection points in the Editor.

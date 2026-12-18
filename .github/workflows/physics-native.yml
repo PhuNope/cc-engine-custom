@@ -402,6 +402,13 @@ jobs:
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
           node --test scripts/physics/physics-debug-chromium-pipe.test.cjs scripts/managed-game/runtime-lease.test.mjs scripts/managed-game/camera-expectation.test.mjs scripts/managed-game/artifact-identity.test.mjs scripts/managed-game/readiness-wire.test.mjs scripts/managed-game/boot.actual.test.mjs scripts/managed-game/sprite-cache.actual.test.mjs
+      - name: Actual isolated WebGL2 CRP Camera clear pixels
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          node --test scripts/managed-game/crp-probe/stage.test.mjs scripts/managed-game/crp-probe/camera.actual.test.mjs
       - name: Actual live Camera host private readiness and post-ready frames
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
