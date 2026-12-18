@@ -23,6 +23,7 @@ precision highp float;
 in vec2 uv;
 uniform sampler2D imageTexture;
 ${(project?.samplers ?? []).map(s => 'uniform sampler2D ' + s.name + ';').join('\n')}
+${(project?.uniforms ?? []).map(u => 'uniform ' + u.type + ' ' + u.name + ';').join('\n')}
 in vec4 tint;
 out vec4 result;
 uniform int materialMode;
@@ -240,6 +241,21 @@ export function withSamplers(gl, bindings, sampler, redraw) {
     }
 }
 
+// Resolve locations once per linked program, outside the frame loop.
+export function numericBindings(gl, program, uniforms = []) {
+    const setters = uniforms.map(({ name, type, value }) => {
+        const location = gl.getUniformLocation(program, name);
+        switch (type) {
+        case 'float': return () => gl.uniform1f(location, value);
+        case 'vec2': return () => gl.uniform2fv(location, value);
+        case 'vec3': return () => gl.uniform3fv(location, value);
+        case 'vec4': return () => gl.uniform4fv(location, value);
+        default: throw Error('Unknown uniform type ' + type);
+        }
+    });
+    return () => { for (const set of setters) set(); };
+}
+
 function install(cc, scene, passes, frames, feature, project) {
     const camera = scene.getComponentInChildren(cc.Camera);
     if (!camera?.camera) throw new Error('Missing Sprite Camera');
@@ -293,7 +309,9 @@ function install(cc, scene, passes, frames, feature, project) {
     };
     const write = () => submit('writer');
     for (const binding of bindings) binding.location = uniform(binding.name);
+    const bindNumbers = numericBindings(gl, program, project?.uniforms);
     const submitRedraw = () => {
+        bindNumbers();
         for (const { location, unit } of bindings) gl.uniform1i(location, unit);
         submit('redraw');
     };

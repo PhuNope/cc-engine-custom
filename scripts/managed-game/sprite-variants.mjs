@@ -48,6 +48,6 @@ export function expandChunks(programs, selected, chunks = {}) {
     return result;
 }
 
-export function variantKey(source, names) {
-    return createHash('sha256').update(JSON.stringify(['sprite-v2', source, names])).digest('hex');
+export function variantKey(source, names, uniforms) {
+    return createHash('sha256').update(JSON.stringify(['sprite-v3', source, names, uniforms])).digest('hex');
 }

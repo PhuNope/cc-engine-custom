@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { selectPass, verifyMaterial } from './sprite-material.mjs';
 import { validateRenderObjects } from './sprite-source.mjs';
-import { fragmentSource } from './camera-sprite.mjs';
+import { fragmentSource, numericBindings } from './camera-sprite.mjs';
 
 const uuid = '236f04fb-091d-47d5-9de6-d7fa21d6b213';
 const effectUuid = '412d2ceb-51a5-4c2c-a828-235dc2819bd7';
@@ -195,5 +195,56 @@ test('sampler metadata rejects invalid identifiers, missing, unused or mistyped 
         const data = multi();
         mutate(data);
         assert.throws(() => selectPass(packet(data), feature), /sampler|texture/);
+    }
+});
+
+function numeric() {
+    const data = multi();
+    Object.assign(data.techniques[0].passes[1].properties, {
+        uOffset: { type: 'vec2' }, uGain: { type: 'float', range: [0, 2] },
+        uTint: { type: 'vec3' }, uScale: { type: 'vec4' },
+    });
+    Object.assign(data.material._props[1], { uGain: 1, uOffset: [0, 0], uTint: [1, 1, 1], uScale: [1, 1, 1, 1] });
+    data.programs[1] = data.programs[1].replace('maskTexture, uv)', 'maskTexture, uv + uOffset) * vec4(uTint * uGain, 1.) * uScale');
+    return data;
+}
+
+test('pass reflection binds float and vectors, caching locations independently of uniform values', () => {
+    const data = numeric();
+    const resolve = () => JSON.parse(selectPass(packet(data), feature));
+    const first = resolve();
+    assert.match(fragmentSource(first), /uniform float uGain;\nuniform vec2 uOffset;\nuniform vec4 uScale;\nuniform vec3 uTint;/);
+    data.material._props[1].uGain = 0.5;
+    const second = resolve();
+    assert.equal(second.variant, first.variant);
+    assert.deepEqual(JSON.parse(selectPass(packet(data, 0), { ...feature, passIndex: 0 })).uniforms, []);
+    const locations = [], calls = [];
+    const gl = { getUniformLocation(program, name) { locations.push(name); return name; } };
+    for (const method of ['uniform1f', 'uniform2fv', 'uniform3fv', 'uniform4fv']) {
+        gl[method] = (key, value) => calls.push([method, key, value]);
+    }
+    const bind = numericBindings(gl, {}, second.uniforms);
+    bind();
+    bind();
+    assert.equal(locations.length, 4);
+    assert.deepEqual(calls.slice(0, 4), [
+        ['uniform1f', 'uGain', 0.5], ['uniform2fv', 'uOffset', [0, 0]],
+        ['uniform4fv', 'uScale', [1, 1, 1, 1]], ['uniform3fv', 'uTint', [1, 1, 1]],
+    ]);
+    assert.deepEqual(calls.slice(4), calls.slice(0, 4));
+});
+
+test('numeric properties fail closed on invalid metadata, wrong width, overflow and range violations', () => {
+    for (const mutate of [
+        p => p.uGain = -0.01, p => p.uGain = 2.1, p => p.uGain = '1', p => p.uTint = [1, 2],
+        p => p.uOffset = [1, 1e80], p => delete p.uScale, (_, d) => d.uTint.range = [0, 1],
+        (_, d) => d.uGain.range = [1, 1], (_, d) => d.uGain.range = [1, '2'],
+        (_, d) => d.uGain.type = 'float;discard;', (_, d) => delete d.uGain,
+        (_, d) => d.uGain.extra = true,
+        (p, d) => { for (let i = 0; i < 17; i++) { p['uX' + i] = 0; d['uX' + i] = { type: 'float' }; } },
+    ]) {
+        const data = numeric();
+        mutate(data.material._props[1], data.techniques[0].passes[1].properties);
+        assert.throws(() => selectPass(packet(data), feature));
     }
 });

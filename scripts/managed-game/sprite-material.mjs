@@ -23,6 +23,38 @@ function samplerNames(record) {
     return names;
 }
 
+const numericName = name => /^u[A-Z][a-zA-Z0-9]{0,46}$/.test(name) && !name.endsWith('Texture');
+const finite = x => typeof x === 'number' && Number.isFinite(Math.fround(x));
+
+function separate(record) {
+    assert.ok(record && typeof record === 'object' && !Array.isArray(record), 'Invalid property map');
+    const numeric = Object.keys(record).filter(numericName).sort();
+    assert.ok(numeric.length <= 16, 'Too many numeric uniforms');
+    const textures = Object.fromEntries(Object.entries(record).filter(([key]) => !numericName(key)));
+    return { numeric, textures };
+}
+
+function reflectUniforms(names, declarations, props, code) {
+    return names.map(name => {
+        const spec = declarations[name];
+        fields(spec, ['type', 'range'], 'numeric uniform ' + name);
+        const { type, range } = spec;
+        const value = props[name];
+        assert.ok(new RegExp('\\b' + name + '\\b').test(code), 'Unused uniform ' + name);
+        if (type === 'float') {
+            assert.ok(finite(value), 'Invalid float ' + name);
+            if (range !== undefined) {
+                assert.ok(Array.isArray(range) && range.length === 2 && range.every(finite)
+                    && range[0] < range[1] && value >= range[0] && value <= range[1], 'Invalid range ' + name);
+            }
+        } else {
+            assert.ok(['vec2', 'vec3', 'vec4'].includes(type) && range === undefined
+                && Array.isArray(value) && value.length === Number(type[3]) && value.every(finite), 'Invalid vector ' + name);
+        }
+        return { name, type, value };
+    });
+}
+
 function readMaterial(text, id) {
     const m = JSON.parse(text);
     fields(m, ['__type__', '_name', '_objFlags', '_native', '_effectAsset', '_techIdx', '_defines', '_props'], 'Material fields');
@@ -38,7 +70,13 @@ function readMaterial(text, id) {
         for (const defines of m._defines) variantDefines(defines);
     }
     const colors = m._props.map(props => {
-        const { mainColor, ...textures } = props;
+        const { mainColor, ...custom } = props;
+        const { numeric, textures } = separate(custom);
+        for (const name of numeric) {
+            const v = props[name];
+            assert.ok(finite(v) || (Array.isArray(v) && v.length >= 2 && v.length <= 4 && v.every(finite)),
+                'Invalid numeric uniform ' + name);
+        }
         for (const name of samplerNames(textures)) {
             const ref = textures[name];
             fields(ref, ['__uuid__', '__expectedType__'], 'Material texture');
@@ -78,14 +116,16 @@ function fragmentProgram(text, technique, index, count, chunks, props) {
     const declarations = pass.properties === undefined
         ? (/\bdetailTexture\b/.test(code) ? { detailTexture: { type: 'sampler2D' } } : {})
         : pass.properties;
-    const names = samplerNames(declarations);
-    assert.deepEqual(names, Object.keys(props).filter(k => k !== 'mainColor').sort(), 'Effect sampler and Material mismatch');
+    const { numeric, textures } = separate(declarations);
+    const names = samplerNames(textures);
+    assert.deepEqual(Object.keys(declarations).sort(), Object.keys(props).filter(k => k !== 'mainColor').sort(), 'Effect sampler and Material mismatch');
     for (const name of names) {
         fields(declarations[name], ['type'], 'sampler metadata');
         assert.equal(declarations[name].type, 'sampler2D', 'Unsupported sampler type');
         assert.ok(new RegExp('\\b' + name + '\\b').test(code), 'Unused Material sampler ' + name);
     }
-    return { body: source, samplers: names.map(name => ({ name, uuid: props[name].__uuid__ })) };
+    const uniforms = reflectUniforms(numeric, declarations, props, code);
+    return { body: source, uniforms, samplers: names.map(name => ({ name, uuid: props[name].__uuid__ })) };
 }
 
 export function selectPass(bytes, feature) {
@@ -101,11 +141,11 @@ export function selectPass(bytes, feature) {
             'Invalid Material dependency ' + key);
     }
     const { technique, colors, defines, props } = readMaterial(data.material, data.effectUuid);
-    const { body, samplers } = fragmentProgram(data.effect, technique, data.passIndex, colors.length,
+    const { body, samplers, uniforms } = fragmentProgram(data.effect, technique, data.passIndex, colors.length,
         data.chunks, props[data.passIndex]);
     const source = variantDefines(defines?.[data.passIndex]) + body;
-    const variant = variantKey(source, samplers.map(s => s.name));
-    return Buffer.from(JSON.stringify({ uuid: data.uuid, passIndex: data.passIndex, source, variant, samplers, color: colors[data.passIndex] }));
+    const variant = variantKey(source, samplers.map(s => s.name), uniforms.map(u => [u.name, u.type]));
+    return Buffer.from(JSON.stringify({ uuid: data.uuid, passIndex: data.passIndex, source, variant, samplers, uniforms, color: colors[data.passIndex] }));
 }
 
 export async function readProjectMaterial(path, feature) {
