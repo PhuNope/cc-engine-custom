@@ -255,7 +255,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
         }
         if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
-        if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs']) {
+        if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs']) {
             assert.ok(requests.has(path), 'Missing Sprite request: ' + path);
         }
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {

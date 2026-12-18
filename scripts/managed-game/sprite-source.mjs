@@ -1,3 +1,4 @@
+import { assertSpriteEvent } from './sprite-events.mjs';
 // Only validated SpriteFrame reference objects may carry an external UUID.
 import assert from 'node:assert/strict';
 import { lstat, open } from 'node:fs/promises';
@@ -120,9 +121,9 @@ export function validateFeatures(asset) {
     for (const entry of entries) {
         assert.ok(entry && Object.keys(entry).length === 4
             && typeof entry.name === 'string' && entry.name.trim() && entry.name.length <= 64
-            && typeof entry.enabled === 'boolean'
-            && ['beforeTransparent', 'afterTransparent'].includes(entry.event),
+            && typeof entry.enabled === 'boolean',
         'Invalid Render Objects instance');
+        assertSpriteEvent(entry.event);
         validateRenderObjects(entry.settings);
     }
 }

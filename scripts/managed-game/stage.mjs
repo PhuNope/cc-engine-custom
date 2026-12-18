@@ -203,7 +203,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     }
     if (sprite) {
         await writeFile(resolve(assets, 'sprite.rgba'), sprite, { flag: 'wx' });
-        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs', 'sprite-resources.mjs']) {
+        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs']) {
             await writeFile(resolve(assets, file), await readFile(resolve(here, file)), { flag: 'wx' });
         }
     }

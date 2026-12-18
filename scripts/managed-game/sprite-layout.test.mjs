@@ -127,7 +127,7 @@ test('staging rejects wrong packet before compilation and seals the two-image in
     assert.deepEqual(await readFile(join(request.assets, 'sprite.rgba')), pair);
     assert.deepEqual(await readFile(join(request.assets, 'scene.json')), scene);
     assert.equal(JSON.parse(await readFile(join(request.assets, 'config.json'))).profile, STACK_PROFILE);
-    for (const name of ['sprite-layout.mjs', 'sprite-resources.mjs'])
+    for (const name of ['sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs'])
         assert.deepEqual(await readFile(join(request.assets, name)),
             await readFile(new URL('./' + name, import.meta.url)));
 });
@@ -220,4 +220,18 @@ test('compiled resource plan follows real sorted groups and skips disabled or ze
     table[0].renderObjectsV2.unshift(instance('mask', { ...feature, writer: 0, stencil: 2 }));
     assert.deepEqual(plan().passes.map(p => p.stencil), ['none', 'none', 'clear-write-bit0', 'read-bit0']);
     assert.equal(plan().target.stencilBits, 1);
+});
+
+test('staging rejects real CRP phases before compilation or publication', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'sprite-event-stage-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const request = { profile: STACK_PROFILE, width: 640, height: 480, assets: join(root, 'assets'),
+        scenePath: join(root, 'scene.json'), spritePath: join(root, 'input') };
+    await mkdir(request.assets);
+    const table = stack([[1]]);
+    table[0].renderObjectsV2 = [instance('Post test', feature, 'afterPostProcess')];
+    await writeFile(request.scenePath, bytes(table));
+    await assert.rejects(stageGame(request, () => assert.fail('compiler called')),
+        /afterPostProcess.*requires Cocos Render Pipeline/);
+    await assert.rejects(readFile(join(request.assets, 'config.json')), { code: 'ENOENT' });
 });

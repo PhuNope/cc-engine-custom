@@ -47,8 +47,10 @@ async function checkPixels(t, probe, expected) {
     const load = name => readFile(new URL(name, import.meta.url), 'utf8');
     const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
     const resourcesUrl = moduleUrl(await load('./sprite-resources.mjs'));
+    const layout = (await load('./sprite-layout.mjs'))
+        .replace('./sprite-events.mjs', moduleUrl(await load('./sprite-events.mjs')));
     const source = (await load('./camera-sprite.mjs'))
-        .replace('./sprite-layout.mjs', moduleUrl(await load('./sprite-layout.mjs')))
+        .replace('./sprite-layout.mjs', moduleUrl(layout))
         .replace('./sprite-resources.mjs', resourcesUrl);
     const page = join(root, 'probe.html');
     await writeFile(page, `<!doctype html><body><script type="module">
