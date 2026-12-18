@@ -6,7 +6,7 @@ import { STACK_PROFILE } from './sprite-source.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { selectPass, verifyMaterial } from './sprite-material.mjs';
+import { selectPass, selectPasses, verifyMaterial } from './sprite-material.mjs';
 import { validateRenderObjects } from './sprite-source.mjs';
 import { fragmentSource, numericBindings } from './camera-sprite.mjs';
 
@@ -72,13 +72,13 @@ test('Material rejects descriptor drift, unknown inputs and unsupported passes',
 
 test('host checks the derived pass bytes against the sealed Material and exact selection', () => {
     const files = new Map([['/sprite-material.json', packet()], ['/sprite-pass.json', selectPass(packet(), feature)]]);
-    verifyMaterial(files, feature);
-    assert.throws(() => verifyMaterial(files, undefined));
+    verifyMaterial(files, [feature]);
+    assert.throws(() => verifyMaterial(files, []));
     files.set('/sprite-pass.json', Buffer.from('{}'));
-    assert.throws(() => verifyMaterial(files, feature));
+    assert.throws(() => verifyMaterial(files, [feature]));
     files.delete('/sprite-material.json');
-    assert.throws(() => verifyMaterial(files, feature));
-    verifyMaterial(new Map(), undefined);
+    assert.throws(() => verifyMaterial(files, [feature]));
+    verifyMaterial(new Map(), []);
 });
 
 test('stage fails before compilation on missing or changed material, then seals sources and the selected pass', async t => {
@@ -250,4 +250,26 @@ test('numeric properties fail closed on invalid metadata, wrong width, overflow 
         mutate(data.material._props[1], data.techniques[0].passes[1].properties);
         assert.throws(() => selectPass(packet(data), feature));
     }
+});
+
+test('seals distinct active pairs in authored order and rejects incomplete, reordered or altered stacks', () => {
+    const features = [feature, { ...feature, passIndex: 0 }, { ...feature, materialUuid: effectUuid }];
+    const records = [packet(), packet(fixture(), 0), packet(fixture(), 1, { uuid: effectUuid })].map(b => JSON.parse(b));
+    const encode = value => Buffer.from(JSON.stringify(value));
+    const source = encode(records);
+    const pass = selectPasses(source, features);
+    const assets = new Map([['/sprite-material.json', source], ['/sprite-pass.json', pass]]);
+    verifyMaterial(assets, features);
+    assert.deepEqual(JSON.parse(pass).map(p => [p.uuid, p.passIndex]), [[uuid, 1], [uuid, 0], [effectUuid, 1]]);
+    for (const bad of [records.slice(1), [...records].reverse(), [...records, records[1]],
+        [records[0], records[1], { ...records[2], materialSha256: 'changed' }]]) {
+        assert.throws(() => selectPasses(encode(bad), features));
+    }
+    const different = fixture();
+    different.material._props[0] = color(8);
+    const changed = JSON.parse(packet(different, 0));
+    assert.throws(() => selectPasses(encode([records[0], changed, records[2]]), features), /Inconsistent/);
+    assets.set('/sprite-pass.json', encode(JSON.parse(pass).reverse()));
+    assert.throws(() => verifyMaterial(assets, features), /mismatch/);
+    assert.throws(() => selectPasses(Buffer.alloc(1024 * 1024 + 1), features));
 });

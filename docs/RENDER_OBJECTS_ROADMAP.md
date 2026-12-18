@@ -58,3 +58,10 @@ boundaries. See [the snapshot contract](contracts/managed-game-camera-sprites-v1
 RO3b should author and export the list in Editor with undo, reorder,
 duplicate and paired Play coverage. Renderer assets, multiple project
 passes, other pipeline events and explicit resource dependencies remain open.
+
+### RO3c · 2026-12-18
+
+Independent Material/pass bindings now work across both Sprite events.
+See [the paired packet contract](contracts/managed-game-camera-sprites-v1.md).
+Remaining RO3 work includes shared Renderer Assets, Camera selection,
+additional pipeline events and resource dependency validation.

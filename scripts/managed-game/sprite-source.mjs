@@ -1,7 +1,7 @@
 // Only validated SpriteFrame reference objects may carry an external UUID.
 import assert from 'node:assert/strict';
 import { lstat, open } from 'node:fs/promises';
-import { projectFeature, MAX_PACKET, MAX_TEXTURES, MAX_SPRITES, decodeTextures, sortingKey } from './sprite-layout.mjs';
+import { MAX_PACKET, MAX_TEXTURES, MAX_SPRITES, decodeTextures, sortingKey } from './sprite-layout.mjs';
 
 export const SPRITE_PROFILE = 'managed-game-webgl-camera-sprite-v1';
 export const STACK_PROFILE = 'managed-game-webgl-camera-sprites-v1';
@@ -124,13 +124,5 @@ export function validateFeatures(asset) {
             && ['beforeTransparent', 'afterTransparent'].includes(entry.event),
         'Invalid Render Objects instance');
         validateRenderObjects(entry.settings);
-    }
-    // The current sealed packet can carry one project Material/pass pair.
-    const project = projectFeature(asset);
-    for (const { enabled, settings } of entries) {
-        if (enabled && settings.material === 3) {
-            assert.ok(settings.materialUuid === project.materialUuid && settings.passIndex === project.passIndex,
-                'Render Objects requires a single active project Material/pass');
-        }
     }
 }

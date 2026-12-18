@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CAMERA_PROFILE, stageGame, validateScene } from './stage.mjs';
 import { STACK_PROFILE, SPRITE_PROFILE } from './sprite-source.mjs';
-import { spriteGroups, projectFeature, spritePasses, decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
+import { spriteGroups, projectFeatures, spritePasses, decodeTextures, spriteLayout, textureRuns } from './sprite-layout.mjs';
 import { prepareSprite } from './camera-sprite.mjs';
 
 const camera = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
@@ -184,11 +184,11 @@ test('V2 orders events around one base and preserves adjacent writer/redraw pair
         [['redraw'], ['base'], ['writer', 'redraw'], ['writer', 'redraw']]);
 });
 
-test('V2 validates disabled entries and rejects unsupported events, profiles and conflicting packets', () => {
+test('V2 validates disabled entries and rejects unsupported events, and profiles', () => {
     const table = stack([[1]]);
     const project = { ...feature, material: 3, materialUuid: id(1), passIndex: 0 };
     const a = instance('first', project), b = instance('second', { ...project, passIndex: 1 });
-    for (const bad of [null, {}, Array(17).fill(a), [a, b], [null], [{ ...a, name: ' ' }],
+    for (const bad of [null, {}, Array(17).fill(a), [null], [{ ...a, name: ' ' }],
         [{ ...a, enabled: 1 }], [{ ...a, event: 'post' }], [{ ...a, depth: true }],
         [{ ...a, enabled: false, settings: {} }]]) {
         table[0].renderObjectsV2 = bad;
@@ -196,7 +196,10 @@ test('V2 validates disabled entries and rejects unsupported events, profiles and
     }
     table[0].renderObjectsV2 = [{ ...b, enabled: false }, a, a];
     validateScene(bytes(table), STACK_PROFILE);
-    assert.equal(projectFeature(table[0]), project);
+    assert.deepEqual(projectFeatures(table[0]), [project]);
+    table[0].renderObjectsV2 = [a, b, a];
+    validateScene(bytes(table), STACK_PROFILE);
+    assert.deepEqual(projectFeatures(table[0]), [project, b.settings]);
     assert.throws(() => validateScene(bytes(table), SPRITE_PROFILE));
     table[0].renderObjectsV1 = feature;
     assert.throws(() => validateScene(bytes(table), STACK_PROFILE), /Ambiguous/);

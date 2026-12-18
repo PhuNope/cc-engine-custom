@@ -1,4 +1,4 @@
-import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, projectFeature, textureRuns } from './sprite-layout.mjs';
+import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, bindProjects, textureRuns } from './sprite-layout.mjs';
 
 // Dedicated instanced world pass. The authored cc.Sprite is a descriptor,
 // never a second Canvas draw. Camera and owner transforms stay live in Cocos.
@@ -212,16 +212,14 @@ function upload(cc, { width, height, pixels }) {
 }
 
 export function prepareSprite(cc, table, buffer, project = null) {
-    const feature = projectFeature(table[0]);
-    if ((feature?.material === 3) !== Boolean(project)
-        || (project && (project.uuid !== feature.materialUuid || project.passIndex !== feature.passIndex))) {
-        throw new Error('Sprite Material binding mismatch');
-    }
+    const projects = bindProjects(table[0], project);
     const device = cc.director.root.device;
     if (device.gfxAPI !== cc.gfx.API.WEBGL2) throw new Error('Sprite requires WebGL2');
     const draws = spriteLayout(table);
     const ids = draws.map(draw => draw.uuid);
-    for (const { uuid } of project?.samplers ?? []) ids.push(uuid);
+    for (const pass of projects) {
+        for (const { uuid } of pass.samplers ?? []) ids.push(uuid);
+    }
     const sources = decodeTextures(new Uint8Array(buffer), ids);
     const frames = new Map();
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
@@ -235,6 +233,8 @@ export function prepareSprite(cc, table, buffer, project = null) {
     }
     const prepared = groups.map(({ feature, passes }) => ({
         feature,
+        material: feature?.material === 3 ? projects.find(pass =>
+            pass.uuid === feature.materialUuid && pass.passIndex === feature.passIndex) : null,
         passes: passes.map(({ kind, items }) => ({
             kind,
             runs: textureRuns(items).map(run => ({
@@ -243,7 +243,7 @@ export function prepareSprite(cc, table, buffer, project = null) {
             })),
         })),
     }));
-    return scene => install(cc, scene, prepared, frames, project);
+    return scene => install(cc, scene, prepared, frames, projects);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -338,7 +338,7 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, groups, frames, project) {
+function install(cc, scene, groups, frames, projects) {
     const gl = cc.director.root.device.gl;
     const leases = [];
     let vao, sampler, render, disposed = false;
@@ -365,11 +365,10 @@ function install(cc, scene, groups, frames, project) {
         gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         // Preserve eager link diagnostics even for a zero-match project filter.
-        if (project && !groups.some(group => group.feature?.material === 3)) {
-            acquireSpriteProgram(gl, project).release();
+        for (const project of projects) {
+            if (!groups.some(group => group.material === project)) acquireSpriteProgram(gl, project).release();
         }
-        const commands = groups.map(({ feature, passes }) => {
-            const material = feature?.material === 3 ? project : null;
+        const commands = groups.map(({ feature, passes, material }) => {
             const lease = acquireSpriteProgram(gl, material);
             leases.push(lease);
             const batches = new Map(passes.map(({ kind, runs }) => [

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
 import { lstat, readdir, mkdir, open, writeFile, readFile } from 'node:fs/promises';
 import { readProjectMaterial } from './sprite-material.mjs';
-import { projectFeature } from './sprite-layout.mjs';
+import { projectFeatures } from './sprite-layout.mjs';
 import { SPRITE_PROFILE, STACK_PROFILE, isSpriteProfile, spriteSource, readSprite, hasRenderObjects, validateFeatures } from './sprite-source.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(here, '../..');
@@ -161,9 +161,13 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
-    const feature = projectFeature(JSON.parse(scene)[0]);
-    const material = await readProjectMaterial(materialPath, feature);
-    if (material) for (const { uuid } of JSON.parse(material.pass).samplers) uuids.push(uuid);
+    const features = projectFeatures(JSON.parse(scene)[0]);
+    const material = await readProjectMaterial(materialPath, features);
+    if (material) {
+        for (const pass of [JSON.parse(material.pass)].flat()) {
+            for (const { uuid } of pass.samplers) uuids.push(uuid);
+        }
+    }
     const sprite = uuids ? await readSprite(spritePath, uuids) : undefined;
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');

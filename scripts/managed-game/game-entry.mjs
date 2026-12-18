@@ -39,8 +39,8 @@ async function boot() {
     if (sprite) {
         phase('sprite-bind');
         const { prepareSprite } = await import('/camera-sprite.mjs');
-        const { projectFeature } = await import('/sprite-layout.mjs');
-        const pass = projectFeature(table[0]) ? await (await read('/sprite-pass.json')).json() : null;
+        const { projectFeatures } = await import('/sprite-layout.mjs');
+        const pass = projectFeatures(table[0]).length ? await (await read('/sprite-pass.json')).json() : null;
         attach = prepareSprite(cc, table, await (await read('/sprite.rgba')).arrayBuffer(), pass);
         phase('scene-deserialize');
     }

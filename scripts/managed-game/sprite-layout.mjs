@@ -92,8 +92,28 @@ function activeFeatures(asset) {
         ? [{ event: 'afterTransparent', settings: asset.renderObjectsV1 }] : [];
 }
 
-export function projectFeature(asset) {
-    return activeFeatures(asset).find(entry => entry.settings.material === 3)?.settings;
+// First use in authored order defines the sealed packet order. Event
+// scheduling may move draws, so link by identity rather than draw index.
+export function projectFeatures(asset) {
+    const pairs = [];
+    for (const { settings } of activeFeatures(asset)) {
+        if (settings.material === 3 && !pairs.some(other =>
+            other.materialUuid === settings.materialUuid && other.passIndex === settings.passIndex)) {
+            pairs.push(settings);
+        }
+    }
+    return pairs;
+}
+
+export function bindProjects(asset, packet) {
+    const features = projectFeatures(asset);
+    const projects = Array.isArray(packet) ? packet : packet == null ? [] : [packet];
+    if (Array.isArray(packet) !== (features.length > 1) || projects.length !== features.length
+        || features.some(({ materialUuid, passIndex }, i) =>
+            projects[i]?.uuid !== materialUuid || projects[i]?.passIndex !== passIndex)) {
+        throw Error('Sprite Material binding mismatch');
+    }
+    return projects;
 }
 
 export function spriteGroups(draws, asset) {

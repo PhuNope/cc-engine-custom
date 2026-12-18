@@ -121,10 +121,26 @@ function ordered({ prepareSprite }) {
     const project = { uuid, passIndex: 0, color: [0,0,255,255],
         source: 'vec4 frag(vec4 source, vec4 color) { return color; }' };
     const blue = { ...green, settings: { ...green.settings, material: 3, materialUuid: uuid, passIndex: 0 } };
+    const yellow = { ...blue, settings: { ...blue.settings, passIndex: 1 } };
+    const second = { ...project, passIndex: 1, color: [255,255,0,255] };
+    const other = { ...second, uuid: '00000000-0000-0000-0000-000000000002' };
+    const otherFeature = { ...yellow, settings: { ...yellow.settings, materialUuid: other.uuid } };
+    const sampled = { ...other, samplers: [{ name: 'detailTexture', uuid }],
+        uniforms: [{ name: 'uGain', type: 'float', value: 2 }],
+        source: 'vec4 frag(vec4 src, vec4 color) { return vec4(texture(detailTexture, uv).rgb * uGain, 1.0); }' };
     return [draw([red, green]), draw([green, red]), draw([green, before]), draw([before]),
         draw([red, solid([0,0,255,255], 0)]), draw([blue, red, blue], project),
-        draw([blue, green], project)].join('/');
+        draw([blue, green], project), draw([blue, yellow], [project, second]),
+        draw([blue, yellow, blue], [project, second]),
+        draw([blue, { ...otherFeature, event: 'beforeTransparent' }], [project, other]),
+        draw([blue, otherFeature], [project, other]),
+        draw([blue, otherFeature], [project, sampled]),
+        draw([blue, otherFeature, blue], [project, sampled])].join('/');
 }
 
 test('Chromium draws ordered features, isolates stencil and respects the base boundary', t =>
-    checkPixels(t, ordered, '0,255,0,255/255,0,0,255/0,255,0,255/10,20,30,255/255,0,0,255/0,0,255,255/0,255,0,255'));
+    checkPixels(t, ordered, [
+        '0,255,0,255', '255,0,0,255', '0,255,0,255', '10,20,30,255', '255,0,0,255',
+        '0,0,255,255', '0,255,0,255', '255,255,0,255', '0,0,255,255', '0,0,255,255',
+        '255,255,0,255', '20,40,60,255', '0,0,255,255',
+    ].join('/')));

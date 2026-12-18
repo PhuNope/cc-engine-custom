@@ -987,3 +987,10 @@ Engine accepts ordered renderObjectsV2 Sprite features before and after
 the base pass. Verified WebGL2 order, program switching and stencil
 isolation. RO3 remains open. Next implement Editor authoring and export
 per RENDER_OBJECTS_ROADMAP.md. Existing V1 snapshots remain valid.
+
+## PH2e.4f.12 · RO3c (2026-12-18)
+
+Implemented distinct Material/pass packet selection, combined texture
+discovery and per-feature WebGL2 binding. Preserve the singleton format
+and the combined 1 MiB source limit. Next pair the Editor sample in
+live Play and implement reusable Renderer Assets. See RENDER_OBJECTS_ROADMAP.md.

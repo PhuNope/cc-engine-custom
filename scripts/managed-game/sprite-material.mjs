@@ -131,6 +131,10 @@ function fragmentProgram(text, technique, index, count, chunks, props) {
 export function selectPass(bytes, feature) {
     assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= LIMIT, 'Invalid Material packet size');
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return Buffer.from(JSON.stringify(derivePass(data, feature)));
+}
+
+function derivePass(data, feature) {
     fields(data, ['uuid', 'passIndex', 'material', 'effectUuid', 'effect', 'materialSha256', 'effectSha256', 'chunks'], 'Material packet');
     assert.ok(feature?.material === 3 && uuid.test(data.uuid) && data.uuid === feature.materialUuid
         && data.passIndex === feature.passIndex && Number.isInteger(data.passIndex) && data.passIndex >= 0
@@ -145,11 +149,31 @@ export function selectPass(bytes, feature) {
         data.chunks, props[data.passIndex]);
     const source = variantDefines(defines?.[data.passIndex]) + body;
     const variant = variantKey(source, samplers.map(s => s.name), uniforms.map(u => [u.name, u.type]));
-    return Buffer.from(JSON.stringify({ uuid: data.uuid, passIndex: data.passIndex, source, variant, samplers, uniforms, color: colors[data.passIndex] }));
+    return { uuid: data.uuid, passIndex: data.passIndex, source, variant, samplers, uniforms, color: colors[data.passIndex] };
 }
 
-export async function readProjectMaterial(path, feature) {
-    if (feature?.material !== 3) {
+export function selectPasses(bytes, features) {
+    if (features.length === 1) return selectPass(bytes, features[0]);
+    assert.ok(features.length > 1 && features.length <= 16 && bytes.length <= LIMIT, 'Invalid Material stack');
+    const records = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    assert.ok(Array.isArray(records) && records.length === features.length, 'Material stack count mismatch');
+    const sources = new Map();
+    const passes = records.map((record, i) => {
+        const pass = derivePass(record, features[i]);
+        const previous = sources.get(record.uuid);
+        if (previous) {
+            assert.equal(record.materialSha256, previous.materialSha256, 'Inconsistent Material source');
+            assert.equal(record.effectSha256, previous.effectSha256, 'Inconsistent Effect source');
+            assert.deepEqual(record.chunks, previous.chunks, 'Inconsistent Material chunks');
+        }
+        sources.set(record.uuid, record);
+        return pass;
+    });
+    return Buffer.from(JSON.stringify(passes));
+}
+
+export async function readProjectMaterial(path, features) {
+    if (!features.length) {
         assert.equal(path, undefined, 'Unexpected Material packet');
         return;
     }
@@ -167,15 +191,15 @@ export async function readProjectMaterial(path, feature) {
         }
         assert.equal(cursor, info.size, 'Material packet size changed');
         const packet = buffer.subarray(0, cursor);
-        return { packet, pass: selectPass(packet, feature) };
+        return { packet, pass: selectPasses(packet, features) };
     } finally { await handle.close(); }
 }
 
-export function verifyMaterial(assets, feature) {
+export function verifyMaterial(assets, features) {
     const packet = assets.get('/sprite-material.json'), pass = assets.get('/sprite-pass.json');
-    if (feature?.material !== 3) {
+    if (!features.length) {
         assert.ok(!packet && !pass, 'Unexpected Material assets');
         return;
     }
-    assert.ok(packet && pass && selectPass(packet, feature).equals(pass), 'Detached Sprite Material pass mismatch');
+    assert.ok(packet && pass && selectPasses(packet, features).equals(pass), 'Detached Sprite Material pass mismatch');
 }

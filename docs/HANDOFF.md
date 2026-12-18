@@ -1105,3 +1105,21 @@ pointing to Chrome Headless Shell 131 (SwiftShader). 83 passed, one
 delegated cgroup test skipped. The new pixel test uses component
 adapters and production WebGL2 rendering. Full Editor Play and paired
 actual_editor_camera_prism remain unverified here. No tag or release.
+
+## PH2e.4f.12 · RO3c (2026-12-18)
+
+Pair with the Editor RO3c checkout carrying the identical
+docs/contracts/managed-game-camera-sprites-v1.md. The Editor fixture
+runtime-material-stack.scene uses Aurora pass 0 outside the writer
+and Prism pass 1 inside. projectFeatures collects unique enabled
+pairs in authored order. selectPasses checks count, identity, source
+consistency and dependencies. bindProjects validates the ordered
+derived array before event scheduling. Never use draw index as pass ID.
+
+Local managed-game Node suite including sprite-cache.actual.test.mjs
+on Chrome Headless Shell 131 SwiftShader passed 84 with one cgroup
+test skipped. Test coverage includes A/B/A, sampler and numeric
+bindings, event reordering and detached packet mutations. The Editor
+paired_material_stack_matches_engine_stage test supplies the Rust
+packets with a stub compiler. Full live Editor Play is pending.
+No tag or release.

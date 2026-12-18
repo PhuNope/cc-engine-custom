@@ -11,7 +11,7 @@ import { join, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageGame, CAMERA_PROFILE } from './stage.mjs';
-import { spriteLayout, spriteGroups, projectFeature, textureRuns } from './sprite-layout.mjs';
+import { spriteLayout, spriteGroups, projectFeatures, textureRuns } from './sprite-layout.mjs';
 import { verifyMaterial } from './sprite-material.mjs';
 import { isSpriteProfile } from './sprite-source.mjs';
 import { captureEditorFrame, validateCameraPng } from './editor-frame.mjs';
@@ -99,8 +99,8 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
             }
         }
-        const feature = projectFeature(JSON.parse(assets.get('/scene.json'))[0]);
-        verifyMaterial(assets, feature);
+        const features = projectFeatures(JSON.parse(assets.get('/scene.json'))[0]);
+        verifyMaterial(assets, features);
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
         if (await stopRequested()) return;
         const locate = generic
@@ -254,7 +254,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
         }
-        if (feature?.material === 3) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
+        if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
         if (sprite) assert.ok(requests.has('/sprite.rgba') && requests.has('/sprite-layout.mjs') && requests.has('/camera-sprite.mjs'), 'Missing Sprite request');
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {
             assert.ok(requests.has(path), 'Missing actual browser request: ' + path);
