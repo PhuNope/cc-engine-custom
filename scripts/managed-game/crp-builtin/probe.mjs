@@ -1,3 +1,4 @@
+import { createMarkers } from './marker-runtime.mjs';
 import { bindOpaqueAssets, steps, applyStep, measure, checkStep } from './opaque-runtime.mjs';
 const status = document.getElementById('status');
 const result = globalThis.builtinProbe = { phase: 'loading' };
@@ -66,14 +67,23 @@ function displaySample(frame, step, observation, canvas) {
     sample.querySelector('b').textContent = step.label;
     sample.querySelector('small').textContent = 'Frame ' + frame;
     sample.querySelector('span').textContent = observation.draws + ' draw call · ' + observation.triangles + ' tam giác';
-    sample.querySelector('code').textContent = 'RGBA  ' + observation[step.side ?? 'background'].join(', ');
-    document.getElementById('frames').append(sample);
+    const detail = sample.querySelector('code');
+    if (step.order) {
+        detail.textContent = step.order === 'normal' ? 'Tím phủ lên tinh thể'
+            : step.order === 'reversed' ? 'Vàng phủ lên tinh thể' : 'Chỉ còn tinh thể';
+    } else {
+        detail.textContent = 'RGBA  ' + observation[step.side ?? 'background'].join(', ');
+    }
+    document.getElementById(step.order ? 'frames' : 'baseline').append(sample);
 }
 
 function validateResources(gl, linked, pass, program) {
     const hasBlock = name => gl.getUniformBlockIndex(linked, name) !== gl.INVALID_INDEX;
     if (!pass) {
-        if (!hasBlock('CCCamera') || !hasBlock('CCLocal')) throw Error('Missing Camera or object transform in ' + program);
+        if (!hasBlock('CCCamera')) throw Error('Missing Camera transform in ' + program);
+        if (program.startsWith('probe/opaque-vertex-color|') && !hasBlock('CCLocal')) {
+            throw Error('Missing object transform in ' + program);
+        }
         return;
     }
     const [block, sampler] = pass === 'copy-pass' ? ['CopyPassUBO', 'outputResultMap'] : ['Pipeline', 'inputTexture'];
@@ -93,11 +103,11 @@ function linkPrograms(cc, device, effects) {
             programs.push(program);
         }
     }
-    if (new Set(programs).size !== 4) throw Error('Incomplete Builtin program set');
+    if (new Set(programs).size !== 6) throw Error('Incomplete Builtin program set');
     return programs;
 }
 
-function observeCamera(cc, asset, renderer) {
+function observeCamera(cc, asset, renderer, config, addBuiltinOpaquePass) {
     const { director } = cc;
     const { device, pipelineEvent } = director.root;
     const gl = device.gl;
@@ -108,23 +118,25 @@ function observeCamera(cc, asset, renderer) {
     if (!camera || director.getScene() !== asset.scene) throw Error('Missing Camera');
     // Keep the authored 4:3 composition visible on portrait and ultrawide displays.
     camera.orthoHeight *= Math.max(1, (4 / 3) * gl.drawingBufferHeight / gl.drawingBufferWidth);
+    const markers = createMarkers(cc, camera.camera, config, addBuiltinOpaquePass);
     let rendered = null;
     const onCameraEnd = current => { rendered = current; };
     pipelineEvent.on(cc.PipelineEventType.RENDER_CAMERA_END, onCameraEnd);
-    applyStep(cc, camera, renderer, steps[0]);
+    applyStep(cc, camera, renderer, steps[0], markers);
     const observe = () => {
         try {
             const frame = director.getTotalFrames();
             if (rendered !== camera.camera || (frames.length && frame <= frames.at(-1))) throw Error('Missing Builtin Camera frame');
             rendered = null;
             const step = steps[frames.length];
-            const observation = measure(cc, camera, device);
+            const observation = measure(cc, camera, device, step);
+            if (step.clearOnly) markers.checkClearFrame(frames.length);
             checkStep(step, observation);
             displaySample(frame, step, observation, gl.canvas);
             observations.push(observation);
             frames.push(frame);
             if (frames.length < steps.length) {
-                applyStep(cc, camera, renderer, steps[frames.length]);
+                applyStep(cc, camera, renderer, steps[frames.length], markers);
                 return;
             }
             if (!result.error) {
@@ -135,6 +147,7 @@ function observeCamera(cc, asset, renderer) {
         } catch (error) { fail(error); }
         pipelineEvent.off(cc.PipelineEventType.RENDER_CAMERA_END, onCameraEnd);
         director.off(cc.Director.EVENT_AFTER_RENDER, observe);
+        markers.dispose();
         cc.game.pause();
     };
     director.on(cc.Director.EVENT_AFTER_RENDER, observe);
@@ -145,7 +158,7 @@ try {
     const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
     const manifest = decode(await read('./manifest.json'));
     const digests = [manifest.assetsSha256, manifest.sceneSha256, manifest.layoutSha256, manifest.effectsSha256];
-    if (manifest.schemaVersion !== 3 || digests.some(value => !/^[a-f0-9]{64}$/.test(value))) {
+    if (manifest.schemaVersion !== 4 || digests.some(value => !/^[a-f0-9]{64}$/.test(value))) {
         throw Error('Missing Builtin artifact identity');
     }
     const effects = decode(await read('./effects.json', manifest.effectsSha256));
@@ -171,7 +184,8 @@ try {
     if (!(asset instanceof cc.SceneAsset) || !asset.validate()) throw Error('Invalid Camera fixture');
     const renderer = bindOpaqueAssets(cc, asset, details, assets);
     Object.assign(result, { phase: 'rendering', pipeline: 'Builtin', backend: 'WebGL2' });
+    const { addBuiltinOpaquePass } = await import('./builtin.mjs');
     cc.game.run(() => {
-        try { observeCamera(cc, asset, renderer); } catch (error) { fail(error); }
+        try { observeCamera(cc, asset, renderer, assets.markers, addBuiltinOpaquePass); } catch (error) { fail(error); }
     });
 } catch (error) { fail(error); }

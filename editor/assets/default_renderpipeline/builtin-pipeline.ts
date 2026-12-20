@@ -405,6 +405,55 @@ export interface ForwardPassConfigs {
     enableSingleForwardPass: boolean;
 }
 
+export type BuiltinOpaqueEvent = 'beforeOpaque' | 'afterOpaque';
+export type BuiltinOpaquePass = (pass: rendering.BasicRenderPassBuilder, camera: renderer.scene.Camera) => void;
+
+interface OpaqueRegistration {
+    readonly event: BuiltinOpaqueEvent;
+    readonly enqueue: BuiltinOpaquePass;
+}
+
+const opaquePasses = new WeakMap<renderer.scene.Camera, readonly OpaqueRegistration[]>();
+
+/**
+ * Enqueue work inside the main forward pass, around its combined opaque/mask queue.
+ * Registrations are camera-local and run in insertion order within each event.
+ * The caller owns the resources and must unregister before destroying them.
+ */
+export function addBuiltinOpaquePass(
+    camera: renderer.scene.Camera,
+    event: BuiltinOpaqueEvent,
+    enqueue: BuiltinOpaquePass,
+): () => void {
+    if (event !== 'beforeOpaque' && event !== 'afterOpaque') {
+        throw new Error('Unknown Builtin opaque event: ' + event);
+    }
+    if (typeof enqueue !== 'function') {
+        throw new TypeError('Expected a Builtin opaque pass callback');
+    }
+    const entry = { event, enqueue };
+    // Copy on registration changes, keeping both boundaries stable during a draw.
+    opaquePasses.set(camera, [...(opaquePasses.get(camera) || []), entry]);
+    return () => {
+        const entries = opaquePasses.get(camera);
+        if (!entries || !entries.includes(entry)) return;
+        if (entries.length === 1) opaquePasses.delete(camera);
+        else opaquePasses.set(camera, entries.filter(item => item !== entry));
+    };
+}
+
+function enqueueOpaquePasses(
+    entries: readonly OpaqueRegistration[] | undefined,
+    event: BuiltinOpaqueEvent,
+    pass: rendering.BasicRenderPassBuilder,
+    camera: renderer.scene.Camera,
+): void {
+    if (!entries) return;
+    for (const entry of entries) {
+        if (entry.event === event) entry.enqueue(pass, camera);
+    }
+}
+
 export class BuiltinForwardPassBuilder implements rendering.PipelinePassBuilder {
     static ConfigOrder = 100;
     static RenderOrder = 100;
@@ -957,12 +1006,17 @@ export class BuiltinForwardPassBuilder implements rendering.PipelinePassBuilder 
 
         // TODO(zhouzhenglong): Separate OPAQUE and MASK queue
 
+        const entries = opaquePasses.get(camera);
+        enqueueOpaquePasses(entries, 'beforeOpaque', pass, camera);
+
         // add opaque and mask queue
         pass.addQueue(QueueHint.NONE) // Currently we put OPAQUE and MASK into one queue, so QueueHint is NONE
             .addScene(camera,
                 SceneFlags.OPAQUE | SceneFlags.MASK,
                 mainLight || undefined,
                 scene ? scene : undefined);
+
+        enqueueOpaquePasses(entries, 'afterOpaque', pass, camera);
     }
     private _addPlanarShadowQueue(
         camera: renderer.scene.Camera,

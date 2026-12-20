@@ -29,7 +29,10 @@ test('Builtin staging resolves the real config, script IDs, effects and chunks a
         return { exports: { cc: 'cc.js' } };
     }});
     assert.deepEqual(JSON.parse(await readFile(join(output, 'manifest.json'))), manifest);
-    assert.equal(manifest.schemaVersion, 3);
+    assert.equal(manifest.schemaVersion, 4);
+    const { markers } = JSON.parse(await readFile(join(output, 'assets.json')));
+    assert.equal(manifest.markerEffect, 'probe/opaque-markers');
+    assert.deepEqual(markers, { effectName: manifest.markerEffect, beforeOpaque: 0, afterOpaque: 1 });
     assert.equal(manifest.readiness.matchingCompiledLayout, true);
     assert.equal(manifest.readiness.renderQualified, false);
     const staged = await readdir(output);
@@ -83,7 +86,8 @@ test('LDR shaders have per-pass resources, stable graph bytes and no material UB
     const { graph, UpdateFrequency } = await import('./layout-tools.mjs');
     const effects = compileEffects(await collectBuiltin(engine));
     const { opaqueEffect } = await import('./opaque-effect.mjs');
-    const inputs = [...effects, opaqueEffect()];
+    const { markerEffect } = await import('./marker-effect.mjs');
+    const inputs = [...effects, opaqueEffect(), markerEffect()];
     const bytes = compileLayout(inputs);
     assert.deepEqual(compileLayout(inputs), bytes);
     const layout = new graph.LayoutGraphData();
@@ -173,4 +177,37 @@ test('pixel checks reject a stale foreground, a missing draw, and a leaked backg
     assert.throws(() => checkStep(steps[2], { ...valid, draws: 0 }), /draw count/);
     assert.throws(() => checkStep(steps[2], { ...valid, background: left }), /background pixel/);
     assert.throws(() => checkStep(steps[4], { ...valid, draws: 0, triangles: 0 }), /left pixel/);
+});
+
+test('marker passes use distinct Camera shaders with depth and blending disabled', async () => {
+    const { markerEffect } = await import('./marker-effect.mjs');
+    const { UpdateFrequency } = await import('./layout-tools.mjs');
+    const effect = markerEffect();
+    const passes = effect.techniques[0].passes;
+    assert.deepEqual(passes.map(pass => pass.program), ['probe/opaque-markers|amber', 'probe/opaque-markers|violet']);
+    for (const [index, pass] of passes.entries()) {
+        const shader = effect.shaders[index];
+        assert.equal(pass.program, shader.name);
+        assert.equal(pass.phase, 'default');
+        assert.deepEqual(pass.depthStencilState, { depthTest: false, depthWrite: false });
+        assert.equal(pass.blendState.targets[0].blend, false);
+        assert.ok(shader.descriptors[UpdateFrequency.PER_PASS].blocks.some(b => b.name === 'CCCamera'));
+        assert.deepEqual(shader.descriptors[UpdateFrequency.PER_INSTANCE].blocks, []);
+    }
+});
+
+test('marker checks distinguish reversed passes, missing strips and stale registration', async () => {
+    const { checkStep, steps } = await import('./opaque-runtime.mjs');
+    const background = [22, 39, 61, 255], center = [54, 226, 182, 255];
+    const outerUpper = [255, 174, 50, 255], outerLower = [177, 119, 255, 255];
+    const normal = { left: background, right: background, background, center, outerUpper, outerLower,
+        upper: center, lower: outerLower, draws: 3, triangles: 21 };
+    const reversed = { ...normal, upper: outerUpper, lower: center };
+    checkStep(steps[5], normal);
+    checkStep(steps[6], reversed);
+    assert.throws(() => checkStep(steps[5], reversed), /upper pixel/);
+    assert.throws(() => checkStep(steps[6], normal), /upper pixel/);
+    assert.throws(() => checkStep(steps[5], { ...normal, outerUpper: background }), /outerUpper pixel/);
+    assert.throws(() => checkStep(steps[7], normal), /draw count/);
+    assert.throws(() => checkStep(steps[7], { ...normal, lower: center, draws: 1, triangles: 17 }), /outerUpper pixel/);
 });

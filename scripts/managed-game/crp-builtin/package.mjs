@@ -6,6 +6,7 @@ import { dirname as fsDirname, join } from 'node:path';
 import { basename, dirname, join as posixJoin } from 'node:path/posix';
 import { fileURLToPath } from 'node:url';
 import { compileEffects } from './effects.mjs';
+import { markerEffect } from './marker-effect.mjs';
 import { opaqueEffect } from './opaque-effect.mjs';
 import { stageOpaqueScene } from './opaque-scene.mjs';
 import { compileLayout } from './layout.mjs';
@@ -162,6 +163,8 @@ function moduleSource(scripts, sources) {
             'try { ((exports, require, module) => {', body.outputText, '})(module.exports, require, module);',
             '} finally { cc.cclegacy._RF.pop(); }', 'modules[' + name + '] = module.exports; }');
     }
+    const pipeline = scripts.find(s => s.path.endsWith('/builtin-pipeline.ts'));
+    lines.push('export const { addBuiltinOpaquePass } = modules[' + JSON.stringify(pipeline.path) + '];');
     lines.push('export const registeredClasses = ' + JSON.stringify(scripts.flatMap(s => s.classNames.map(name => ({ name, id: s.classId })))) + ';');
     return lines.join('\n') + '\n';
 }
@@ -174,9 +177,11 @@ export async function stageBuiltinProbe(output, {
     const { sources, ...inventory } = await collectBuiltin(engine);
     const effects = compileEffects({ sources, ...inventory });
     const opaque = opaqueEffect();
-    effects.push(opaque);
+    const markers = markerEffect();
+    effects.push(opaque, markers);
     const json = async path => JSON.parse(await readFile(new URL(path, here)));
     const { scene, assets } = stageOpaqueScene(await json('../fixtures/camera.scene.json'), await json('opaque.json'), opaque);
+    assets.markers = { effectName: markers.name, beforeOpaque: 0, afterOpaque: 1 };
     const sceneBytes = JSON.stringify(scene);
     const assetBytes = JSON.stringify(assets);
     const metadata = JSON.stringify(effects);
@@ -190,9 +195,9 @@ export async function stageBuiltinProbe(output, {
     const builtin = moduleSource(inventory.scripts, sources);
     const engineBytes = await readFile(join(engineOut, 'cc.js'));
     assert.ok(engineBytes.length && !Object.keys(compiled.chunkAliases ?? {}).length, 'Expected one nonempty Engine module');
-    const manifest = { schemaVersion: 3, pipeline: 'Builtin', ...inventory,
+    const manifest = { schemaVersion: 4, pipeline: 'Builtin', ...inventory,
         engineSha256: hash(engineBytes), builtinSha256: hash(builtin),
-        sceneSha256: hash(sceneBytes), assetsSha256: hash(assetBytes), surfaceEffect: opaque.name,
+        sceneSha256: hash(sceneBytes), assetsSha256: hash(assetBytes), surfaceEffect: opaque.name, markerEffect: markers.name,
         effectsSha256: hash(metadata), layoutSha256: hash(layout),
         readiness: { matchingCompiledLayout: true, renderQualified: false } };
     await writeFile(join(output, 'effects.json'), metadata, { flag: 'wx' });
@@ -206,7 +211,7 @@ export async function stageBuiltinProbe(output, {
         await mkdir(fsDirname(path), { recursive: true });
         await writeFile(path, sources.get(row.path), { flag: 'wx' });
     }
-    for (const file of ['index.html', 'probe.mjs', 'opaque-runtime.mjs', 'serve.mjs']) {
+    for (const file of ['index.html', 'probe.mjs', 'opaque-runtime.mjs', 'marker-runtime.mjs', 'serve.mjs']) {
         await copyFile(new URL(file, here), join(output, file));
     }
     return manifest;

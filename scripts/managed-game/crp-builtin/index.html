@@ -3,19 +3,19 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cocos Rust · Opaque MeshRenderer</title>
+<title>Cocos Rust · Thứ tự vẽ Opaque</title>
 <link rel="icon" href="data:,">
 <style>
   :root { color-scheme: dark; font: 16px/1.5 system-ui,sans-serif; background:#0b1320; color:#f0f5ff; }
   body { margin:0; }
   main { position:fixed; z-index:10; inset:0; display:grid; justify-items:center; overflow:auto; background:#0b1320; }
-  section { width:min(960px,92vw); padding:32px 0; margin:auto; }
+  section { width:min(960px,92vw); padding:18px 0; margin:auto; }
   header, footer, .row, #clears { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
   header { font:bold 13px monospace; letter-spacing:.1em; color:#7be6cc; }
-  h1 { font-size:clamp(27px,5vw,40px); letter-spacing:-.035em; line-height:1.2; margin:22px 0 8px; }
-  #status { margin:0 0 22px; color:#b2c5dc; overflow-wrap:anywhere; }
+  h1 { font-size:clamp(27px,5vw,40px); letter-spacing:-.035em; line-height:1.2; margin:12px 0 6px; }
+  #status { margin:0 0 14px; color:#b2c5dc; overflow-wrap:anywhere; }
   #status[data-verified] { color:#80e6c0; }
-  #frames { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  #frames, #baseline { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
   article { border:1px solid #304155; background:#121e2f; border-radius:14px; overflow:hidden; }
   canvas.preview { width:100%; display:block; }
   .sample { padding:14px 16px; font-size:14px; line-height:1.9; color:#b5c8e0; }
@@ -27,15 +27,19 @@
   #clears { justify-content:flex-start; gap:16px; }
   #clears span::before { content:''; display:inline-block; width:12px; height:12px; margin-right:6px;
       vertical-align:-1px; border-radius:3px; background:var(--color); }
+  details { margin-top:14px; color:#b5c8e0; font-size:14px; }
+  summary { cursor:pointer; }
+  #baseline { margin-top:12px; }
   a { color:#7be6cc; text-underline-offset:4px; }
-  @media(max-width:760px){ #frames { grid-template-columns:1fr; } section { max-width:420px; } }
+  @media(max-width:760px){ #frames, #baseline { grid-template-columns:1fr; } section { max-width:420px; } }
 </style>
 <main>
   <section>
-    <header><span>COCOS RUST &nbsp;/&nbsp; CRP1c</span><span>BUILTIN · WEBGL2</span></header>
-    <h1>Opaque MeshRenderer</h1>
+    <header><span>COCOS RUST &nbsp;/&nbsp; CRP1d</span><span>BUILTIN · WEBGL2</span></header>
+    <h1>Thứ tự vẽ Opaque</h1>
     <p id="status" role="status">Đang tải Engine và biên dịch shader…</p>
     <div id="frames"></div>
+    <details><summary>Kiểm tra di chuyển và ẩn vật thể</summary><div id="baseline"></div></details>
     <footer><div id="clears">Camera clear</div><a href="./manifest.json">Manifest</a></footer>
   </section>
 </main>

@@ -1,5 +1,30 @@
 # Handoff
 
+## 2026-12-20 · RO3g / CRP1d · Before and After Opaque
+
+[Build, run and inspect the pixel table](MANAGED_CRP_BUILTIN_PROBE.md).
+Use Node 22 with both npm installs and build:debug-infos. Stage into a clean
+directory. Schema 4 includes the marker Effect and the two pass indices.
+The existing managed-game-stage workflow runs package.test.mjs and qualify.mjs.
+
+- The Engine's builtin-pipeline.ts exports addBuiltinOpaquePass. It snapshots
+  registrations per renderer Camera and invokes callbacks on either side of
+  the combined OPAQUE | MASK queue in the main forward pass. Unregister before
+  destroying resources. No additional attachments are allocated.
+- marker-runtime.mjs checks callback lifetime during the two clear frames.
+  The original movement and depth controls remain. The final three frames
+  draw, reverse and remove the two quads. Their counts are 3/21, 3/21 and
+  1/17 (draws/triangles). Swapping only pass IDs must break the upper pixel.
+- Node 22.16.0 and Chromium/SwiftShader verified eight frames, six programs
+  and five rejection cases locally. Combined tests passed 170 with two
+  Vulkan tests skipped. Seven native Emscripten type definitions still warn
+  in the Web build. Check this commit's CI separately.
+
+Next trace the managed Play Camera host's build features, Effect layout,
+builder registration and scene lifecycle. Verify the same order on the
+managed path with camera switching and Play restart. Keep Camera V2 opaque
+slots unavailable until that works. No Editor or Dashboard changes here.
+
 ## 2026-12-20 · RO3g / CRP1c · Authored opaque mesh
 
 Parent 5fbeb3b passed all jobs in Engine CI 50609263246, including the

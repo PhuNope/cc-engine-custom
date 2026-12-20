@@ -10,6 +10,7 @@ const routes = new Map([
     ['/assets.json', ['assets.json', 'application/json']],
     ['/effect-settings.bin', ['effect-settings.bin', 'application/octet-stream']],
     ['/probe.mjs', ['probe.mjs', 'text/javascript']],
+    ['/marker-runtime.mjs', ['marker-runtime.mjs', 'text/javascript']],
     ['/opaque-runtime.mjs', ['opaque-runtime.mjs', 'text/javascript']],
     ['/builtin.mjs', ['builtin.mjs', 'text/javascript']],
     ['/engine/cc.js', ['engine/cc.js', 'text/javascript']],

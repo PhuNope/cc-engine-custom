@@ -5,7 +5,8 @@
 - [x] CRP1a — inventory and Builtin script registration in the isolated WebGL2 host.
 - [x] CRP1b — [LDR Effect metadata, matching layout and Camera frames](MANAGED_CRP_BUILTIN_PROBE.md).
 - [x] CRP1c — [authored opaque mesh](MANAGED_CRP_BUILTIN_PROBE.md), movement, visibility and depth control.
-- [ ] CRP1d — verify actual Before/After Opaque injection order in the Builtin graph with pixel controls.
+- [x] CRP1d — [Before/After Opaque order](MANAGED_CRP_BUILTIN_PROBE.md), reversed passes and removal on isolated Builtin WebGL2.
+- [ ] Route the managed Camera host through the same Builtin builder and verify ordering, camera isolation and cleanup in Play.
 - [ ] Expose only verified events in Camera V2 after the managed host supports the same path.
 
 ## CURRENT POLICY — 2026-12-05: new runtime only

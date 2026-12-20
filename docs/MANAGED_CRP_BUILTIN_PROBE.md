@@ -1,7 +1,8 @@
-# CRP1c · Builtin opaque mesh on WebGL2
+# CRP1d · Builtin opaque queue order on WebGL2
 
 This developer probe follows the [isolated Camera graph](MANAGED_CRP_CAMERA_PROBE.md).
-It adds an authored MeshRenderer to the Camera fixture and uses the real Builtin builder. The managed
+It brackets an authored MeshRenderer with two Camera quads in the Builtin
+forward pass. The managed
 Rust Editor Play route and the Dashboard remain unchanged.
 
 ## Reproduce
@@ -19,9 +20,49 @@ COCOS_TEST_CHROME=/absolute/path/to/chrome node scripts/managed-game/crp-builtin
 node "$OUT/serve.mjs"
 ```
 
-Open the printed loopback address. The three previews are cropped copies of
-the rendered WebGL2 canvas. The browser checks three pixels per frame with
-a one-unit tolerance per RGBA8 channel, plus draw calls and triangles.
+Open the printed loopback address. Each preview is cropped from the rendered
+WebGL2 canvas. The checks allow one unit per RGBA8 channel and require exact
+draw and triangle counts. Frame indices below are relative to the first sample.
+
+## Opaque order
+
+![Opaque order](diagrams/crp-opaque-order.svg)
+
+| Frame | Upper overlap | Lower overlap | Upper edge | Lower edge | Draws | Triangles |
+| --- | --- | --- | --- | --- | ---: | ---: |
+| 5 | crystal | violet | amber | violet | 3 | 21 |
+| 6 | amber | crystal | amber | violet | 3 | 21 |
+| 7 | crystal | crystal | navy | navy | 1 | 17 |
+
+Both quads disable depth testing, depth writes and blending. The amber
+(255, 174, 50) strip stays at y = 0.75 and violet (177, 119, 255) at
+y = −0.75. Project the overlaps at x = 0 and the outer samples at x = 7.
+The center between the strips stays green. The earlier left, right and
+background points stay navy. Qualify also swaps the configured pass indices
+and updates the asset digest. This must fail at the upper overlap even though
+the counts and the two outer samples still agree.
+
+### Engine integration
+
+Use `addBuiltinOpaquePass(renderCamera, event, enqueue)` from
+`editor/assets/default_renderpipeline/builtin-pipeline.ts`. Pass the
+renderer Camera from `camera.camera`. The callback receives the current
+BasicRenderPassBuilder and Camera and must enqueue synchronously. The
+two events bracket the combined OPAQUE | MASK scene queue inside
+`_buildForwardMainLightPass`. They do not split alpha testing or allocate
+a second render target. The individual queues share the forward attachments.
+Shadow, reflection and UI-only paths have no separate registration points.
+
+The registry snapshots both events when building the queue. Callbacks at
+the same event run in registration order. The returned unregister function
+is idempotent. Changes during a callback apply at the next build. Keep the
+material alive until recorded draws finish. During the two clear frames
+the probe also checks removal during dispatch, duplicate disposal, insertion
+order and isolation from a second unrendered Camera.
+
+## Baseline checks
+
+Expand the disclosure below the three order previews for the mesh frames.
 
 ![Opaque mesh test](diagrams/crp-opaque-mesh.svg)
 
@@ -53,15 +94,16 @@ invalidate a mesh UUID. The runner edits in-memory copies only.
    metadata. Three programs cover copy-pass and both cc-tone-mapping passes.
    The fourth program uses vertex color, cc_matViewProj and cc_matWorld.
    Its default phase enables depth test and writes, with blending disabled.
+   Two Camera-only programs draw the strips via addCameraQuad.
    Keep pass resources out of the material arrays used by Pass.resetUBOs.
 3. **Layout.** A Node-only adapter loads the Engine's TypeScript layout tools
    from an explicit source list. It reads the rendering definitions through the
    section before CAMERA_DEFAULT_MASK to avoid scene initialization. Review that
    boundary when updating the Engine. Use globalDescriptorSetLayout and
    localDescriptorSetLayout to declare the real CCCamera and CCLocal blocks.
-   Merge all three Effects via VisibilityGraph and LayoutGraphInfo. Index descriptor slots, serialize with BinaryOutputArchive,
+   Merge all four Effects via VisibilityGraph and LayoutGraphInfo. Index descriptor slots, serialize with BinaryOutputArchive,
    then reload and verify the pass, phase, resource and constant IDs.
-4. **Boot.** Check scene, asset, layout and Effect bytes against the v3 manifest.
+4. **Boot.** Check scene, asset, layout and Effect bytes against the v4 manifest.
    Give Game the verified layout bytes via a temporary Blob URL. Register the
    builder and EffectAsset instances after subsystem initialization, before
    pipeline activation. Check the WebGL2 program link status, active uniform blocks
@@ -80,5 +122,5 @@ invalidate a mesh UUID. The runner edits in-memory copies only.
 This test covers one indexed, unlit LDR mesh under an orthographic Camera on
 Chromium software WebGL2. The resolver and surface Effect are fixture-specific.
 The test does not establish general asset import, tone mapping, hardware or
-native parity. Next verify the real ordering of Before/After Opaque passes
-with distinct pixel evidence before enabling those events in Camera V2.
+native parity. Before enabling Camera V2 events, qualify the managed Play
+host with this builder, matching layout, camera ownership and cleanup.

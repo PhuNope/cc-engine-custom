@@ -8,5 +8,5 @@ const out = resolve(process.argv[2]);
 await mkdir(out, { recursive: true });
 const m = await stageBuiltinProbe(out);
 console.log(JSON.stringify({ scripts: m.scripts.length, builtinEffects: m.effects.length,
-    surfaceEffect: m.surfaceEffect, chunks: m.chunks.length,
+    surfaceEffect: m.surfaceEffect, markerEffect: m.markerEffect, chunks: m.chunks.length,
     edges: m.edges.length, readiness: m.readiness }));

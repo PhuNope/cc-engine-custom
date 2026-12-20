@@ -185,3 +185,16 @@ node clears its previous screen position. A rear triangle detects incorrect
 depth ordering even if draw counts match. CRP1d should insert actual passes
 around the opaque queue and establish order using overlapping colors and
 a reversed-order control. Keep Camera V2 events unavailable until verified.
+
+### CRP1d · Order around the opaque queue (2026-12-20)
+
+The [Builtin probe](MANAGED_CRP_BUILTIN_PROBE.md) now inserts Camera quads
+on either side of the combined OPAQUE | MASK queue. Swapping the two passes
+changes the overlap pixels with identical geometry, outer colors and counters.
+Removing both restores the original mesh draw. Registrations belong to the
+render Camera and take effect on the next build of that queue.
+
+Next qualify the same path in the managed host before enabling the Camera V2
+events. Check the active pipeline and layout, isolate per-camera registrations
+and dispose of them on scene changes and Play stop. Keep the existing sprite
+event list unchanged until those checks pass.
