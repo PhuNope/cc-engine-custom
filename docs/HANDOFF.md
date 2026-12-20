@@ -1,5 +1,31 @@
 # Handoff
 
+## 2026-12-20 · RO3g / CRP1c · Authored opaque mesh
+
+Parent 5fbeb3b passed all jobs in Engine CI 50609263246, including the
+CRP1b Camera step. [Reproduction and pixel expectations](MANAGED_CRP_BUILTIN_PROBE.md)
+now cover one indexed mesh in the isolated WebGL2 Builtin host. Stage schema
+3 adds scene and asset digests. Run both npm ci steps before building.
+The current workflow already runs the expanded package and Chromium tests.
+
+- opaque.json supplies a serialized node, MeshRenderer, geometry and material.
+  opaque-scene.mjs stages the fixture. opaque-effect.mjs replaces the old
+  layout-only default stage input with a real vertex-color program.
+- opaque-runtime.mjs binds only the two expected asset references. At
+  EVENT_AFTER_RENDER read device.queue counters. Device totals lag by one
+  frame because Root calls present immediately afterward.
+- Local Node 22.16.0 build and Chromium/SwiftShader verified two clear frames
+  and left, right, hidden frames. Visible frames each drew 17 triangles in
+  one call. Invalid layout, shader, mesh UUID and depth comparison were
+  rejected. The combined regression suite passed 166 tests, with two native
+  Vulkan probes skipped locally. Native Emscripten typings still warn during
+  the Web build. Check this commit's CI separately.
+
+Next CRP1d should verify actual Before/After Opaque order around the Builtin
+opaque queue, including a reversed-order control. Camera V2 still must not
+advertise those events. No changes to the managed player, Editor, Dashboard,
+tags or releases.
+
 ## 2026-12-20 · RO3g / CRP1b · Builtin Camera
 
 Engine main 8a57df5 carried CRP0. The saved CRP1a source patch supplied the

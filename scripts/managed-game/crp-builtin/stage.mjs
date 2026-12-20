@@ -7,5 +7,6 @@ assert.equal(process.argv.length, 3, 'Usage: node scripts/managed-game/crp-built
 const out = resolve(process.argv[2]);
 await mkdir(out, { recursive: true });
 const m = await stageBuiltinProbe(out);
-console.log(JSON.stringify({ scripts: m.scripts.length, effects: m.effects.length, chunks: m.chunks.length,
+console.log(JSON.stringify({ scripts: m.scripts.length, builtinEffects: m.effects.length,
+    surfaceEffect: m.surfaceEffect, chunks: m.chunks.length,
     edges: m.edges.length, readiness: m.readiness }));

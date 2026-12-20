@@ -1,9 +1,11 @@
+import { bindOpaqueAssets, steps, applyStep, measure, checkStep } from './opaque-runtime.mjs';
 const status = document.getElementById('status');
 const result = globalThis.builtinProbe = { phase: 'loading' };
 function fail(error) {
     result.phase = 'failed';
     result.error = String(error?.stack ?? error);
-    status.textContent = 'Builtin probe failed: ' + String(error?.message ?? error);
+    delete status.dataset.verified;
+    status.textContent = 'Lỗi Builtin · ' + String(error?.message ?? error);
     console.error(error);
 }
 addEventListener('error', event => fail(event.error ?? event.message));
@@ -47,12 +49,35 @@ async function register(cc, effects) {
     }
 }
 
-function displaySample(frame, pixel) {
+function displaySample(frame, step, observation, canvas) {
+    if (step.clearOnly) {
+        const chip = document.createElement('span');
+        chip.style.setProperty('--color', 'rgb(' + observation.background.slice(0, 3).join(',') + ')');
+        chip.textContent = observation.background.join(', ');
+        document.getElementById('clears').append(chip);
+        return;
+    }
     const sample = document.getElementById('sample').content.cloneNode(true);
-    sample.querySelector('.swatch').style.backgroundColor = 'rgb(' + pixel.slice(0, 3).join(',') + ')';
-    sample.querySelector('b').textContent = 'Director frame ' + frame;
-    sample.querySelector('span').textContent = pixel.join(', ');
+    const preview = sample.querySelector('canvas');
+    const w = Math.min(canvas.width, canvas.height * 4 / 3);
+    const h = w * 3 / 4;
+    preview.getContext('2d').drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h,
+        0, 0, preview.width, preview.height);
+    sample.querySelector('b').textContent = step.label;
+    sample.querySelector('small').textContent = 'Frame ' + frame;
+    sample.querySelector('span').textContent = observation.draws + ' draw call · ' + observation.triangles + ' tam giác';
+    sample.querySelector('code').textContent = 'RGBA  ' + observation[step.side ?? 'background'].join(', ');
     document.getElementById('frames').append(sample);
+}
+
+function validateResources(gl, linked, pass, program) {
+    const hasBlock = name => gl.getUniformBlockIndex(linked, name) !== gl.INVALID_INDEX;
+    if (!pass) {
+        if (!hasBlock('CCCamera') || !hasBlock('CCLocal')) throw Error('Missing Camera or object transform in ' + program);
+        return;
+    }
+    const [block, sampler] = pass === 'copy-pass' ? ['CopyPassUBO', 'outputResultMap'] : ['Pipeline', 'inputTexture'];
+    if (!hasBlock(block) || !gl.getUniformLocation(linked, sampler)) throw Error('Missing active WebGL2 resources in ' + program);
 }
 
 function linkPrograms(cc, device, effects) {
@@ -64,58 +89,48 @@ function linkPrograms(cc, device, effects) {
             const variant = cc.rendering.programLib.getProgramVariant(device, phase, program, {});
             const linked = variant?.shader.gpuShader.glProgram;
             if (!linked || !gl.getProgramParameter(linked, gl.LINK_STATUS)) throw Error('Could not link ' + program);
-            const block = pass === 'copy-pass' ? 'CopyPassUBO' : 'Pipeline';
-            const sampler = pass === 'copy-pass' ? 'outputResultMap' : 'inputTexture';
-            if (gl.getUniformBlockIndex(linked, block) === gl.INVALID_INDEX || !gl.getUniformLocation(linked, sampler)) {
-                throw Error('Missing active WebGL2 resources in ' + program);
-            }
+            validateResources(gl, linked, pass, program);
             programs.push(program);
         }
     }
-    if (new Set(programs).size !== 3) throw Error('Incomplete Builtin program set');
+    if (new Set(programs).size !== 4) throw Error('Incomplete Builtin program set');
     return programs;
 }
 
-function observeCamera(cc, asset) {
+function observeCamera(cc, asset, renderer) {
     const { director } = cc;
     const { device, pipelineEvent } = director.root;
     const gl = device.gl;
-    const expected = [[51, 102, 153, 255], [200, 32, 16, 255]];
+
     const frames = [], observations = [];
     director.runSceneImmediate(asset);
     const camera = asset.scene.getComponentInChildren(cc.Camera);
     if (!camera || director.getScene() !== asset.scene) throw Error('Missing Camera');
+    // Keep the authored 4:3 composition visible on portrait and ultrawide displays.
+    camera.orthoHeight *= Math.max(1, (4 / 3) * gl.drawingBufferHeight / gl.drawingBufferWidth);
     let rendered = null;
     const onCameraEnd = current => { rendered = current; };
     pipelineEvent.on(cc.PipelineEventType.RENDER_CAMERA_END, onCameraEnd);
-    camera.clearColor = new cc.Color(...expected[0]);
+    applyStep(cc, camera, renderer, steps[0]);
     const observe = () => {
         try {
             const frame = director.getTotalFrames();
             if (rendered !== camera.camera || (frames.length && frame <= frames.at(-1))) throw Error('Missing Builtin Camera frame');
             rendered = null;
-            const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-            const pixel = new Uint8Array(4);
-            try {
-                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-                gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-            } finally {
-                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
-            }
-            const target = expected[frames.length];
-            if (gl.getError() !== gl.NO_ERROR || target.some((c, i) => Math.abs(pixel[i] - c) > 1)) {
-                throw Error('Unexpected Builtin framebuffer [' + pixel + '], expected [' + target + ']');
-            }
-            displaySample(frame, pixel);
-            observations.push([...pixel]);
+            const step = steps[frames.length];
+            const observation = measure(cc, camera, device);
+            checkStep(step, observation);
+            displaySample(frame, step, observation, gl.canvas);
+            observations.push(observation);
             frames.push(frame);
-            if (frames.length < expected.length) {
-                camera.clearColor = new cc.Color(...expected[frames.length]);
+            if (frames.length < steps.length) {
+                applyStep(cc, camera, renderer, steps[frames.length]);
                 return;
             }
             if (!result.error) {
                 Object.assign(result, { phase: 'verified', frames, observations });
-                status.textContent = 'Verified · ' + result.programs.length + ' linked programs · ' + frames.length + ' Camera frames';
+                status.textContent = 'Đã xác minh ' + frames.length + ' frame · ' + result.programs.length + ' chương trình shader';
+                status.dataset.verified = 'true';
             }
         } catch (error) { fail(error); }
         pipelineEvent.off(cc.PipelineEventType.RENDER_CAMERA_END, onCameraEnd);
@@ -129,10 +144,14 @@ try {
     const cc = await import('./engine/cc.js');
     const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
     const manifest = decode(await read('./manifest.json'));
-    if (manifest.schemaVersion !== 2 || !manifest.layoutSha256 || !manifest.effectsSha256) throw Error('Missing Effect layout identity');
+    const digests = [manifest.assetsSha256, manifest.sceneSha256, manifest.layoutSha256, manifest.effectsSha256];
+    if (manifest.schemaVersion !== 3 || digests.some(value => !/^[a-f0-9]{64}$/.test(value))) {
+        throw Error('Missing Builtin artifact identity');
+    }
     const effects = decode(await read('./effects.json', manifest.effectsSha256));
     const layout = await read('./effect-settings.bin', manifest.layoutSha256);
-    const scene = decode(await read('./scene.json'));
+    const scene = decode(await read('./scene.json', manifest.sceneSha256));
+    const assets = decode(await read('./assets.json', manifest.assetsSha256));
     const url = URL.createObjectURL(new Blob([layout]));
     cc.game.onPostSubsystemInitDelegate.add(() => register(cc, effects));
     try {
@@ -149,9 +168,10 @@ try {
     result.programs = linkPrograms(cc, root.device, effects);
     const details = new cc.Details();
     const asset = cc.deserialize(scene, details, { reportMissingClass: () => { throw Error('Unknown fixture class'); } });
-    if (!(asset instanceof cc.SceneAsset) || !asset.validate() || details.uuidList.length) throw Error('Invalid Camera fixture');
+    if (!(asset instanceof cc.SceneAsset) || !asset.validate()) throw Error('Invalid Camera fixture');
+    const renderer = bindOpaqueAssets(cc, asset, details, assets);
     Object.assign(result, { phase: 'rendering', pipeline: 'Builtin', backend: 'WebGL2' });
     cc.game.run(() => {
-        try { observeCamera(cc, asset); } catch (error) { fail(error); }
+        try { observeCamera(cc, asset, renderer); } catch (error) { fail(error); }
     });
 } catch (error) { fail(error); }

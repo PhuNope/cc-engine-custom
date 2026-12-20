@@ -176,3 +176,12 @@ LDR Effects, round-trips the Engine layout, links three WebGL2 programs and
 checks two distinct Camera clears. This supersedes the CRP1a boot stop.
 Next gate is a real authored opaque draw with background and foreground pixel
 checks. Keep Before/After Opaque unavailable until that gate passes.
+
+### CRP1c · Opaque object and depth (2026-12-20)
+
+The [Builtin Camera probe](MANAGED_CRP_BUILTIN_PROBE.md) draws the authored
+crystal through cc.MeshRenderer in the default phase. Moving and hiding the
+node clears its previous screen position. A rear triangle detects incorrect
+depth ordering even if draw counts match. CRP1d should insert actual passes
+around the opaque queue and establish order using overlapping colors and
+a reversed-order control. Keep Camera V2 events unavailable until verified.

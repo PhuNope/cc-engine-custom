@@ -23,16 +23,20 @@ test('Builtin staging resolves the real config, script IDs, effects and chunks a
     assert.ok(assets.chunks.some(e => e.path.endsWith('/common/color/tone-mapping.chunk')));
     const manifest = await stageBuiltinProbe(output, { engine, compile: async (opts) => {
         assert.ok(opts.features.includes('custom-pipeline'));
+        assert.ok(opts.features.includes('3d'));
         assert.ok(!opts.features.includes('legacy-pipeline'));
         await writeFile(join(opts.out, 'cc.js'), '// compile seam');
         return { exports: { cc: 'cc.js' } };
     }});
     assert.deepEqual(JSON.parse(await readFile(join(output, 'manifest.json'))), manifest);
+    assert.equal(manifest.schemaVersion, 3);
     assert.equal(manifest.readiness.matchingCompiledLayout, true);
     assert.equal(manifest.readiness.renderQualified, false);
     const staged = await readdir(output);
     assert.ok(staged.includes('serve.mjs') && staged.includes('effect-settings.bin'));
-    for (const [file, digest] of [['effects.json', manifest.effectsSha256], ['effect-settings.bin', manifest.layoutSha256]]) {
+    const files = [['effects.json', manifest.effectsSha256], ['effect-settings.bin', manifest.layoutSha256],
+        ['scene.json', manifest.sceneSha256], ['assets.json', manifest.assetsSha256]];
+    for (const [file, digest] of files) {
         assert.equal(createHash('sha256').update(await readFile(join(output, file))).digest('hex'), digest);
     }
     for (const row of [...manifest.effects, ...manifest.chunks]) {
@@ -78,8 +82,10 @@ test('LDR shaders have per-pass resources, stable graph bytes and no material UB
     const { compileLayout } = await import('./layout.mjs');
     const { graph, UpdateFrequency } = await import('./layout-tools.mjs');
     const effects = compileEffects(await collectBuiltin(engine));
-    const bytes = compileLayout(effects);
-    assert.deepEqual(compileLayout(effects), bytes);
+    const { opaqueEffect } = await import('./opaque-effect.mjs');
+    const inputs = [...effects, opaqueEffect()];
+    const bytes = compileLayout(inputs);
+    assert.deepEqual(compileLayout(inputs), bytes);
     const layout = new graph.LayoutGraphData();
     graph.loadLayoutGraphData(new graph.BinaryInputArchive(Uint8Array.from(bytes).buffer), layout);
     assert.equal(layout.nv(), 6);
@@ -96,7 +102,7 @@ test('LDR shaders have per-pass resources, stable graph bytes and no material UB
     }
     for (const constant of ['cc_matViewProj', 'cc_cameraPos', 'flip', 'g_platform']) assert.ok(layout.constantIndex.has(constant));
     shaders[0].descriptors[UpdateFrequency.PER_PASS].blocks[0].binding = 99;
-    assert.throws(() => compileLayout(effects), /strictly equal/);
+    assert.throws(() => compileLayout(inputs), /strictly equal/);
 });
 
 test('unsupported Builtin shader or pass metadata cannot be silently dropped', async () => {
@@ -113,4 +119,58 @@ test('unsupported Builtin shader or pass metadata cannot be silently dropped', a
         inventory.sources.set(path, Buffer.from(source.replace(from, to)));
         assert.throws(() => compileEffects(inventory), message);
     }
+});
+
+test('opaque scene preserves the Camera and resolves an indexed mesh with a rear depth control', async () => {
+    const { stageOpaqueScene } = await import('./opaque-scene.mjs');
+    const { opaqueEffect } = await import('./opaque-effect.mjs');
+    const camera = JSON.parse(await readFile(new URL('../fixtures/camera.scene.json', import.meta.url)));
+    const fixture = JSON.parse(await readFile(new URL('./opaque.json', import.meta.url)));
+    const effect = opaqueEffect();
+    const { scene, assets } = stageOpaqueScene(camera, fixture, effect);
+    assert.equal(scene.length, camera.length + 2);
+    const node = scene.at(-2), renderer = scene.at(-1);
+    assert.equal(scene[renderer.node.__id__], node);
+    assert.equal(scene[node._components[0].__id__], renderer);
+    assert.equal(scene[node._parent.__id__]._children.at(-1).__id__, renderer.node.__id__);
+    assert.equal(renderer._mesh.__uuid__, assets.mesh.uuid);
+    assert.equal(renderer._materials[0].__uuid__, assets.material.uuid);
+    assert.equal(assets.material.effectName, effect.name);
+    assert.equal(renderer._enabled, false);
+    const { positions, colors, indices } = assets.mesh.geometry;
+    assert.equal(indices.length, 17 * 3);
+    assert.ok(indices.every(i => i * 3 < positions.length && i * 4 < colors.length));
+    assert.ok(indices.slice(-3).every(i => positions[i * 3 + 2] < 0));
+    assert.equal(camera[1]._children.length, 2);
+    const bad = structuredClone(fixture);
+    bad.mesh.faces[0][0][0] = 999;
+    assert.throws(() => stageOpaqueScene(camera, bad, effect), /Invalid vertex/);
+    fixture.mesh.uuid = 'missing';
+    assert.throws(() => stageOpaqueScene(camera, fixture, effect), assert.AssertionError);
+});
+
+test('opaque pass uses Engine Camera and local transforms, depth writes and no blending', async () => {
+    const { opaqueEffect } = await import('./opaque-effect.mjs');
+    const { gfx, UpdateFrequency } = await import('./layout-tools.mjs');
+    const effect = opaqueEffect();
+    const pass = effect.techniques[0].passes[0];
+    const shader = effect.shaders[0];
+    assert.equal(pass.program, shader.name);
+    assert.equal(pass.phase, 'default');
+    assert.equal(pass.blendState.targets[0].blend, false);
+    assert.deepEqual(pass.depthStencilState, { depthTest: true, depthWrite: true, depthFunc: gfx.ComparisonFunc.LESS });
+    assert.ok(shader.descriptors[UpdateFrequency.PER_PASS].blocks.some(b => b.name === 'CCCamera'));
+    assert.equal(shader.descriptors[UpdateFrequency.PER_INSTANCE].blocks[0].name, 'CCLocal');
+    assert.deepEqual(shader.attributes.map(a => a.name), ['a_position', 'a_color']);
+});
+
+test('pixel checks reject a stale foreground, a missing draw, and a leaked background', async () => {
+    const { checkStep, steps } = await import('./opaque-runtime.mjs');
+    const left = [54, 226, 182, 255], background = [22, 39, 61, 255];
+    const valid = { left, right: background, background, draws: 1, triangles: 17 };
+    checkStep(steps[2], valid);
+    assert.throws(() => checkStep(steps[3], valid), /left pixel/);
+    assert.throws(() => checkStep(steps[2], { ...valid, draws: 0 }), /draw count/);
+    assert.throws(() => checkStep(steps[2], { ...valid, background: left }), /background pixel/);
+    assert.throws(() => checkStep(steps[4], { ...valid, draws: 0, triangles: 0 }), /left pixel/);
 });

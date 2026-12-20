@@ -46,7 +46,7 @@ function load(id) {
 }
 
 export const gfx = load('gfx/base/define');
-export const { globalDescriptorSetLayout } = load('rendering/define');
+export const { globalDescriptorSetLayout, localDescriptorSetLayout } = load('rendering/define');
 export const { UpdateFrequency } = load('rendering/custom/types');
 export const graph = {
     ...load('rendering/custom/layout-graph'), ...load('rendering/custom/layout-graph-editor'),

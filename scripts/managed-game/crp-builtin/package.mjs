@@ -6,6 +6,8 @@ import { dirname as fsDirname, join } from 'node:path';
 import { basename, dirname, join as posixJoin } from 'node:path/posix';
 import { fileURLToPath } from 'node:url';
 import { compileEffects } from './effects.mjs';
+import { opaqueEffect } from './opaque-effect.mjs';
+import { stageOpaqueScene } from './opaque-scene.mjs';
 import { compileLayout } from './layout.mjs';
 import { CRP_CLEAR_FEATURES } from '../crp-probe/stage.mjs';
 
@@ -171,24 +173,32 @@ export async function stageBuiltinProbe(output, {
     assert.deepEqual(await readdir(output), [], 'Builtin probe requires an empty output directory');
     const { sources, ...inventory } = await collectBuiltin(engine);
     const effects = compileEffects({ sources, ...inventory });
+    const opaque = opaqueEffect();
+    effects.push(opaque);
+    const json = async path => JSON.parse(await readFile(new URL(path, here)));
+    const { scene, assets } = stageOpaqueScene(await json('../fixtures/camera.scene.json'), await json('opaque.json'), opaque);
+    const sceneBytes = JSON.stringify(scene);
+    const assetBytes = JSON.stringify(assets);
     const metadata = JSON.stringify(effects);
     const layout = compileLayout(effects);
     const engineOut = join(output, 'engine');
     await mkdir(engineOut);
     const compiled = await compile({ engine, out: engineOut, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
-        features: [...CRP_CLEAR_FEATURES], split: false, compress: false, sourceMap: false });
+        features: [...CRP_CLEAR_FEATURES, '3d'], split: false, compress: false, sourceMap: false });
     assert.ok(compiled && !compiled.hasCriticalWarns && compiled.exports?.cc === 'cc.js', 'Builtin probe Engine compile failed');
     assert.deepEqual(await readdir(engineOut), ['cc.js'], 'Unexpected Builtin probe Engine inventory');
     const builtin = moduleSource(inventory.scripts, sources);
     const engineBytes = await readFile(join(engineOut, 'cc.js'));
     assert.ok(engineBytes.length && !Object.keys(compiled.chunkAliases ?? {}).length, 'Expected one nonempty Engine module');
-    const manifest = { schemaVersion: 2, pipeline: 'Builtin', ...inventory,
+    const manifest = { schemaVersion: 3, pipeline: 'Builtin', ...inventory,
         engineSha256: hash(engineBytes), builtinSha256: hash(builtin),
+        sceneSha256: hash(sceneBytes), assetsSha256: hash(assetBytes), surfaceEffect: opaque.name,
         effectsSha256: hash(metadata), layoutSha256: hash(layout),
         readiness: { matchingCompiledLayout: true, renderQualified: false } };
     await writeFile(join(output, 'effects.json'), metadata, { flag: 'wx' });
     await writeFile(join(output, 'effect-settings.bin'), layout, { flag: 'wx' });
-    await copyFile(new URL('../fixtures/camera.scene.json', here), join(output, 'scene.json'));
+    await writeFile(join(output, 'scene.json'), sceneBytes, { flag: 'wx' });
+    await writeFile(join(output, 'assets.json'), assetBytes, { flag: 'wx' });
     await writeFile(join(output, 'builtin.mjs'), builtin, { flag: 'wx' });
     await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
     for (const row of [...inventory.effects, ...inventory.chunks]) {
@@ -196,7 +206,7 @@ export async function stageBuiltinProbe(output, {
         await mkdir(fsDirname(path), { recursive: true });
         await writeFile(path, sources.get(row.path), { flag: 'wx' });
     }
-    for (const file of ['index.html', 'probe.mjs', 'serve.mjs']) {
+    for (const file of ['index.html', 'probe.mjs', 'opaque-runtime.mjs', 'serve.mjs']) {
         await copyFile(new URL(file, here), join(output, file));
     }
     return manifest;

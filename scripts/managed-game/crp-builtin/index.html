@@ -1,38 +1,50 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cocos Rust · Builtin Camera</title>
+<title>Cocos Rust · Opaque MeshRenderer</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; font: 16px/1.5 system-ui,sans-serif; background:#0e1623; color:#f0f5ff; }
+  :root { color-scheme: dark; font: 16px/1.5 system-ui,sans-serif; background:#0b1320; color:#f0f5ff; }
   body { margin:0; }
-  main { position:fixed; z-index:10; inset:0; display:grid; place-items:center; overflow:auto; background:#0e1623; }
-  section { width:min(660px,88vw); padding:32px 0; }
-  header, footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-  header { font: bold 13px monospace; letter-spacing:.1em; color:#7be6cc; }
-  h1 { font-size:clamp(26px,5vw,39px); letter-spacing:-.035em; line-height:1.15; margin:22px 0 10px; }
-  #status { margin:0 0 24px; color:#b2c5dc; overflow-wrap:anywhere; }
-  #frames { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-  article { border:1px solid #304155; background:#162232; border-radius:14px; overflow:hidden; }
-  .swatch { height:clamp(92px,25vh,164px); background:#21344c; }
-  .sample { padding:14px 16px; font:14px/1.7 monospace; }
-  b { display:block; font:600 15px system-ui,sans-serif; color:#bdcee1; margin-bottom:4px; }
+  main { position:fixed; z-index:10; inset:0; display:grid; justify-items:center; overflow:auto; background:#0b1320; }
+  section { width:min(960px,92vw); padding:32px 0; margin:auto; }
+  header, footer, .row, #clears { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  header { font:bold 13px monospace; letter-spacing:.1em; color:#7be6cc; }
+  h1 { font-size:clamp(27px,5vw,40px); letter-spacing:-.035em; line-height:1.2; margin:22px 0 8px; }
+  #status { margin:0 0 22px; color:#b2c5dc; overflow-wrap:anywhere; }
+  #status[data-verified] { color:#80e6c0; }
+  #frames { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  article { border:1px solid #304155; background:#121e2f; border-radius:14px; overflow:hidden; }
+  canvas.preview { width:100%; display:block; }
+  .sample { padding:14px 16px; font-size:14px; line-height:1.9; color:#b5c8e0; }
+  .row { margin-bottom:6px; }
+  b { font:600 18px system-ui; color:#f0f5ff; }
+  code, small, #clears span { font:13px monospace; color:#a5bed6; }
+  code { display:block; }
   footer { font-size:14px; margin-top:20px; color:#a3b9d0; }
+  #clears { justify-content:flex-start; gap:16px; }
+  #clears span::before { content:''; display:inline-block; width:12px; height:12px; margin-right:6px;
+      vertical-align:-1px; border-radius:3px; background:var(--color); }
   a { color:#7be6cc; text-underline-offset:4px; }
-  @media(max-width:520px){ #frames { grid-template-columns:1fr; } }
+  @media(max-width:760px){ #frames { grid-template-columns:1fr; } section { max-width:420px; } }
 </style>
 <main>
   <section>
-    <header><span>COCOS RUST &nbsp;/&nbsp; CRP1b</span><span>WEBGL2</span></header>
-    <h1>Builtin Camera</h1>
-    <p id="status" role="status">Loading the Engine and compiling shaders…</p>
+    <header><span>COCOS RUST &nbsp;/&nbsp; CRP1c</span><span>BUILTIN · WEBGL2</span></header>
+    <h1>Opaque MeshRenderer</h1>
+    <p id="status" role="status">Đang tải Engine và biên dịch shader…</p>
     <div id="frames"></div>
-    <footer><span>Center pixel · RGBA8 · LDR</span><a href="./manifest.json">Dependency manifest</a></footer>
+    <footer><div id="clears">Camera clear</div><a href="./manifest.json">Manifest</a></footer>
   </section>
 </main>
-<template id="sample"><article><div class="swatch"></div><div class="sample"><b></b><span></span></div></article></template>
+<template id="sample">
+  <article>
+    <canvas class="preview" width="480" height="360"></canvas>
+    <div class="sample"><div class="row"><b></b><small></small></div><span></span><code></code></div>
+  </article>
+</template>
 <div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="320" height="240"></canvas></div></div>
 <script type="module" src="./probe.mjs"></script>
 </html>

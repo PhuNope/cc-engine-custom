@@ -1,20 +1,5 @@
 import assert from 'node:assert/strict';
-import { gfx, globalDescriptorSetLayout, graph, UpdateFrequency } from './layout-tools.mjs';
-import { descriptors } from './effects.mjs';
-
-// The asset-free Camera has no surface shaders. Supply its default stage's
-// global bindings directly from the Engine, without inventing a drawable.
-function cameraLayout() {
-    const sets = descriptors();
-    const pass = sets[UpdateFrequency.PER_PASS];
-    for (const layout of Object.values(globalDescriptorSetLayout.layouts)) {
-        const { name, binding, members, type, count } = layout;
-        const { stageFlags } = globalDescriptorSetLayout.bindings[binding];
-        if (members) pass.blocks.push({ name, binding, stageFlags, members });
-        else pass.samplerTextures.push({ name, binding, stageFlags, type, count, sampleType: gfx.SampleType.FLOAT });
-    }
-    return { techniques: [{ passes: [{ program: 'camera-layout' }] }], shaders: [{ name: 'camera-layout', descriptors: sets }] };
-}
+import { graph, UpdateFrequency } from './layout-tools.mjs';
 
 function buildGraph(inputs) {
     const visibility = new graph.VisibilityGraph();
@@ -43,8 +28,7 @@ function indexBindings(layout) {
     graph.createGfxDescriptorSetsAndPipelines(null, layout);
 }
 
-export function compileLayout(effects) {
-    const inputs = [cameraLayout(), ...effects];
+export function compileLayout(inputs) {
     const layout = buildGraph(inputs);
     indexBindings(layout);
     const archive = new graph.BinaryOutputArchive();
