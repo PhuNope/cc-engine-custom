@@ -1,5 +1,5 @@
 // Submit real Camera quads in separate queues of the same forward render pass.
-export function createMarkers(cc, camera, config, addBuiltinOpaquePass) {
+export function markerCommands(cc, config) {
     const { beforeOpaque, afterOpaque, effectName } = config;
     if (beforeOpaque === afterOpaque || ![beforeOpaque, afterOpaque].every(i => i === 0 || i === 1)) {
         throw Error('Expected two distinct marker passes');
@@ -14,6 +14,20 @@ export function createMarkers(cc, camera, config, addBuiltinOpaquePass) {
     const enqueue = index => (pass, current) => {
         pass.addQueue(cc.rendering.QueueHint.OPAQUE).addCameraQuad(current, material, index);
     };
+    return {
+        passes(reverse) {
+            // Register the later event first to rule out registration order.
+            return [
+                { event: 'afterOpaque', enqueue: enqueue(reverse ? beforeOpaque : afterOpaque) },
+                { event: 'beforeOpaque', enqueue: enqueue(reverse ? afterOpaque : beforeOpaque) },
+            ];
+        },
+        dispose() { material.destroy(); },
+    };
+}
+
+export function createMarkers(cc, camera, config, addBuiltinOpaquePass) {
+    const commands = markerCommands(cc, config);
     // During the two clear frames, check isolation and mutation semantics without drawing.
     const other = cc.director.root.createCamera();
     const trace = [];
@@ -39,16 +53,15 @@ export function createMarkers(cc, camera, config, addBuiltinOpaquePass) {
         setOrder(order) {
             clear();
             if (order === 'removed') return;
-            const reverse = order === 'reversed';
-            // Register the later event first to rule out registration order.
-            handles.push(addBuiltinOpaquePass(camera, 'afterOpaque', enqueue(reverse ? beforeOpaque : afterOpaque)));
-            handles.push(addBuiltinOpaquePass(camera, 'beforeOpaque', enqueue(reverse ? afterOpaque : beforeOpaque)));
+            for (const { event, enqueue } of commands.passes(order === 'reversed')) {
+                handles.push(addBuiltinOpaquePass(camera, event, enqueue));
+            }
         },
         dispose() {
             clear();
             removeOther();
             other.destroy();
-            material.destroy();
+            commands.dispose();
         },
     };
 }

@@ -43,6 +43,7 @@ test('stage writes distinct game inputs without receipt or diagnostic hook', asy
     assert.deepEqual(await readFile(join(request.assets, 'scene.json')), scene);
     const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
     assert.equal(config.profile, 'managed-game-webgl-scene-v1');
+    await assert.rejects(readFile(join(request.assets, 'builtin.mjs')), { code: 'ENOENT' });
     await assert.rejects(readFile(join(request.assets, 'camera-pilot.mjs')), { code: 'ENOENT' });
     assert.equal(config.entry, '/engine/cc.js');
     const entry = await readFile(join(request.assets, 'game-entry.mjs'), 'utf8');
@@ -101,11 +102,30 @@ test('camera profile is explicit and checks exact component ownership and target
         assert.throws(() => validateScene(encode(invalid), CAMERA_PROFILE));
     }
     await writeFile(request.scenePath, encode(table));
-    await stageGame({ ...request, profile: CAMERA_PROFILE }, fakeCompiler);
+    await stageGame({ ...request, profile: CAMERA_PROFILE }, options => {
+        assert.deepEqual(options.features, ['base', '2d', 'ui', 'custom-pipeline', 'gfx-webgl2', '3d']);
+        return fakeCompiler(options);
+    }, async output => {
+        assert.equal(output, request.assets);
+        await writeFile(join(output, 'builtin.mjs'), '// staged camera builder');
+    });
+    assert.deepEqual(await readFile(join(request.assets, 'scene.json')), encode(table));
+    assert.equal(await readFile(join(request.assets, 'builtin.mjs'), 'utf8'), '// staged camera builder');
     const config = JSON.parse(await readFile(join(request.assets, 'config.json'), 'utf8'));
     assert.equal(config.profile, CAMERA_PROFILE);
     assert.deepEqual(await readFile(join(request.assets, 'camera-readback.mjs')),
         await readFile(new URL('./camera-readback.mjs', import.meta.url)));
     assert.deepEqual(await readFile(join(request.assets, 'camera-pilot.mjs')),
         await readFile(new URL('./camera-pilot.mjs', import.meta.url)));
+});
+
+test('Camera rejects a split Engine before publishing an incompatible Builtin entry', async t => {
+    const request = await fixture(t);
+    await writeFile(request.scenePath, await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
+    await assert.rejects(stageGame({ ...request, profile: CAMERA_PROFILE }, async options => {
+        const result = await fakeCompiler(options);
+        await writeFile(join(options.out, 'chunk.js'), '// split');
+        return result;
+    }), /single Engine module/);
+    await assert.rejects(readFile(join(request.assets, 'index.html')), { code: 'ENOENT' });
 });

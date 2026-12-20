@@ -1,12 +1,13 @@
 # Development plan — cc-engine-custom
 
-## 2026-12-20 · RO3g / CRP1
+## 2026-12-20 · RO3g / CRP1–2
 
 - [x] CRP1a — inventory and Builtin script registration in the isolated WebGL2 host.
 - [x] CRP1b — [LDR Effect metadata, matching layout and Camera frames](MANAGED_CRP_BUILTIN_PROBE.md).
 - [x] CRP1c — [authored opaque mesh](MANAGED_CRP_BUILTIN_PROBE.md), movement, visibility and depth control.
 - [x] CRP1d — [Before/After Opaque order](MANAGED_CRP_BUILTIN_PROBE.md), reversed passes and removal on isolated Builtin WebGL2.
-- [ ] Route the managed Camera host through the same Builtin builder and verify ordering, camera isolation and cleanup in Play.
+- [x] CRP2a — [Builtin WebGL2 for managed Camera Play](MANAGED_CRP_PLAY.md), order, ownership, stop and restart.
+- [ ] CRP2b — translate supported authored Render Objects into CRP queue commands and verify Sprite overlap, materials and stencil.
 - [ ] Expose only verified events in Camera V2 after the managed host supports the same path.
 
 ## CURRENT POLICY — 2026-12-05: new runtime only

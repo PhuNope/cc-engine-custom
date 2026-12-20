@@ -180,6 +180,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             + 'return {inited:cc.game.inited,paused:cc.game.isPaused(),scene:scene?.name,nodeName:node?.name,nodeActive:node?.activeInHierarchy,'
             + 'position:node?[node.position.x,node.position.y,node.position.z]:null,frames:cc.director.getTotalFrames(),'
             + 'pipeline:!!root?.pipeline,swapchain:!!root?.mainWindow?.swapchain,'
+            + (cameraProfile ? 'builtin:root?.usesCustomPipeline&&root.pipeline===root.customPipeline&&'
+                + 'root.device.gfxAPI===cc.gfx.API.WEBGL2&&cc.macro.CUSTOM_PIPELINE_NAME==="Builtin"&&'
+                + 'cc.rendering.customPipelineBuilderMap.has("Builtin"),' : '')
             + 'webgl:[cc.gfx.API.WEBGL,cc.gfx.API.WEBGL2].includes(root?.device.gfxAPI),failed:document.body.dataset.gameFailed==="true"};})()';
         function check(value) {
             assert.ok(value?.inited && !value.paused && !value.failed);
@@ -193,6 +196,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     'Camera local position mismatch');
             } else assert.deepEqual(value.position, [42, 7, 0]);
             assert.ok(value.pipeline && value.swapchain && value.webgl);
+            if (cameraProfile) assert.equal(value.builtin, true, 'Managed Camera needs Builtin WebGL2');
             assert.ok(Number.isSafeInteger(value.frames));
         }
         if (await stopRequested()) return;
@@ -253,6 +257,10 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(counts.spriteDraws, counts.renders * passes.flatMap(pass => textureRuns(pass.items)).length, 'Unexpected Sprite draw count');
             }
             assert.equal(await evaluate('(()=>{if(!(' + onPage + '))return false;globalThis.__managedGameRenderTest.restore();return true;})()'), true);
+        }
+        if (cameraProfile) for (const path of ['/camera-pipeline.mjs', '/builtin-runtime.mjs', '/builtin.mjs',
+            '/builtin-meta.json', '/effects.json', '/effect-settings.bin']) {
+            assert.ok(requests.has(path), 'Missing Builtin request: ' + path);
         }
         if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
         if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs']) {
@@ -325,7 +333,8 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             }, async () => {
                 // Invoke actual Engine pause, not a page readiness marker.
                 const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
-                    + JSON.stringify(config.entry) + ');cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
+                    + JSON.stringify(config.entry) + ');(await import("/camera-pipeline.mjs")).stopCameraPasses();'
+                    + 'cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
                 const paused = await evaluate(pause, true);
                 assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');
                 await delay(250);

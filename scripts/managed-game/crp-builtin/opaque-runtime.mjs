@@ -1,7 +1,4 @@
-// The game build does not expose the Editor-only Details.assignAssetsBy.
-export function bindOpaqueAssets(cc, asset, details, { mesh, material }) {
-    const renderer = asset.scene.getComponentInChildren(cc.MeshRenderer);
-    if (!renderer || details.uuidList.length !== 2) throw Error('Expected one serialized MeshRenderer with two dependencies');
+export function createSurface(cc, { mesh, material }) {
     const surface = new cc.Material();
     surface.initialize({ effectName: material.effectName });
     const pass = surface.passes[0];
@@ -11,6 +8,14 @@ export function bindOpaqueAssets(cc, asset, details, { mesh, material }) {
         throw Error('Expected a depth-writing opaque material in the default phase');
     }
     const geometry = cc.utils.MeshUtils.createMesh(mesh.geometry, undefined, { calculateBounds: true });
+    return { surface, geometry };
+}
+
+// The game build does not expose the Editor-only Details.assignAssetsBy.
+export function bindOpaqueAssets(cc, asset, details, { mesh, material }) {
+    const renderer = asset.scene.getComponentInChildren(cc.MeshRenderer);
+    if (!renderer || details.uuidList.length !== 2) throw Error('Expected one serialized MeshRenderer with two dependencies');
+    const { surface, geometry } = createSurface(cc, { mesh, material });
     const remaining = new Map([[mesh.uuid, geometry], [material.uuid, surface]]);
     for (const [i, uuid] of details.uuidList.entries()) {
         const owner = details.uuidObjList[i];

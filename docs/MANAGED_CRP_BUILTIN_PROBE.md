@@ -2,8 +2,7 @@
 
 This developer probe follows the [isolated Camera graph](MANAGED_CRP_CAMERA_PROBE.md).
 It brackets an authored MeshRenderer with two Camera quads in the Builtin
-forward pass. The managed
-Rust Editor Play route and the Dashboard remain unchanged.
+forward pass. The [managed Play check](MANAGED_CRP_PLAY.md) covers the subsequent host integration.
 
 ## Reproduce
 
@@ -122,5 +121,5 @@ invalidate a mesh UUID. The runner edits in-memory copies only.
 This test covers one indexed, unlit LDR mesh under an orthographic Camera on
 Chromium software WebGL2. The resolver and surface Effect are fixture-specific.
 The test does not establish general asset import, tone mapping, hardware or
-native parity. Before enabling Camera V2 events, qualify the managed Play
-host with this builder, matching layout, camera ownership and cleanup.
+native parity. The managed host uses the same builder as of CRP2a. Project Sprite
+passes still need queue integration before enabling Camera V2 opaque events.

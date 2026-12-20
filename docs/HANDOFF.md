@@ -1,5 +1,35 @@
 # Handoff
 
+## 2026-12-20 · RO3g / CRP2a · Builtin Camera in managed Play
+
+Read [the managed integration and reproduction steps](MANAGED_CRP_PLAY.md).
+Refresh the Engine root npm install for the pinned yaml dependency. The
+Camera, Sprite and Sprite stack profiles now require WebGL2. Component-free
+staging is unchanged. Rust config, CLI arguments and contracts are unchanged.
+
+- stage.mjs selects the features and calls crp-builtin/managed-package.mjs.
+  builtin-runtime.mjs shares subsystem registration with the isolated probe.
+  game-entry.mjs starts an empty Camera stack after scene activation.
+  camera-pipeline.mjs owns replacement and cleanup. boot-oracle.mjs checks
+  the actual builder, driver and requests and clears bindings before pause.
+- boot.actual.test.mjs runs the managed check under the existing Engine CI
+  job. The ordinary inventory lives under game/. The separate check page
+  loads the unchanged game entry and attaches two test Effects and a second
+  Camera at runtime. Use node serve-managed.mjs in the staged check directory.
+- Local Node 22.16.0, Chromium and SwiftShader passed the five ownership
+  samples, invalid edit rollback, two capture/stop cycles, stale Effect and
+  layout rejection, nested generic Camera and Sprite boot. CRP1d still passed.
+  Regression suite passed 260 with one delegated cgroup and two native Vulkan
+  checks skipped. Chromium DOM dumps for three Sprite tests used Playwright.
+  Seven pre-existing Emscripten type warnings remain. Rust toolchain was
+  unavailable locally. Check the new commit's Linux and Windows jobs.
+
+Next CRP2b must translate supported authored Render Objects into CRP commands.
+The raw Sprite renderer still uses EVENT_AFTER_RENDER. Leave Camera V2 opaque
+choices disabled until authored ordering works. The check page's second
+Camera does not change the single-Camera admission rule.
+
+
 ## 2026-12-20 · RO3g / CRP1d · Before and After Opaque
 
 [Build, run and inspect the pixel table](MANAGED_CRP_BUILTIN_PROBE.md).

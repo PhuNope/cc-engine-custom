@@ -5,10 +5,11 @@ async function read(path) {
     if (!response.ok) throw new Error('Game asset unavailable');
     return response;
 }
-let cc;
+let cc, pipeline;
 const phase = name => { document.body.dataset.gamePhase = name; };
 function fail() {
     document.body.dataset.gameFailed = 'true';
+    pipeline?.stopCameraPasses();
     if (cc?.game?.inited) cc.game.pause();
 }
 addEventListener('error', fail);
@@ -23,11 +24,17 @@ async function boot() {
     phase('engine-import');
     cc = await import(config.entry);
     phase('game-init');
-    await cc.game.init({ overrideSettings: {
-        rendering: { renderMode: 2, customPipeline: false },
-        screen: { frameRate: 60, designResolution: { ...config.design, policy: 2 } },
-        splashScreen: { totalTime: 0 },
-    } });
+    if (config.profile === 'managed-game-webgl-scene-v1') {
+        await cc.game.init({ overrideSettings: {
+            rendering: { renderMode: 2, customPipeline: false },
+            screen: { frameRate: 60, designResolution: { ...config.design, policy: 2 } },
+            splashScreen: { totalTime: 0 },
+        } });
+    } else {
+        phase('camera-builtin');
+        pipeline = await import('/camera-pipeline.mjs');
+        await pipeline.bootCamera(cc, config.design);
+    }
     if (!cc.game.inited) throw new Error('Game initialization incomplete');
     const root = cc.director.root;
     if (!root?.pipeline || !root.mainWindow?.swapchain || ![cc.gfx.API.WEBGL, cc.gfx.API.WEBGL2].includes(root.device.gfxAPI)) {
@@ -56,6 +63,7 @@ async function boot() {
         try {
             cc.director.runSceneImmediate(asset);
             if (cc.director.getScene() !== asset.scene) throw new Error('Scene activation incomplete');
+            if (pipeline) pipeline.setCameraPasses(cc, asset.scene.getComponentInChildren(cc.Camera), []);
             if (attach) {
                 phase('sprite-pass');
                 attach(asset.scene);

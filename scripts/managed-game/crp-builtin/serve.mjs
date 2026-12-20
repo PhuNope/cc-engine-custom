@@ -9,9 +9,11 @@ const routes = new Map([
     ['/scene.json', ['scene.json', 'application/json']],
     ['/assets.json', ['assets.json', 'application/json']],
     ['/effect-settings.bin', ['effect-settings.bin', 'application/octet-stream']],
+    ['/preview.mjs', ['preview.mjs', 'text/javascript']],
     ['/probe.mjs', ['probe.mjs', 'text/javascript']],
     ['/marker-runtime.mjs', ['marker-runtime.mjs', 'text/javascript']],
     ['/opaque-runtime.mjs', ['opaque-runtime.mjs', 'text/javascript']],
+    ['/builtin-runtime.mjs', ['builtin-runtime.mjs', 'text/javascript']],
     ['/builtin.mjs', ['builtin.mjs', 'text/javascript']],
     ['/engine/cc.js', ['engine/cc.js', 'text/javascript']],
     ['/manifest.json', ['manifest.json', 'application/json']],
@@ -24,7 +26,10 @@ export async function readAssets(root) {
 }
 
 export async function serveBuiltinProbe(root, port = 0) {
-    const files = await readAssets(root);
+    return serveFiles(await readAssets(root), port);
+}
+
+export async function serveFiles(files, port = 0) {
     const server = createServer((request, response) => {
         const host = '127.0.0.1:' + server.address().port;
         const asset = request.method === 'GET' && request.headers.host === host ? files.get(request.url) : null;

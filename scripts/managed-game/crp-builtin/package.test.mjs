@@ -211,3 +211,22 @@ test('marker checks distinguish reversed passes, missing strips and stale regist
     assert.throws(() => checkStep(steps[7], normal), /draw count/);
     assert.throws(() => checkStep(steps[7], { ...normal, lower: center, draws: 1, triangles: 17 }), /outerUpper pixel/);
 });
+
+test('managed Camera ships the two Builtin Effects and matching layout without probe programs', async t => {
+    const { stageCameraPipeline } = await import('./managed-package.mjs');
+    const output = await mkdtemp(join(tmpdir(), 'managed-builtin-'));
+    t.after(() => rm(output, { recursive: true, force: true }));
+    await stageCameraPipeline(output);
+    const files = await readdir(output);
+    assert.deepEqual(files.sort(), ['builtin-meta.json', 'builtin-runtime.mjs', 'builtin.mjs',
+        'camera-pipeline.mjs', 'effect-settings.bin', 'effects.json']);
+    const read = path => readFile(join(output, path));
+    const meta = JSON.parse(await read('builtin-meta.json'));
+    assert.equal(meta.version, 1);
+    assert.equal(meta.effectsSha256, createHash('sha256').update(await read('effects.json')).digest('hex'));
+    assert.equal(meta.layoutSha256, createHash('sha256').update(await read('effect-settings.bin')).digest('hex'));
+    const effects = JSON.parse(await read('effects.json'));
+    assert.equal(effects.length, 2);
+    assert.ok(effects.every(effect => !effect.name.startsWith('probe/')));
+    assert.match(await read('builtin.mjs').then(String), /export const \{ addBuiltinOpaquePass \}/);
+});

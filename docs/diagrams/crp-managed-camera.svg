@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 385" width="960" height="385" role="img" aria-labelledby="title desc">
+<title id="title">CRP2a · Chuyển Camera trong Play</title>
+<desc id="desc">Camera A vẽ dải tím trên tinh thể. Camera B vẽ dải vàng trên tinh thể. Trở lại Camera A chỉ còn tinh thể.</desc>
+<defs>
+  <g id="gem" transform="scale(10 -10)">
+    <path fill="#36e2b6" d="M0 2.5L1.7 .8 1.7 -1.2 0 -2.5 -1.7 -1.2 -1.7 .8Z"/>
+    <path fill="#86ffdf" d="M0 6L3.6 2 0 2.5Z"/>
+    <path fill="#5bf4ca" d="M3.6 2L1.7 .8 0 2.5Z"/>
+    <path fill="#0c9f9f" d="M3.6 2L3.6 -2.5 1.7 .8Z"/>
+    <path fill="#1dc1af" d="M3.6 -2.5L1.7 -1.2 1.7 .8Z"/>
+    <path fill="#0e6b85" d="M3.6 -2.5L0 -6 1.7 -1.2Z"/>
+    <path fill="#159799" d="M0 -6L0 -2.5 1.7 -1.2Z"/>
+    <path fill="#0f87a4" d="M0 -6L-3.6 -2.5 0 -2.5Z"/>
+    <path fill="#2abeb2" d="M-3.6 -2.5L-1.7 -1.2 0 -2.5Z"/>
+    <path fill="#2ecbc9" d="M-3.6 -2.5L-3.6 2 -1.7 -1.2Z"/>
+    <path fill="#40eeda" d="M-3.6 2L-1.7 .8 -1.7 -1.2Z"/>
+    <path fill="#cafff0" d="M-3.6 2L0 6 -1.7 .8Z"/>
+    <path fill="#77ffe6" d="M0 6L0 2.5 -1.7 .8Z"/>
+  </g>
+  <rect id="view" width="280" height="174" rx="12" fill="#16273d" stroke="#354a64"/>
+</defs>
+<rect width="960" height="385" rx="18" fill="#0b1320"/>
+<g font-family="DejaVu Sans, sans-serif">
+  <text x="36" y="40" font-weight="bold" fill="#7be6cc" font-size="16">COCOS RUST   /   CRP2a</text>
+  <text x="924" y="40" text-anchor="end" fill="#a5bed6" font-size="16">Managed · WebGL2</text>
+  <text x="36" y="82" font-size="30" fill="#f0f5ff" font-weight="bold">Chuyển Camera trong Play</text>
+  <use href="#view" x="36" y="107"/><use href="#view" x="340" y="107"/><use href="#view" x="644" y="107"/>
+  <path stroke="#ffae32" stroke-width="9.6" d="M76 186.5h200"/>
+  <path stroke="#b177ff" stroke-width="9.6" d="M380 201.5h200"/>
+  <use href="#gem" x="176" y="194"/><use href="#gem" x="480" y="194"/><use href="#gem" x="784" y="194"/>
+  <path stroke="#b177ff" stroke-width="9.6" d="M76 201.5h200"/>
+  <path stroke="#ffae32" stroke-width="9.6" d="M380 186.5h200"/>
+  <g fill="#f0f5ff" font-size="19" font-weight="bold">
+    <text x="36" y="316">A · Tím vẽ sau</text><text x="340" y="316">B · Vàng vẽ sau</text><text x="644" y="316">Trở lại A · Đã gỡ pass</text>
+  </g>
+  <g fill="#b5c8e0" font-size="17">
+    <text x="36" y="349">3 draw call · 21 tam giác</text><text x="340" y="349">3 draw call · 21 tam giác</text><text x="644" y="349">1 draw call · 17 tam giác</text>
+  </g>
+</g>
+</svg>

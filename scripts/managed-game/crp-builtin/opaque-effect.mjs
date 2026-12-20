@@ -25,7 +25,7 @@ export function cameraDescriptors() {
     return sets;
 }
 
-function opaqueDescriptors() {
+export function opaqueDescriptors() {
     const sets = cameraDescriptors();
     const { binding, name, members } = localDescriptorSetLayout.layouts.CCLocal;
     const { stageFlags } = localDescriptorSetLayout.bindings[binding];

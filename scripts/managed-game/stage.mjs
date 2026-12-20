@@ -15,6 +15,7 @@ const require = createRequire(resolve(engine, 'package.json'));
 const MAX_SCENE = 1024 * 1024;
 const PROFILE = 'managed-game-webgl-scene-v1';
 export const CAMERA_PROFILE = 'managed-game-webgl-camera-v1';
+const CAMERA_FEATURES = Object.freeze(['base', '2d', 'ui', 'custom-pipeline', 'gfx-webgl2', '3d']);
 const FEATURES = Object.freeze(['base', '2d', 'ui', 'gfx-webgl', 'legacy-pipeline']);
 const TYPES = new Set(['cc.SceneAsset','cc.Scene','cc.Node','cc.SceneGlobals','cc.AmbientInfo',
     'cc.ShadowsInfo','cc.SkyboxInfo','cc.FogInfo','cc.OctreeInfo','cc.SkinInfo',
@@ -158,7 +159,13 @@ async function compile(options) {
     const { buildEngine } = require('@cocos/ccbuild');
     return buildEngine(options);
 }
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath }, compiler = compile) {
+async function packageCamera(assets) {
+    const { stageCameraPipeline } = await import('./crp-builtin/managed-package.mjs');
+    await stageCameraPipeline(assets);
+}
+
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath },
+    compiler = compile, packagePipeline = packageCamera) {
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
@@ -177,7 +184,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     const out = resolve(assets, 'engine');
     await mkdir(out);
     const result = await compiler({ engine, out, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
-        features: sprite ? [...FEATURES, 'gfx-webgl2'] : [...FEATURES], split: false, compress: false, sourceMap: false });
+        features: profile === PROFILE ? [...FEATURES] : [...CAMERA_FEATURES], split: false, compress: false, sourceMap: false });
     check(result && !result.hasCriticalWarns, 'Engine compile critical warnings');
     const inventory = await verifyCompilerOutput(out);
     const url = (name) => {
@@ -187,6 +194,11 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     };
     const entry = url(result.exports?.cc);
     const imports = Object.fromEntries(Object.entries(result.chunkAliases || {}).map(([key, value]) => [key, url(value)]));
+    if (profile !== PROFILE) {
+        check(entry === '/engine/cc.js' && inventory.size === 1 && !Object.keys(imports).length,
+            'Builtin Camera requires a single Engine module');
+        await packagePipeline(assets);
+    }
     const html = '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
         + '<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="' + width
         + '" height="' + height + '"></canvas></div></div>'

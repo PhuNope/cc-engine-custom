@@ -48,3 +48,16 @@ test('compiled Sprite pass binds a native frame and produces both Camera capture
         }, undefined, { editorCI: true, editorFrame: png => { initial = png; } });
     assert.ok(initial);
 });
+
+test('managed Builtin restarts, switches Camera ownership and rejects stale packages', async t => {
+    const { stageManagedCheck } = await import('./crp-builtin/stage-managed.mjs');
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const { fileURLToPath } = await import('node:url');
+    const output = await mkdtemp(join(tmpdir(), 'managed-camera-check-'));
+    t.after(() => rm(output, { recursive: true, force: true }));
+    await stageManagedCheck(output);
+    const runner = fileURLToPath(new URL('./crp-builtin/qualify-managed.mjs', import.meta.url));
+    const { stdout } = await promisify(execFile)(process.execPath, [runner, output]);
+    assert.equal(JSON.parse(stdout).sessions, 2);
+});

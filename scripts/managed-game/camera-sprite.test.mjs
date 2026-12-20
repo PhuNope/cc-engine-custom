@@ -73,7 +73,8 @@ test('wrong identity, incomplete RGBA or excess bytes never reach compilation or
     }
     await writeFile(request.spritePath, packet);
     await stageGame(request, async ({ out, features }) => {
-        assert.ok(features.includes('gfx-webgl2'));
+        assert.ok(features.includes('gfx-webgl2') && features.includes('custom-pipeline'));
+        assert.ok(!features.includes('legacy-pipeline'));
         await writeFile(join(out, 'cc.js'), '// test module');
         return { exports: { cc: 'cc.js' } };
     });

@@ -198,3 +198,14 @@ Next qualify the same path in the managed host before enabling the Camera V2
 events. Check the active pipeline and layout, isolate per-camera registrations
 and dispose of them on scene changes and Play stop. Keep the existing sprite
 event list unchanged until those checks pass.
+
+### CRP2a · Managed Camera Play (2026-12-20)
+
+[Managed Camera profiles](MANAGED_CRP_PLAY.md) now use Builtin WebGL2.
+Camera ownership, removal, rollback, restart, initial capture and live
+readback are covered in Chromium. The diagnostic second Camera is acquired
+in memory. The authored input contract continues to allow one active Camera.
+
+CRP2b must submit supported authored Render Objects as actual graph commands
+and verify overlap with the base Sprite draw. Keep the two Sprite-local events
+until material, filter, stencil and ordering checks pass in the managed host.

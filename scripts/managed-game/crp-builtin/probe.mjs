@@ -1,3 +1,5 @@
+import { displaySample } from './preview.mjs';
+import { read, initBuiltin } from './builtin-runtime.mjs';
 import { createMarkers } from './marker-runtime.mjs';
 import { bindOpaqueAssets, steps, applyStep, measure, checkStep } from './opaque-runtime.mjs';
 const status = document.getElementById('status');
@@ -11,71 +13,6 @@ function fail(error) {
 }
 addEventListener('error', event => fail(event.error ?? event.message));
 addEventListener('unhandledrejection', event => fail(event.reason));
-
-async function read(path, digest) {
-    const response = await fetch(path);
-    if (!response.ok) throw Error('Unavailable: ' + path);
-    const bytes = await response.arrayBuffer();
-    if (digest) {
-        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-        const actual = Array.from(hash, n => n.toString(16).padStart(2, '0')).join('');
-        if (actual !== digest) throw Error('Mismatched Builtin artifact: ' + path);
-    }
-    return bytes;
-}
-
-async function register(cc, effects) {
-    const builders = cc.rendering.customPipelineBuilderMap;
-    const root = cc.director.root;
-    if (cc.game.inited || builders.has('Builtin') || !root?.pipelineEvent || root.pipeline ||
-        root.device.gfxAPI !== cc.gfx.API.WEBGL2) throw Error('Expected a fresh WebGL2 Root');
-    const { registeredClasses } = await import('./builtin.mjs');
-    const builder = builders.get('Builtin');
-    if (!builder || typeof builder.setup !== 'function' || typeof builder.windowResize !== 'function'
-        || cc.rendering.getCustomPipeline('Builtin') !== builder || builder === builders.get('Forward')) {
-        throw Error('Builtin did not register a distinct real pipeline builder');
-    }
-    for (const { name, id } of registeredClasses) {
-        const component = cc.js.getClassByName(name);
-        if (!component || cc.js.getClassById(id) !== component || !(component.prototype instanceof cc.Component)) {
-            throw Error('Cocos class/UUID registration mismatch: ' + name);
-        }
-    }
-    result.classes = registeredClasses.map(c => c.name);
-    for (const { name, uuid, shaders, techniques } of effects) {
-        const asset = new cc.EffectAsset(name);
-        Object.assign(asset, { _uuid: uuid, shaders, techniques });
-        asset.onLoaded();
-        if (cc.EffectAsset.get(name) !== asset) throw Error('Unregistered effect ' + name);
-    }
-}
-
-function displaySample(frame, step, observation, canvas) {
-    if (step.clearOnly) {
-        const chip = document.createElement('span');
-        chip.style.setProperty('--color', 'rgb(' + observation.background.slice(0, 3).join(',') + ')');
-        chip.textContent = observation.background.join(', ');
-        document.getElementById('clears').append(chip);
-        return;
-    }
-    const sample = document.getElementById('sample').content.cloneNode(true);
-    const preview = sample.querySelector('canvas');
-    const w = Math.min(canvas.width, canvas.height * 4 / 3);
-    const h = w * 3 / 4;
-    preview.getContext('2d').drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h,
-        0, 0, preview.width, preview.height);
-    sample.querySelector('b').textContent = step.label;
-    sample.querySelector('small').textContent = 'Frame ' + frame;
-    sample.querySelector('span').textContent = observation.draws + ' draw call · ' + observation.triangles + ' tam giác';
-    const detail = sample.querySelector('code');
-    if (step.order) {
-        detail.textContent = step.order === 'normal' ? 'Tím phủ lên tinh thể'
-            : step.order === 'reversed' ? 'Vàng phủ lên tinh thể' : 'Chỉ còn tinh thể';
-    } else {
-        detail.textContent = 'RGBA  ' + observation[step.side ?? 'background'].join(', ');
-    }
-    document.getElementById(step.order ? 'frames' : 'baseline').append(sample);
-}
 
 function validateResources(gl, linked, pass, program) {
     const hasBlock = name => gl.getUniformBlockIndex(linked, name) !== gl.INVALID_INDEX;
@@ -165,19 +102,8 @@ try {
     const layout = await read('./effect-settings.bin', manifest.layoutSha256);
     const scene = decode(await read('./scene.json', manifest.sceneSha256));
     const assets = decode(await read('./assets.json', manifest.assetsSha256));
-    const url = URL.createObjectURL(new Blob([layout]));
-    cc.game.onPostSubsystemInitDelegate.add(() => register(cc, effects));
-    try {
-        await cc.game.init({ overrideSettings: {
-            engine: { macros: { CUSTOM_PIPELINE_NAME: 'Builtin' } },
-            rendering: { renderMode: 2, customPipeline: true, effectSettingsPath: url },
-            screen: { frameRate: 60, designResolution: { width: 320, height: 240, policy: 2 } },
-            splashScreen: { totalTime: 0 },
-        } });
-    } finally { URL.revokeObjectURL(url); }
+    result.classes = await initBuiltin(cc, { width: 320, height: 240 }, effects, layout);
     const root = cc.director.root;
-    if (!cc.game.inited || !root.usesCustomPipeline || root.pipeline !== root.customPipeline ||
-        cc.macro.CUSTOM_PIPELINE_NAME !== 'Builtin') throw Error('Builtin CRP did not start');
     result.programs = linkPrograms(cc, root.device, effects);
     const details = new cc.Details();
     const asset = cc.deserialize(scene, details, { reportMissingClass: () => { throw Error('Unknown fixture class'); } });

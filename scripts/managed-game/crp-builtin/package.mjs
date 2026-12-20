@@ -169,13 +169,19 @@ function moduleSource(scripts, sources) {
     return lines.join('\n') + '\n';
 }
 
+export async function buildBuiltin(engine = defaultEngine) {
+    const { sources, ...inventory } = await collectBuiltin(engine);
+    const effects = compileEffects({ sources, ...inventory });
+    const builtin = moduleSource(inventory.scripts, sources);
+    return { inventory, sources, effects, builtin };
+}
+
 export async function stageBuiltinProbe(output, {
     engine = defaultEngine,
     compile = options => require('@cocos/ccbuild').buildEngine(options),
 } = {}) {
     assert.deepEqual(await readdir(output), [], 'Builtin probe requires an empty output directory');
-    const { sources, ...inventory } = await collectBuiltin(engine);
-    const effects = compileEffects({ sources, ...inventory });
+    const { inventory, sources, effects, builtin } = await buildBuiltin(engine);
     const opaque = opaqueEffect();
     const markers = markerEffect();
     effects.push(opaque, markers);
@@ -192,7 +198,6 @@ export async function stageBuiltinProbe(output, {
         features: [...CRP_CLEAR_FEATURES, '3d'], split: false, compress: false, sourceMap: false });
     assert.ok(compiled && !compiled.hasCriticalWarns && compiled.exports?.cc === 'cc.js', 'Builtin probe Engine compile failed');
     assert.deepEqual(await readdir(engineOut), ['cc.js'], 'Unexpected Builtin probe Engine inventory');
-    const builtin = moduleSource(inventory.scripts, sources);
     const engineBytes = await readFile(join(engineOut, 'cc.js'));
     assert.ok(engineBytes.length && !Object.keys(compiled.chunkAliases ?? {}).length, 'Expected one nonempty Engine module');
     const manifest = { schemaVersion: 4, pipeline: 'Builtin', ...inventory,
@@ -211,7 +216,7 @@ export async function stageBuiltinProbe(output, {
         await mkdir(fsDirname(path), { recursive: true });
         await writeFile(path, sources.get(row.path), { flag: 'wx' });
     }
-    for (const file of ['index.html', 'probe.mjs', 'opaque-runtime.mjs', 'marker-runtime.mjs', 'serve.mjs']) {
+    for (const file of ['index.html', 'probe.mjs', 'preview.mjs', 'builtin-runtime.mjs', 'opaque-runtime.mjs', 'marker-runtime.mjs', 'serve.mjs']) {
         await copyFile(new URL(file, here), join(output, file));
     }
     return manifest;

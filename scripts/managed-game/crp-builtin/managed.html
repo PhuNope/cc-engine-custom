@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cocos Rust · Camera trong Play</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme:dark; background:#0b1320; color:#f0f5ff; font:16px/1.5 system-ui,sans-serif }
+  body { margin:0 }
+  main { position:fixed; inset:0; z-index:10; display:grid; overflow:auto; background:#0b1320 }
+  section { margin:auto; width:min(960px,92vw); padding:22px 0 }
+  header, footer, .row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+  header { color:#7be6cc; font:bold 13px monospace; letter-spacing:.1em }
+  h1 { font-size:clamp(26px,4vw,38px); line-height:1.2; margin:16px 0 6px; letter-spacing:-.035em }
+  #status { margin:0 0 20px; color:#b5c8e0; overflow-wrap:anywhere }
+  #status[data-verified] { color:#7be6cc }
+  #frames { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+  article { border-radius:14px; overflow:hidden; border:1px solid #304155; background:#121e2f }
+  canvas.preview { display:block; width:100% }
+  .sample { padding:14px; font-size:14px; color:#b5c8e0 }
+  .row { margin-bottom:8px }
+  b { font-size:17px; color:#f0f5ff }
+  code { display:block; color:#c4d7ec; font:14px/1.7 system-ui,sans-serif }
+  footer { margin-top:18px; color:#aac2db; font-size:14px }
+  a { color:#7be6cc; text-underline-offset:4px }
+  @media(max-width:740px) { section { max-width:420px } #frames { grid-template-columns:1fr } }
+</style>
+<main>
+  <section>
+    <header><span>COCOS RUST &nbsp; / &nbsp; CRP2a</span><span>BUILTIN · WEBGL2</span></header>
+    <h1>Chuyển Camera trong Play</h1>
+    <p id="status" role="status">Đang khởi động Camera…</p>
+    <div id="frames"></div>
+    <footer><span>Dải vẽ trước bị tinh thể che ở giữa.</span><a href="/">Chạy lại</a></footer>
+  </section>
+</main>
+<template id="sample">
+  <article>
+    <canvas class="preview" width="480" height="360"></canvas>
+    <div class="sample"><div class="row"><b></b><small></small></div><span></span><code></code></div>
+  </article>
+</template>
+<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>
+<script type="module" src="/game-entry.mjs"></script>
+<script type="module" src="/managed-check.mjs"></script>
+</html>
