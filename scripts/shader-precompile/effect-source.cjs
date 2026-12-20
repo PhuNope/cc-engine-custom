@@ -36,7 +36,7 @@ function maskLine(line,state) {
 // entry points belong to a subsequent YAML/compiler adapter, not this scanner.
 // Column-zero delimiters avoid interpreting indented YAML scalar text as a
 // container marker. Preserve all original body whitespace and line endings.
-function extractEffectSource(bytes) {
+function extractEffectSource(bytes,includeOptions) {
     if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX_BYTES)throw Error('Invalid effect source byte count or type');
     let source;
     try {source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}
@@ -57,7 +57,7 @@ function extractEffectSource(bytes) {
                 if(active.kind==='effect')metadata=block;
                 else {
                     let includes;
-                    try {includes=scanIncludes(body);}
+                    try {includes=scanIncludes(body,includeOptions);}
                     catch(error){fail('Program '+active.id+' (starts at line '+block.startLine+'): '+error.message);}
                     programs.push({id:active.id,...block,includes});
                 }

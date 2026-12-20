@@ -49,7 +49,8 @@ function readBindings(manifest) {
 // Restricted extracted GLSL/CCProgram source, not an Effect container parser.
 // Mask comments while preserving line boundaries. Quoted tokens are preserved
 // so unsupported include forms cannot disappear inside comment handling.
-function scanIncludes(source) {
+function scanIncludes(source,{allowRelative=false,spliceContinuations=false}={}) {
+    if(spliceContinuations)source=source.replace(/\\(?:\r\n|\r|\n)/g,'');
     if(source.includes('\0')||/\\(?:\r\n|\r|\n)/.test(source))throw Error('Unsupported NUL or line continuation in shader source');
     const masked=source.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'/g, token=>{
         if(token.startsWith('/*')&&(token.length<4||!token.endsWith('*/')))throw Error('Unterminated shader comment');
@@ -60,7 +61,8 @@ function scanIncludes(source) {
         if(!/^\s*#\s*include\b|^\s*#\s*include_/.test(line))continue;
         const match=/^\s*#\s*include\s*<([^<>]+)>\s*$/.exec(line);
         if(!match)throw Error('Unsupported shader include directive: '+line.trim().slice(0,128));
-        names.add(name(match[1]));
+        const include=match[1];
+        names.add(allowRelative&&include.startsWith('./')?'./'+name(include.slice(2)):name(include));
     }
     return [...names].sort();
 }

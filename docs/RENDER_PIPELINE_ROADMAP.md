@@ -159,3 +159,20 @@ both expected colors on distinct Director frames. A missing descriptor set
 must fail the qualification. No production profile has changed; next
 qualify the Builtin effect bundle and an authored opaque draw before
 enabling additional injection points in the Editor.
+
+### CRP1a · Builtin packaging and registration
+
+The isolated [Builtin packaging probe](MANAGED_CRP_BUILTIN_PROBE.md) resolves
+the config-declared sources (including an Effect UUID listed in the script
+column), packages local shader dependencies, and checks registration against
+the real Engine before game startup. This does not promote the rendering
+capability: compilation of matching Effect/layout data, the first Builtin
+Camera frame and an authored opaque draw remain separate gates.
+
+### CRP1b · Builtin Camera frames (2026-12-20)
+
+[The Builtin probe](MANAGED_CRP_BUILTIN_PROBE.md) now compiles the two selected
+LDR Effects, round-trips the Engine layout, links three WebGL2 programs and
+checks two distinct Camera clears. This supersedes the CRP1a boot stop.
+Next gate is a real authored opaque draw with background and foreground pixel
+checks. Keep Before/After Opaque unavailable until that gate passes.

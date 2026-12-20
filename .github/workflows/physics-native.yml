@@ -409,6 +409,16 @@ jobs:
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
           node --test scripts/managed-game/crp-probe/stage.test.mjs scripts/managed-game/crp-probe/camera.actual.test.mjs
+      - name: WebGL2 Builtin Effect layouts and Camera frames
+        if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
+        env:
+          COCOS_CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          export COCOS_TEST_CHROME="$(command -v google-chrome)"
+          npm ci --prefix scripts/shader-precompile --ignore-scripts --no-audit --no-fund
+          node --test scripts/managed-game/crp-builtin/package.test.mjs
+          node scripts/managed-game/crp-builtin/stage.mjs "$RUNNER_TEMP/crp-builtin"
+          node scripts/managed-game/crp-builtin/qualify.mjs "$RUNNER_TEMP/crp-builtin"
       - name: Actual live Camera host private readiness and post-ready frames
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:

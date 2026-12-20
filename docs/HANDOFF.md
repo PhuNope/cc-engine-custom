@@ -1,5 +1,24 @@
 # Handoff
 
+## 2026-12-20 · RO3g / CRP1b · Builtin Camera
+
+Engine main 8a57df5 carried CRP0. The saved CRP1a source patch supplied the
+inventory and registration work. The [current probe](MANAGED_CRP_BUILTIN_PROBE.md)
+continues boot through the real WebGL2 Builtin pipeline. Use the two npm ci
+steps there, including scripts/shader-precompile. The layout host reads trusted
+Engine sources only. Pass-level UBOs must stay out of material blocks.
+
+Local Chromium/SwiftShader linked all three programs, observed frames 0 and 1
+with RGBA (51,102,153,255) and (200,32,16,255), and rejected stale layout bytes
+and a broken shader. Five package tests passed. CRP0 and shader regression runs
+passed 158 tests with two optional native Vulkan probes skipped. The Web build
+reported missing native Emscripten typings. Check CI independently. No Editor,
+Dashboard, player profile, tag or release changes.
+
+Next CRP1c should prove an authored opaque draw in the isolated Builtin path.
+Use object-on/off and background samples. Keep injection events disabled until
+the draw and order are verified. Do not count linked fullscreen shaders as draws.
+
 ## Runtime systems refinement — 2026-12-05
 [Runtime systems and content delivery roadmap](RUNTIME_SYSTEMS_AND_CONTENT_DELIVERY_ROADMAP.md) controls PS0–PS6, TX0–TX6, IN0–IN6 and CP0–CP10. Complete Unity-style particle modules plus official UI output (all Canvas modes, zero-camera Overlay), TextMeshPro world/UI replacing Label/RichText, action-based Input System and one addressable content/package loader with signed remote catalogs and partial content/gameplay updates. Current single ESM bundle requires CP5 package/chunk linker; default code activation restart/new realm, no arbitrary class hot swap; platform policy gate, no silent legacy/GPU fallback. All Planned, no code/release. M5/E3/E7/N2 actual runtime gates remain.
 
