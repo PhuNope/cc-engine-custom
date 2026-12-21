@@ -25,6 +25,19 @@ export async function readAssets(root) {
     ])));
 }
 
+// Serve only the managed Camera resources needed by the two mesh checks.
+export async function meshFiles(root) {
+    const files = new Map();
+    for (const name of ['builtin-meta.json', 'builtin-runtime.mjs', 'builtin.mjs', 'camera-mesh.mjs',
+        'camera-pipeline.mjs', 'config.json', 'effect-settings.bin', 'effects.json', 'engine/cc.js',
+        'game-entry.mjs', 'scene.json']) {
+        const mime = name.endsWith('.json') ? 'application/json'
+            : name.endsWith('.bin') ? 'application/octet-stream' : 'text/javascript';
+        files.set('/' + name, { mime, bytes: await readFile(new URL(name, root)) });
+    }
+    return files;
+}
+
 export async function serveBuiltinProbe(root, port = 0) {
     return serveFiles(await readAssets(root), port);
 }

@@ -135,3 +135,9 @@ and pixel checker are developer tools outside the managed stage.
 
 [Shared mesh verification](SHARED_MESH.md) exercises both UUID inventories,
 independent per-resource lifetimes and a tint uniform shared by V1 and V2.
+
+## CRP2g · Opaque depth
+
+[Overlapping mesh verification](OPAQUE_DEPTH.md) checks both draw orders
+with each owner in front. The demo changes the order and the depths
+independently. The separate ALWAYS control must expose the far surface.

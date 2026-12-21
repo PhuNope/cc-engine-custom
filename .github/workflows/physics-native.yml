@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 4a5d5ab249ae5462e9c6fc8b0b265ada52726d4f
+          ref: af05804563d9a2aa4023210a36b5b723ccfb25a4
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -485,6 +485,7 @@ jobs:
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_managed_mesh_host -- --ignored --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_mixed_camera_pixels -- --ignored --exact
           cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_shared_mesh_lifetime -- --ignored --exact
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::actual_opaque_depth_order -- --ignored --exact
       - name: Actual managed Camera runtime worker readiness and Stop Join
         if: ${{ !cancelled() && steps.game_tools.outcome == 'success' }}
         env:
@@ -718,7 +719,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 4a5d5ab249ae5462e9c6fc8b0b265ada52726d4f
+          ref: af05804563d9a2aa4023210a36b5b723ccfb25a4
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools

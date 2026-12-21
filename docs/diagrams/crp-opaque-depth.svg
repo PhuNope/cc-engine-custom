@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="374" viewBox="0 0 960 374" role="img" aria-labelledby="title desc">
+<title id="title">CRP2g · Độ sâu của hai tinh thể</title>
+<desc id="desc">Ở hai hình đầu, đảo lệnh vẽ vẫn giữ tinh thể lam phía trước. Đổi độ sâu làm tinh thể ngọc che tinh thể lam.</desc>
+<defs>
+  <g id="gem" transform="scale(10 -10)">
+    <path fill="#36e2b6" d="M0 2.5L1.7 .8 1.7 -1.2 0 -2.5 -1.7 -1.2 -1.7 .8Z"/>
+    <path fill="#86ffdf" d="M0 6L3.6 2 0 2.5Z"/>
+    <path fill="#5bf4ca" d="M3.6 2L1.7 .8 0 2.5Z"/>
+    <path fill="#0c9f9f" d="M3.6 2L3.6 -2.5 1.7 .8Z"/>
+    <path fill="#1dc1af" d="M3.6 -2.5L1.7 -1.2 1.7 .8Z"/>
+    <path fill="#0e6b85" d="M3.6 -2.5L0 -6 1.7 -1.2Z"/>
+    <path fill="#159799" d="M0 -6L0 -2.5 1.7 -1.2Z"/>
+    <path fill="#0f87a4" d="M0 -6L-3.6 -2.5 0 -2.5Z"/>
+    <path fill="#2abeb2" d="M-3.6 -2.5L-1.7 -1.2 0 -2.5Z"/>
+    <path fill="#2ecbc9" d="M-3.6 -2.5L-3.6 2 -1.7 -1.2Z"/>
+    <path fill="#40eeda" d="M-3.6 2L-1.7 .8 -1.7 -1.2Z"/>
+    <path fill="#cafff0" d="M-3.6 2L0 6 -1.7 .8Z"/>
+    <path fill="#77ffe6" d="M0 6L0 2.5 -1.7 .8Z"/>
+  </g>
+  <g id="blue" transform="scale(10 -10)">
+    <path fill="#3671b6" d="M0 2.5L1.7 .8 1.7 -1.2 0 -2.5 -1.7 -1.2 -1.7 .8Z"/>
+    <path fill="#8680df" d="M0 6L3.6 2 0 2.5Z"/>
+    <path fill="#5b7aca" d="M3.6 2L1.7 .8 0 2.5Z"/>
+    <path fill="#0c509f" d="M3.6 2L3.6 -2.5 1.7 .8Z"/>
+    <path fill="#1d61af" d="M3.6 -2.5L1.7 -1.2 1.7 .8Z"/>
+    <path fill="#0e3685" d="M3.6 -2.5L0 -6 1.7 -1.2Z"/>
+    <path fill="#154c99" d="M0 -6L0 -2.5 1.7 -1.2Z"/>
+    <path fill="#0f44a4" d="M0 -6L-3.6 -2.5 0 -2.5Z"/>
+    <path fill="#2a5fb2" d="M-3.6 -2.5L-1.7 -1.2 0 -2.5Z"/>
+    <path fill="#2e66c9" d="M-3.6 -2.5L-3.6 2 -1.7 -1.2Z"/>
+    <path fill="#4077da" d="M-3.6 2L-1.7 .8 -1.7 -1.2Z"/>
+    <path fill="#ca80f0" d="M-3.6 2L0 6 -1.7 .8Z"/>
+    <path fill="#7780e6" d="M0 6L0 2.5 -1.7 .8Z"/>
+  </g>
+</defs>
+<rect width="960" height="374" rx="18" fill="#0a1424"/>
+<g font-family="DejaVu Sans, sans-serif">
+  <text x="32" y="40" fill="#7be6cc" font-size="16" font-weight="bold">COCOS RUST   /   CRP2g</text>
+  <text x="928" y="40" fill="#b5c8e0" text-anchor="end" font-size="16">1 mesh · 2 draw calls · 34 tam giác</text>
+  <text x="32" y="81" fill="#f5f7ff" font-size="28" font-weight="bold">Tinh thể gần Camera che tinh thể ở xa</text>
+  <g transform="translate(172 190)" text-anchor="middle">
+    <rect x="-140" y="-85" width="280" height="170" rx="12" fill="#16273d" stroke="#314764"/>
+    <use href="#gem" x="12"/>
+    <use href="#blue" x="-12"/>
+    <text y="119" fill="#f5f7ff" font-weight="bold" font-size="20">Lam gần hơn</text>
+    <text y="148" fill="#b5c8e0" font-size="17">Vẽ Lam rồi Ngọc</text>
+  </g>
+  <g transform="translate(480 190)" text-anchor="middle">
+    <rect x="-140" y="-85" width="280" height="170" rx="12" fill="#16273d" stroke="#314764"/>
+    <use href="#gem" x="12"/>
+    <use href="#blue" x="-12"/>
+    <text y="119" fill="#f5f7ff" font-weight="bold" font-size="20">Đảo thứ tự vẽ</text>
+    <text y="148" fill="#b5c8e0" font-size="17">Vẽ Ngọc rồi Lam</text>
+  </g>
+  <g transform="translate(788 190)" text-anchor="middle">
+    <rect x="-140" y="-85" width="280" height="170" rx="12" fill="#16273d" stroke="#314764"/>
+    <use href="#blue" x="-12"/>
+    <use href="#gem" x="12"/>
+    <text y="119" fill="#f5f7ff" font-weight="bold" font-size="20">Đổi vị trí gần / xa</text>
+    <text y="148" fill="#b5c8e0" font-size="17">Vẽ Ngọc rồi Lam</text>
+  </g>
+</g>
+</svg>

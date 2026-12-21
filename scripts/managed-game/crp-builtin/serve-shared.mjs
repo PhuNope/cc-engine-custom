@@ -1,17 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { serveFiles } from './serve.mjs';
+import { meshFiles, serveFiles } from './serve.mjs';
 
 export async function sharedFiles(root, verify = false) {
-    const files = new Map();
-    for (const name of ['builtin-meta.json', 'builtin-runtime.mjs', 'builtin.mjs', 'camera-mesh.mjs',
-        'camera-pipeline.mjs', 'config.json', 'effect-settings.bin', 'effects.json', 'engine/cc.js',
-        'game-entry.mjs', 'scene.json']) {
-        const mime = name.endsWith('.json') ? 'application/json'
-            : name.endsWith('.bin') ? 'application/octet-stream' : 'text/javascript';
-        files.set('/' + name, { mime, bytes: await readFile(new URL(name, root)) });
-    }
+    const files = await meshFiles(root);
     const html = await readFile(new URL('shared.html', import.meta.url), 'utf8');
     files.set('/', { mime: 'text/html; charset=utf-8',
         bytes: Buffer.from(verify ? html.replace('<html ', '<html data-verify ') : html) });
