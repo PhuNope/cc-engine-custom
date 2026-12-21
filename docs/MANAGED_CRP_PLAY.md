@@ -124,3 +124,9 @@ node --test --test-name-pattern="tinted opaque" scripts/managed-game/boot.actual
 
 The sample crystal front face has RGB (54,226,182). Multiplication by
 [255,128,255] yields (54,113,182) at the center in both captures.
+
+## CRP2e · Paired mixed Camera
+
+[Mixed scene verification](MIXED_CAMERA.md) combines the Editor mesh
+binding and authored stencil overrides in the same Camera. The viewer
+and pixel checker are developer tools outside the managed stage.
