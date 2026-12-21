@@ -33,8 +33,7 @@ export function opaqueDescriptors() {
     return sets;
 }
 
-export function opaqueEffect() {
-    const name = 'probe/opaque-vertex-color';
+export function opaqueEffect(name = 'probe/opaque-vertex-color') {
     const program = name + '|vs|fs';
     const glsl3 = {
         vert: `precision highp float;

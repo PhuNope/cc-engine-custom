@@ -9,7 +9,8 @@
 - [x] CRP2a — [Builtin WebGL2 for managed Camera Play](MANAGED_CRP_PLAY.md), order, ownership, stop and restart.
 - [x] CRP2b — translate supported authored Render Objects into CRP queue commands and verify Sprite overlap, materials and stencil.
 - [x] CRP2c — verified Sprite redraws before and after opaque/mask against real meshes. Exposed IDs 2 and 3.
-- [ ] CRP2d — stage a bounded authored MeshRenderer with validated mesh and Material dependencies for managed Camera Play.
+- [x] CRP2d — bind one authored DEFAULT MeshRenderer with indexed .mesh and .mtl assets in Camera V2.
+- [ ] CRP2e — qualify a mixed authored Sprite and mesh scene with Before/After Opaque, stencil and Camera capture.
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 

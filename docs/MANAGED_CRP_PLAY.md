@@ -1,4 +1,4 @@
-# CRP2a–2c · Builtin WebGL2 in managed Camera Play
+# CRP2a–2d · Builtin WebGL2 in managed Camera Play
 
 The Engine stage used by Rust Editor Camera V2 now boots the Builtin forward
 builder on WebGL2 for Camera, single Sprite and Sprite stack. A WebGL1-only
@@ -106,5 +106,21 @@ meshes visible the left overlap reads (67,163,211) and the right reads
 (117,121,171), within two levels. Hiding both restores the original
 colors. Swapping only the two authored events must swap the overlap pixels.
 
-The game scene allowlist is unchanged. CRP2d should stage explicitly bound
-mesh and Material assets before accepting project MeshRenderers.
+## CRP2d · Authored static mesh
+
+The normal managed stage now accepts the optional [meshV1 binding](contracts/managed-game-camera-profile-v1.md).
+The CRP2c diagnostic still uses two runtime test objects. CRP2d instead
+resolves one authored mesh and Material from the Editor asset index.
+The trusted vertex-color Effect and camera-mesh module are packaged only
+when a mesh is present. The camera uses the Builtin forward queue with
+depth testing and writes. The mesh owner releases its GPU resources on
+destruction. There is no general model importer or user shader loader.
+
+Run with COCOS_TEST_CHROME set to Chromium.
+
+```sh
+node --test --test-name-pattern="tinted opaque" scripts/managed-game/boot.actual.test.mjs
+```
+
+The sample crystal front face has RGB (54,226,182). Multiplication by
+[255,128,255] yields (54,113,182) at the center in both captures.

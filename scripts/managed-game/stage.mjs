@@ -1,6 +1,7 @@
 // Explicit managed game producer, distinct from physics-only diagnostics.
-// Component-free and Camera-only modes reject assets. Sprite profiles
+// Component-free stages reject assets. Camera profiles can carry one inline mesh. Sprite profiles
 // require typed, bounded image packets and a separate explicit option.
+import { validateMesh } from './camera-mesh.mjs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative, sep } from 'node:path';
@@ -30,6 +31,10 @@ export function validateScene(bytes, profile = PROFILE) {
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
+    if (Object.hasOwn(table[0], 'meshV1')) {
+        check(cameraProfile, 'Mesh requires Camera');
+        validateMesh(table);
+    }
     if (hasRenderObjects(table[0])) {
         check(profile === STACK_PROFILE, "Render Objects requires Sprite stack");
         validateFeatures(table[0]);
@@ -159,9 +164,9 @@ async function compile(options) {
     const { buildEngine } = require('@cocos/ccbuild');
     return buildEngine(options);
 }
-async function packageCamera(assets) {
+async function packageCamera(assets, mesh) {
     const { stageCameraPipeline } = await import('./crp-builtin/managed-package.mjs');
-    await stageCameraPipeline(assets);
+    await stageCameraPipeline(assets, mesh);
 }
 
 export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath },
@@ -197,7 +202,9 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     if (profile !== PROFILE) {
         check(entry === '/engine/cc.js' && inventory.size === 1 && !Object.keys(imports).length,
             'Builtin Camera requires a single Engine module');
-        await packagePipeline(assets);
+        const mesh = Object.hasOwn(table[0], 'meshV1');
+        await packagePipeline(assets, mesh);
+        if (mesh) await writeFile(resolve(assets, 'camera-mesh.mjs'), await readFile(resolve(here, 'camera-mesh.mjs')), { flag: 'wx' });
     }
     const html = '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
         + '<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="' + width

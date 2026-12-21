@@ -129,3 +129,28 @@ test('Camera rejects a split Engine before publishing an incompatible Builtin en
     }), /single Engine module/);
     await assert.rejects(readFile(join(request.assets, 'index.html')), { code: 'ENOENT' });
 });
+
+test('mesh binding is closed, bounded and owned by one visible root child', async () => {
+    const source = JSON.parse(await readFile(new URL('./fixtures/camera.scene.json', import.meta.url)));
+    source[0].meshV1 = {
+        child: 0,
+        mesh: { uuid: 'a0000000-0000-0000-0000-000000000001',
+            positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], colors: Array(9).fill(255) },
+        material: { uuid: 'b0000000-0000-0000-0000-000000000002', tint: [120, 255, 255] },
+    };
+    const validate = table => validateScene(Buffer.from(JSON.stringify(table)), CAMERA_PROFILE);
+    validate(source);
+    assert.throws(() => validateScene(Buffer.from(JSON.stringify(source))), /Mesh requires Camera/);
+    for (const edit of [
+        m => m.child = 1, m => m.child = -1, m => m.mesh.indices[2] = 3,
+        m => m.mesh.indices.pop(), m => m.mesh.positions[0] = 10001, m => m.mesh.colors.pop(),
+        m => m.material.tint[0] = 256, m => m.material.uuid = m.mesh.uuid,
+        m => m.material.shader = 'custom', m => m.mesh.uuid = '../mesh',
+        (_, t) => t[1]._children.push({ __id__: 2 }), (_, t) => t[2]._active = false,
+        (_, t) => t[11]._visibility = 0,
+    ]) {
+        const table = structuredClone(source);
+        edit(table[0].meshV1, table);
+        assert.throws(() => validate(table), /managed|mesh|Material/);
+    }
+});

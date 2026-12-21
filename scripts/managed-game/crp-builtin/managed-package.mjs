@@ -3,7 +3,7 @@ import { copyFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildBuiltin } from './package.mjs';
 import { compileLayout } from './layout.mjs';
-import { opaqueDescriptors } from './opaque-effect.mjs';
+import { opaqueDescriptors, opaqueEffect } from './opaque-effect.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -15,9 +15,10 @@ function forwardLayout() {
         shaders: [{ name: program, descriptors: opaqueDescriptors() }] };
 }
 
-export async function stageCameraPipeline(output) {
+export async function stageCameraPipeline(output, mesh = false) {
     const { effects, builtin } = await buildBuiltin();
-    const layout = compileLayout([...effects, forwardLayout()]);
+    if (mesh) effects.push(opaqueEffect('managed/opaque-vertex-color'));
+    const layout = compileLayout(mesh ? effects : [...effects, forwardLayout()]);
     const metadata = JSON.stringify(effects);
     const identity = { version: 1, effectsSha256: digest(metadata), layoutSha256: digest(layout) };
     for (const [path, bytes] of [

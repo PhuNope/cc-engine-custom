@@ -42,7 +42,13 @@ async function boot() {
     }
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
-    let attach;
+    let attach, bindMesh;
+    if (Object.hasOwn(table[0], 'meshV1')) {
+        const { validateMesh, attachMesh } = await import('/camera-mesh.mjs');
+        const mesh = validateMesh(table);
+        delete table[0].meshV1;
+        bindMesh = scene => attachMesh(cc, scene, mesh);
+    }
     if (sprite) {
         phase('sprite-bind');
         const { prepareSprite } = await import('/camera-sprite.mjs');
@@ -58,6 +64,7 @@ async function boot() {
     if (!(asset instanceof cc.SceneAsset) || !asset.validate() || details.uuidList.length) {
         throw new Error('Unsupported game scene');
     }
+    bindMesh?.(asset.scene);
     phase('game-run');
     cc.game.run(() => {
         try {
