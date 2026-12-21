@@ -1,4 +1,4 @@
-# CRP2a–2b · Builtin WebGL2 in managed Camera Play
+# CRP2a–2c · Builtin WebGL2 in managed Camera Play
 
 The Engine stage used by Rust Editor Camera V2 now boots the Builtin forward
 builder on WebGL2 for Camera, single Sprite and Sprite stack. A WebGL1-only
@@ -84,8 +84,27 @@ base and two masked overrides. Check blue project Material at the center,
 mint outside the mask and Camera clear outside both in initial and streamed
 captures. The oracle checks pass boundaries, draw counts and instance counts.
 
-## Next gate
+## CRP2c · Before and After Opaque
 
-CRP2c must demonstrate authored Before/After Opaque ordering with real
-opaque geometry in managed Play before enabling new events in both catalogs.
-Native and hardware GPU coverage remain separate.
+Before Opaque inserts Sprite commands ahead of the Builtin opaque/mask
+queue. After Opaque leads the remaining Sprite groups at the afterOpaque
+boundary. Preserve authored ties and the single world Sprite base.
+A fully opaque base can cover an earlier redraw.
+
+Run from the Engine root with COCOS_TEST_CHROME pointing to Chromium.
+
+```sh
+node --test --test-name-pattern="authored opaque" scripts/managed-game/boot.actual.test.mjs
+node scripts/managed-game/crp-builtin/stage-overlap.mjs /tmp/overlap
+node /tmp/overlap/serve-overlap.mjs
+```
+
+Use a fresh output directory. The check stages a normal two-layer Sprite
+scene, then adds two depth-writing crystal meshes from the diagnostic
+page after activation. Both stripes start at RGB (114,85,155). With the
+meshes visible the left overlap reads (67,163,211) and the right reads
+(117,121,171), within two levels. Hiding both restores the original
+colors. Swapping only the two authored events must swap the overlap pixels.
+
+The game scene allowlist is unchanged. CRP2d should stage explicitly bound
+mesh and Material assets before accepting project MeshRenderers.

@@ -7,11 +7,9 @@ import { join } from 'node:path';
 import { stageGame } from '../stage.mjs';
 import { STACK_PROFILE } from '../sprite-source.mjs';
 
-export async function stageSpriteCheck(root) {
+export async function spritePair() {
     const table = JSON.parse(await readFile(new URL('../fixtures/camera.scene.json', import.meta.url)));
     const uuid = '96147cf7-8132-48a0-8ee4-738e0f228439';
-    const materialUuid = '236f04fb-091d-47d5-9de6-d7fa21d6b213';
-    const effectUuid = '412d2ceb-51a5-4c2c-a828-235dc2819bd7';
     const filter = 2, writer = 4;
     table[11]._visibility = filter | writer;
     const other = structuredClone(table[2]);
@@ -30,6 +28,13 @@ export async function stageSpriteCheck(root) {
             _color: { __type__: 'cc.Color', r: 255, g: 255, b: 255, a: 255 },
             _spriteFrame: { __uuid__: uuid, __expectedType__: 'cc.SpriteFrame' } });
     }
+    return { table, uuid, filter, writer, other };
+}
+
+export async function stageSpriteCheck(root) {
+    const { table, uuid, filter, writer } = await spritePair();
+    const materialUuid = '236f04fb-091d-47d5-9de6-d7fa21d6b213';
+    const effectUuid = '412d2ceb-51a5-4c2c-a828-235dc2819bd7';
     const settings = { filter, writer, stencil: 1, material: 1, color: [250, 20, 30, 255] };
     table[0].renderObjectsV2 = [
         { name: 'Red', enabled: true, event: 'afterTransparent', settings },

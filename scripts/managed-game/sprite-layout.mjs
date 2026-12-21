@@ -1,4 +1,4 @@
-import { AFTER_SPRITES, BEFORE_SPRITES, assertSpriteEvent } from './sprite-events.mjs';
+import { AFTER_OPAQUE, BEFORE_OPAQUE, AFTER_SPRITES, BEFORE_SPRITES, assertSpriteEvent } from './sprite-events.mjs';
 
 // Shared by the private producer and the staged WebGL2 page.
 // Resource order is canonical. Painter order is independent of UUIDs.
@@ -87,7 +87,7 @@ function featurePasses(draws, feature) {
 }
 
 // V1 is the existing single after-transparent descriptor. V2 events
-// surround only the world Sprite pass, inside the Camera V2 hook.
+// use the opaque boundaries and the two world Sprite slots.
 function activeFeatures(asset) {
     if (asset.renderObjectsV2) {
         for (const entry of asset.renderObjectsV2) assertSpriteEvent(entry.event);
@@ -125,9 +125,11 @@ export function spriteGroups(draws, asset) {
     const features = activeFeatures(asset);
     const at = event => features.filter(entry => entry.event === event).flatMap(({ settings }) => {
         const passes = featurePasses(draws, settings);
-        return passes.length ? [{ feature: settings, passes }] : [];
+        return passes.length ? [{ event, feature: settings, passes }] : [];
     });
     return [
+        ...at(BEFORE_OPAQUE),
+        ...at(AFTER_OPAQUE),
         ...at(BEFORE_SPRITES),
         { passes: [{ kind: 'base', items: draws }] },
         ...at(AFTER_SPRITES),

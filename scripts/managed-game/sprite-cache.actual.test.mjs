@@ -50,6 +50,7 @@ async function checkPixels(t, probe, expected) {
     const layout = (await load('./sprite-layout.mjs'))
         .replace('./sprite-events.mjs', moduleUrl(await load('./sprite-events.mjs')));
     const source = (await load('./camera-sprite.mjs'))
+        .replace('./sprite-events.mjs', moduleUrl(await load('./sprite-events.mjs')))
         .replace('./sprite-layout.mjs', moduleUrl(layout))
         .replace('./sprite-resources.mjs', resourcesUrl);
     const page = join(root, 'probe.html');

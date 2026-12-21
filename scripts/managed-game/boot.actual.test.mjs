@@ -93,3 +93,32 @@ test('compiled CRP queues preserve authored Sprite order, stencil and project fr
             await pause();
         }, undefined, { editorCI: true, editorFrame: check });
 });
+
+test('authored opaque Sprite events straddle real managed MeshRenderer draws', async t => {
+    const { stageOverlap } = await import('./crp-builtin/stage-overlap.mjs');
+    const { overlapAssets } = await import('./crp-builtin/serve-overlap.mjs');
+    const { inspect } = await import('./crp-probe/inspect.mjs');
+    const { pathToFileURL } = await import('node:url');
+    const root = await mkdtemp(join(tmpdir(), 'managed-overlap-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await stageOverlap(root);
+    const files = await overlapAssets(pathToFileURL(root + '/'));
+    const run = name => inspect(files, join(root, name), 'globalThis.overlapCheck ?? null');
+    const result = await run('normal');
+    assert.equal(result.phase, 'verified', result.error);
+    assert.deepEqual(result.samples.map(s => [s.draws, s.triangles]), [[0, 0], [2, 34], [0, 0]]);
+    const { left, right } = result.samples[1];
+    assert.notDeepEqual(left, right);
+
+    // Change only the authored events. The fixed left/right oracle must fail
+    // and both measured pixels must exchange places.
+    const scene = files.get('/scene.json');
+    const table = JSON.parse(scene.bytes);
+    const [a, b] = table[0].renderObjectsV2;
+    [a.event, b.event] = [b.event, a.event];
+    scene.bytes = Buffer.from(JSON.stringify(table));
+    const reversed = await run('reversed');
+    assert.match(reversed.error, /^left expected/);
+    assert.deepEqual(reversed.samples[1].left, right);
+    assert.deepEqual(reversed.samples[1].right, left);
+});

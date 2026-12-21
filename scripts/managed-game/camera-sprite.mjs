@@ -1,3 +1,4 @@
+import { BEFORE_OPAQUE, AFTER_OPAQUE } from './sprite-events.mjs';
 import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, bindProjects, textureRuns } from './sprite-layout.mjs';
 import { assertSpriteTarget, compileSpriteResources } from './sprite-resources.mjs';
 
@@ -233,7 +234,8 @@ export function prepareSprite(cc, table, buffer, project = null) {
         draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
         descriptors.set(draw, bindDescriptor(cc, draw, frames.get(draw.uuid)));
     }
-    const prepared = groups.map(({ feature, passes }) => ({
+    const prepared = groups.map(({ event, feature, passes }) => ({
+        boundary: event === BEFORE_OPAQUE ? BEFORE_OPAQUE : AFTER_OPAQUE,
         feature,
         material: feature?.material === 3 ? projects.find(pass =>
             pass.uuid === feature.materialUuid && pass.passIndex === feature.passIndex) : null,
@@ -381,7 +383,7 @@ function install(cc, scene, groups, frames, projects, target, register) {
             });
             return makeRenderer(cc, camera, gl, batches, bindings, feature, material, lease, vao, sampler);
         });
-        // Preserve the scheduled Sprite-local order. Each stencil writer/redraw
+        // Preserve the scheduled boundary order. Each stencil writer/redraw
         // pair is one command and cannot be split by a different feature.
         const passes = commands.map((command, index) => {
             const execute = () => {
@@ -395,7 +397,7 @@ function install(cc, scene, groups, frames, projects, target, register) {
                 withSpriteState(gl, execute);
             };
             return {
-                event: 'afterOpaque',
+                event: groups[index].boundary,
                 enqueue(pass) {
                     const queue = pass.addQueue(cc.rendering.QueueHint.BLEND);
                     queue.name = 'Managed Sprite ' + index;
