@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cocos Rust · Tài nguyên dùng chung</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;background:#0e1a2e;color:#f3f7ff;font:16px system-ui}
+header,footer{position:fixed;z-index:5;inset:0 0 auto;text-align:center;padding:2vh 12px}
+small{color:#6fe2ca;font:600 12px monospace;letter-spacing:.14em}
+h1{font-size:clamp(20px,4vh,36px);margin:6px}
+footer{inset:auto 0 0}
+button{padding:10px 15px;margin:4px;border:1px solid #405779;background:#1d3252;color:white;border-radius:10px;font:600 14px system-ui;cursor:pointer}
+button:hover{border-color:#6fe2ca}
+button:disabled{opacity:.35;cursor:default}
+#reset{background:#6fe2ca;color:#0e1a2e}
+p{color:#b4c9e5;margin:6px 0}
+</style>
+<header><small>COCOS RUST / CRP2f</small><h1>Tài nguyên dùng chung</h1>
+<p id="stats" aria-live="polite">Đang nạp scene…</p></header>
+<footer><p id="status">Hai tinh thể bên cạnh dùng chung Material xanh lam.</p>
+<button disabled>Xóa trái</button><button disabled>Xóa giữa</button><button disabled>Xóa phải</button>
+<button id="reset" onclick="location.reload()">Đặt lại</button></footer>
+<div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>
+<script type="module" src="/game-entry.mjs"></script>
+<script type="module" src="/shared.mjs"></script>
+</html>

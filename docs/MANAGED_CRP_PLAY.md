@@ -1,4 +1,4 @@
-# CRP2a–2d · Builtin WebGL2 in managed Camera Play
+# CRP2a–2f · Builtin WebGL2 in managed Camera Play
 
 The Engine stage used by Rust Editor Camera V2 now boots the Builtin forward
 builder on WebGL2 for Camera, single Sprite and Sprite stack. A WebGL1-only
@@ -130,3 +130,8 @@ The sample crystal front face has RGB (54,226,182). Multiplication by
 [Mixed scene verification](MIXED_CAMERA.md) combines the Editor mesh
 binding and authored stencil overrides in the same Camera. The viewer
 and pixel checker are developer tools outside the managed stage.
+
+## CRP2f · Shared static meshes
+
+[Shared mesh verification](SHARED_MESH.md) exercises both UUID inventories,
+independent per-resource lifetimes and a tint uniform shared by V1 and V2.

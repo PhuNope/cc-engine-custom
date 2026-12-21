@@ -34,6 +34,7 @@ export function opaqueDescriptors() {
 }
 
 export function opaqueEffect(name = 'probe/opaque-vertex-color') {
+    const managed = name === 'managed/opaque-vertex-color';
     const program = name + '|vs|fs';
     const glsl3 = {
         vert: `precision highp float;
@@ -49,11 +50,18 @@ void main() {
         frag: `precision highp float;
 in vec4 v_color;
 layout(location = 0) out vec4 fragColor;
-void main() { fragColor = v_color; }`,
+${managed ? 'layout(std140) uniform ManagedTint { vec4 meshTint; };' : ''}
+void main() { fragColor = v_color${managed ? ' * meshTint' : ''}; }`,
     };
     const attributes = [['a_position', gfx.Format.RGB32F], ['a_color', gfx.Format.RGBA32F]]
         .map(([name, format], location) => ({ name, location, format, stream: 0, isNormalized: false, isInstanced: false, defines: [] }));
     const sets = opaqueDescriptors();
+    if (managed) {
+        sets[UpdateFrequency.PER_BATCH].blocks.push({
+            name: 'ManagedTint', binding: 0, stageFlags: gfx.ShaderStageFlagBit.FRAGMENT,
+            members: [{ name: 'meshTint', type: gfx.Type.FLOAT4, count: 1 }],
+        });
+    }
     const shader = surfaceShader(program, glsl3, attributes, sets);
     const pass = { program, phase: 'default', depthStencilState: { depthTest: true, depthWrite: true, depthFunc: gfx.ComparisonFunc.LESS },
         rasterizerState: { cullMode: gfx.CullMode.NONE }, blendState: { targets: [{ blend: false }] } };

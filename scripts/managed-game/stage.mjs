@@ -31,7 +31,7 @@ export function validateScene(bytes, profile = PROFILE) {
     check(Array.isArray(table) && table.length >= 2 && table.length <= 8192
         && table[0]?.__type__ === 'cc.SceneAsset' && table[0]?.scene?.__id__ === 1
         && table[1]?.__type__ === 'cc.Scene', 'Expected native SceneAsset table');
-    if (Object.hasOwn(table[0], 'meshV1')) {
+    if (Object.hasOwn(table[0], 'meshV1') || Object.hasOwn(table[0], 'meshV2')) {
         check(cameraProfile, 'Mesh requires Camera');
         validateMesh(table);
     }
@@ -202,7 +202,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     if (profile !== PROFILE) {
         check(entry === '/engine/cc.js' && inventory.size === 1 && !Object.keys(imports).length,
             'Builtin Camera requires a single Engine module');
-        const mesh = Object.hasOwn(table[0], 'meshV1');
+        const mesh = Object.hasOwn(table[0], 'meshV1') || Object.hasOwn(table[0], 'meshV2');
         await packagePipeline(assets, mesh);
         if (mesh) await writeFile(resolve(assets, 'camera-mesh.mjs'), await readFile(resolve(here, 'camera-mesh.mjs')), { flag: 'wx' });
     }
