@@ -23,7 +23,7 @@ export function stopCameraPasses() {
     active?.();
 }
 
-export function setCameraPasses(cc, camera, passes) {
+export function setCameraPasses(cc, camera, passes, onRelease) {
     const { director, Director, Node } = cc;
     const { device, mainWindow } = director.root;
     if (!camera?.enabledInHierarchy || camera.node.scene !== director.getScene()
@@ -49,6 +49,7 @@ export function setCameraPasses(cc, camera, passes) {
         globalThis.removeEventListener('pagehide', dispose);
         canvas.removeEventListener('webglcontextlost', dispose);
         for (const remove of removals) remove();
+        onRelease?.();
     };
     active = dispose;
     director.on(Director.EVENT_BEFORE_SCENE_LAUNCH, dispose);

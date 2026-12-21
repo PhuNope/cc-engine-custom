@@ -78,8 +78,8 @@ function ordered({ prepareSprite }) {
     const packet = new Uint8Array([...new TextEncoder().encode(uuid), 0,0,0,1,0,0,0,1, 10,20,30,255]);
     let render;
     const cc = {
-        gfx: { API: { WEBGL2: 1 } }, Director: {},
-        director: { root: { device: { gl, gfxAPI: 1 } }, on(_, fn) { render = fn; }, off() { render = null; } },
+        gfx: { API: { WEBGL2: 1 } }, rendering: { QueueHint: { BLEND: 1 } },
+        director: { root: { device: { gl, gfxAPI: 1 } } },
         Mat4: class {
             static multiply() {}
             static toArray(target, _, offset) { target.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1], offset); }
@@ -112,7 +112,15 @@ function ordered({ prepareSprite }) {
     const draw = (renderObjectsV2, project) => {
         const table = [{ renderObjectsV2 }, { _children: [{ __id__: 2 }] },
             { _layer: 1, _components: [{ __id__: 3 }] }, { __type__: 'cc.Sprite', _spriteFrame: { __uuid__: uuid } }];
-        const dispose = prepareSprite(cc, table, packet.buffer, project)(scene);
+        const dispose = prepareSprite(cc, table, packet.buffer, project)(scene, (_, camera, passes) => {
+            const commands = [];
+            for (const pass of passes) {
+                if (pass.event !== 'afterOpaque') throw Error('Unexpected Sprite slot');
+                pass.enqueue({ addQueue: () => ({ addWebGL2Command: draw => commands.push(draw) }) });
+            }
+            render = () => commands.forEach(draw => draw());
+            return () => { render = null; };
+        });
         render();
         const pixel = new Uint8Array(4);
         gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

@@ -63,10 +63,11 @@ async function boot() {
         try {
             cc.director.runSceneImmediate(asset);
             if (cc.director.getScene() !== asset.scene) throw new Error('Scene activation incomplete');
-            if (pipeline) pipeline.setCameraPasses(cc, asset.scene.getComponentInChildren(cc.Camera), []);
             if (attach) {
                 phase('sprite-pass');
-                attach(asset.scene);
+                attach(asset.scene, pipeline.setCameraPasses);
+            } else if (pipeline) {
+                pipeline.setCameraPasses(cc, asset.scene.getComponentInChildren(cc.Camera), []);
             }
             phase('scene-active');
         } catch {

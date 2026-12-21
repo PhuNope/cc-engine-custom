@@ -61,7 +61,8 @@ async function check() {
     }
     try {
         const [normal, reverse, clean] = steps.slice(5);
-        const releaseA = setCameraPasses(cc, a, commands.passes(false));
+        let releasesA = 0, releasesB = 0;
+        const releaseA = setCameraPasses(cc, a, commands.passes(false), () => { releasesA++; });
         // A partial edit must not replace A or add a duplicate marker.
         let rejected = false;
         try {
@@ -71,12 +72,14 @@ async function check() {
             rejected = true;
         }
         if (!rejected) throw Error('Invalid pass list accepted');
+        if (releasesA) throw Error('Rejected edit released the active stack');
         await sample(a, normal, 'Camera A');
         a.enabled = false;
         b.enabled = true;
         await sample(b, clean); // B cannot inherit A's registrations.
-        setCameraPasses(cc, b, commands.passes(true));
+        setCameraPasses(cc, b, commands.passes(true), () => { releasesB++; });
         releaseA(); // A stale handle must leave B alone.
+        if (releasesA !== 1 || releasesB) throw Error('Incorrect resource ownership after replacement');
         await sample(b, reverse, 'Camera B');
         b.enabled = false;
         a.enabled = true;
@@ -84,6 +87,8 @@ async function check() {
         a.enabled = false;
         b.enabled = true;
         stopCameraPasses();
+        stopCameraPasses();
+        if (releasesB !== 1) throw Error('Expected one release on stop');
         await sample(b, clean);
     } finally {
         stopCameraPasses();

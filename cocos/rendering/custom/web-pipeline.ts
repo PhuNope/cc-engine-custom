@@ -23,6 +23,7 @@
  ****************************************************************************/
 
 /* eslint-disable max-len */
+import { webGL2QueueCommands } from './webgl2-queue-commands';
 import { systemInfo } from 'pal/system-info';
 import { DEBUG, EDITOR } from 'internal:constants';
 import { DescriptorSetLayout, Device, Feature, Format, FormatFeatureBit, Sampler, Swapchain, Texture, ClearFlagBit, DescriptorSet, deviceManager, Viewport, API, CommandBuffer, Type, SamplerInfo, Filter, Address, DescriptorSetInfo, LoadOp, StoreOp, ShaderStageFlagBit, BufferInfo, TextureInfo, TextureType, ResolveMode, SampleCount, Color, ComparisonFunc, Buffer } from '../../gfx';
@@ -447,6 +448,18 @@ export class WebRenderQueueBuilder extends WebSetter implements RenderQueueBuild
         const currViewport = pipelinePool.viewport.add();
         this._queue.viewport = currViewport.copy(viewport);
     }
+    /** Dedicated immediate WebGL2 work. Record here, execute only inside the render pass. */
+    addWebGL2Command (draw: () => void): void {
+        if (deviceManager.gfxDevice.gfxAPI !== API.WEBGL2 || typeof draw !== 'function') {
+            throw new Error('Expected a WebGL2 queue command');
+        }
+        if (webGL2QueueCommands.has(this._queue)) {
+            throw new Error('WebGL2 command requires a dedicated queue');
+        }
+        webGL2QueueCommands.set(this._queue, draw);
+        this._renderGraph.setValid(this._vertID, true);
+    }
+
     addCustomCommand (customBehavior: string): void {
         throw new Error('Method not implemented.');
     }
@@ -1446,6 +1459,7 @@ export class WebPipeline extends WebSetter implements BasicPipeline {
             this._renderGraph = new RenderGraph();
             this._data = this._renderGraph.globalRenderData;
         }
+        webGL2QueueCommands.clear();
         pipelinePool.reset();
     }
     endSetup (): void {

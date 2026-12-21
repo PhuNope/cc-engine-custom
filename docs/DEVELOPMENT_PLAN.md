@@ -7,8 +7,8 @@
 - [x] CRP1c — [authored opaque mesh](MANAGED_CRP_BUILTIN_PROBE.md), movement, visibility and depth control.
 - [x] CRP1d — [Before/After Opaque order](MANAGED_CRP_BUILTIN_PROBE.md), reversed passes and removal on isolated Builtin WebGL2.
 - [x] CRP2a — [Builtin WebGL2 for managed Camera Play](MANAGED_CRP_PLAY.md), order, ownership, stop and restart.
-- [ ] CRP2b — translate supported authored Render Objects into CRP queue commands and verify Sprite overlap, materials and stencil.
-- [ ] Expose only verified events in Camera V2 after the managed host supports the same path.
+- [x] CRP2b — translate supported authored Render Objects into CRP queue commands and verify Sprite overlap, materials and stencil.
+- [ ] CRP2c — prove ordering against opaque geometry in managed Play. Expose only verified events in Camera V2 after the managed host supports the same path.
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 

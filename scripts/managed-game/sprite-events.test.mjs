@@ -14,7 +14,7 @@ test('only managed Sprite boundaries are admitted; future CRP events are diagnos
     for (const { event, supported } of catalog) {
         if (supported) assert.doesNotThrow(() => assertSpriteEvent(event));
         else assert.throws(() => assertSpriteEvent(event), err =>
-            err.message.includes(event) && err.message.includes('requires Cocos Render Pipeline'));
+            err.message.includes(event) && err.message.includes('is unavailable in the managed Cocos Render Pipeline'));
     }
     for (const unknown of [undefined, 'afterWorldSprites', 'post', 1]) {
         assert.throws(() => assertSpriteEvent(unknown), /Unknown Render Objects injection point/);
@@ -27,6 +27,6 @@ test('the runtime planner must reject unsupported events instead of silently dro
     const draws = [{ owner: { _layer: 1 } }];
     for (const enabled of [true, false]) {
         t.renderObjectsV2[0].enabled = enabled;
-        assert.throws(() => spriteGroups(draws, t), /beforeOpaque.*requires Cocos Render Pipeline/);
+        assert.throws(() => spriteGroups(draws, t), /beforeOpaque.*is unavailable in the managed Cocos Render Pipeline/);
     }
 });

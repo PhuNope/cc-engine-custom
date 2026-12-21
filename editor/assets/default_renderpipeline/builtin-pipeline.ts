@@ -1858,7 +1858,8 @@ if (rendering) {
             cameraConfigs.depthStencilName = window.depthStencilName;
 
             // Pipeline
-            cameraConfigs.enableFullPipeline = (camera.visibility & (Layers.Enum.DEFAULT)) !== 0;
+            // Registered forward queues also serve Sprite-only visibility masks.
+            cameraConfigs.enableFullPipeline = opaquePasses.has(camera) || (camera.visibility & Layers.Enum.DEFAULT) !== 0;
             cameraConfigs.enableProfiler = ppl.profiler && isGameView;
             cameraConfigs.remainingPasses = 0;
 

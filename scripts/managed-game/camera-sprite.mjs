@@ -245,7 +245,7 @@ export function prepareSprite(cc, table, buffer, project = null) {
             })),
         })),
     }));
-    return scene => install(cc, scene, prepared, frames, projects, resources.target);
+    return (scene, register) => install(cc, scene, prepared, frames, projects, resources.target, register);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
@@ -340,16 +340,14 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, groups, frames, projects, target) {
+function install(cc, scene, groups, frames, projects, target, register) {
     const gl = cc.director.root.device.gl;
     const leases = [];
-    let vao, sampler, render, disposed = false;
+    let vao, sampler, unregister, disposed = false;
     const dispose = () => {
         if (disposed) return;
         disposed = true;
-        globalThis.removeEventListener('pagehide', dispose);
-        gl.canvas.removeEventListener('webglcontextlost', dispose);
-        if (render) cc.director.off(cc.Director.EVENT_AFTER_RENDER, render);
+        unregister?.();
         for (const lease of leases) lease.release();
         if (sampler) gl.deleteSampler(sampler);
         if (vao) gl.deleteVertexArray(vao);
@@ -383,23 +381,29 @@ function install(cc, scene, groups, frames, projects, target) {
             });
             return makeRenderer(cc, camera, gl, batches, bindings, feature, material, lease, vao, sampler);
         });
-        let width, height;
-        const execute = () => {
-            if (width !== gl.drawingBufferWidth || height !== gl.drawingBufferHeight) {
-                assertSpriteTarget(gl, target);
-                width = gl.drawingBufferWidth;
-                height = gl.drawingBufferHeight;
-            }
-            gl.bindVertexArray(vao);
-            gl.bindSampler(0, sampler);
-            for (const command of commands) command();
-        };
-        render = () => {
-            if (camera.enabledInHierarchy) withSpriteState(gl, execute);
-        };
-        cc.director.on(cc.Director.EVENT_AFTER_RENDER, render);
-        globalThis.addEventListener('pagehide', dispose, { once: true });
-        gl.canvas.addEventListener('webglcontextlost', dispose, { once: true });
+        // Preserve the scheduled Sprite-local order. Each stencil writer/redraw
+        // pair is one command and cannot be split by a different feature.
+        const passes = commands.map((command, index) => {
+            const execute = () => {
+                gl.bindVertexArray(vao);
+                gl.bindSampler(0, sampler);
+                command();
+            };
+            const draw = () => {
+                if (disposed || !camera.enabledInHierarchy) return;
+                if (index === 0) assertSpriteTarget(gl, target);
+                withSpriteState(gl, execute);
+            };
+            return {
+                event: 'afterOpaque',
+                enqueue(pass) {
+                    const queue = pass.addQueue(cc.rendering.QueueHint.BLEND);
+                    queue.name = 'Managed Sprite ' + index;
+                    queue.addWebGL2Command(draw);
+                },
+            };
+        });
+        unregister = register(cc, camera, passes, dispose);
         return dispose;
     } catch (error) {
         dispose();

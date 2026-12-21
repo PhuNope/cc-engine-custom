@@ -1,5 +1,20 @@
 # Handoff
 
+## 2026-12-21 · CRP2b · Managed Sprite queues
+
+Use matching Editor and Engine main with the updated camera-sprites-v1
+contract. Camera V2 keeps the same serialized IDs and Sprite-local order.
+The Engine executes each group in the Builtin WebGL2 forward pass.
+The Inspector and runtime diagnostics keep global events unavailable.
+No migration or Dashboard change. See Engine docs/MANAGED_CRP_PLAY.md
+for the compiled stack test and CRP2c gate. Rebuild staged assets before
+testing. Editor desktop and hardware GPU acceptance remain separate.
+Paired Editor e723640 passed the Material staging test. Managed Node suite
+passed 105 tests with the delegated cgroup check skipped. All five compiled
+boot tests passed, including the initial and streamed pixel checks. Use Chromium
+145 with SwiftShader for local reproduction. The native Emscripten type
+files are absent from this checkout (TS2688 during Web compilation).
+
 ## 2026-12-20 · RO3g / CRP2a · Builtin Camera in managed Play
 
 Read [the managed integration and reproduction steps](MANAGED_CRP_PLAY.md).

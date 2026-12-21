@@ -17,5 +17,5 @@ export function spriteEventCatalog() {
 export function assertSpriteEvent(event) {
     const id = events.indexOf(event);
     if (id < 0) throw Error('Unknown Render Objects injection point');
-    if (id >= 2) throw Error(`Render Objects injection point ${event} requires Cocos Render Pipeline`);
+    if (id >= 2) throw Error(`Render Objects injection point ${event} is unavailable in the managed Cocos Render Pipeline`);
 }

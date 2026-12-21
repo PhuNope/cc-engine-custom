@@ -232,6 +232,6 @@ test('staging rejects real CRP phases before compilation or publication', async 
     table[0].renderObjectsV2 = [instance('Post test', feature, 'afterPostProcess')];
     await writeFile(request.scenePath, bytes(table));
     await assert.rejects(stageGame(request, () => assert.fail('compiler called')),
-        /afterPostProcess.*requires Cocos Render Pipeline/);
+        /afterPostProcess.*is unavailable in the managed Cocos Render Pipeline/);
     await assert.rejects(readFile(join(request.assets, 'config.json')), { code: 'ENOENT' });
 });

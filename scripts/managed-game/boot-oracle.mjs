@@ -229,13 +229,15 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         + JSON.stringify(JSON.stringify(expected.color)) + ')return false;'
                     : 'if(camera.clearFlags!==7||camera.clearColor.r!==40||camera.clearColor.g!==80||camera.clearColor.b!==120)return false;')
                 + 'const device=root.device,queue=device.queue,cmd=device.commandBuffer,counts={passes:0,submits:0,presents:0,renders:0};'
-                + 'const originals=[];const wrap=(obj,key,count)=>{const original=obj[key];'
+                + 'let inPass=false;const originals=[];const wrap=(obj,key,count)=>{const original=obj[key];'
                 + 'if(typeof original!=="function")throw Error("Missing render method");'
-                + 'const had=Object.hasOwn(obj,key);const wrapper=function(...args){const result=original.apply(this,args);counts[count]++;if(count==="spriteDraws")counts.instances+=args[3];return result;};'
+                + 'const had=Object.hasOwn(obj,key);const wrapper=function(...args){const result=original.apply(this,args);counts[count]++;'
+                + 'if(count==="begins")inPass=true;if(count==="passes")inPass=false;'
+                + 'if(count==="spriteDraws"){if(!inPass)throw Error("Sprite draw outside CRP pass");counts.instances+=args[3];}return result;};'
                 + 'obj[key]=wrapper;if(obj[key]!==wrapper)throw Error("Cannot observe render method");'
                 + 'originals.push(()=>{if(had)obj[key]=original;else delete obj[key];});};'
                 + 'wrap(cmd,"endRenderPass","passes");wrap(queue,"submit","submits");wrap(device,"present","presents");'
-                + (draws ? 'counts.spriteDraws=0;counts.instances=0;wrap(device.gl,"drawArraysInstanced","spriteDraws");' : '')
+                + (draws ? 'counts.begins=0;counts.spriteDraws=0;counts.instances=0;wrap(cmd,"beginRenderPass","begins");wrap(device.gl,"drawArraysInstanced","spriteDraws");' : '')
                 + 'const rendered=()=>counts.renders++;cc.director.on(cc.Director.EVENT_AFTER_RENDER,rendered);'
                 + 'globalThis.__managedGameRenderTest={counts,restore:()=>{cc.director.off(cc.Director.EVENT_AFTER_RENDER,rendered);'
                 + 'originals.reverse().forEach(restore=>restore());delete globalThis.__managedGameRenderTest;}};return true;})()';
@@ -253,6 +255,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.ok(Number.isSafeInteger(counts[key]) && counts[key] >= 3, 'Missing actual render operation: ' + key);
             }
             if (draws) {
+                assert.equal(counts.begins, counts.passes, 'Unbalanced Camera render passes');
                 assert.equal(counts.instances, counts.renders * draws.length, 'Unexpected Sprite instance count');
                 assert.equal(counts.spriteDraws, counts.renders * passes.flatMap(pass => textureRuns(pass.items)).length, 'Unexpected Sprite draw count');
             }

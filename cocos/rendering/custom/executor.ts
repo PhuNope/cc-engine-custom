@@ -28,6 +28,7 @@
  * ========================= !DO NOT CHANGE THE FOLLOWING SECTION MANUALLY! =========================
  */
 /* eslint-disable max-len */
+import { webGL2QueueCommands } from './webgl2-queue-commands';
 import { getPhaseID, PipelineStateManager } from '..';
 import { cclegacy, RecyclePool } from '../../core';
 import intersect from '../../core/geometry/intersect';
@@ -647,6 +648,13 @@ class DeviceRenderQueue implements RecordingInterface {
     }
 
     record (): void {
+        const draw = webGL2QueueCommands.get(this._graphQueue);
+        if (draw) {
+            webGL2QueueCommands.delete(this._graphQueue);
+            if (this._renderScenes.length) throw new Error('WebGL2 command cannot share a scene queue');
+            draw();
+            return;
+        }
         if (this._descSetData && this._descSetData.descriptorSet) {
             context.commandBuffer
                 .bindDescriptorSet(SetIndex.COUNT, this._descSetData.descriptorSet);

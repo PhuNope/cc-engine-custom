@@ -1,4 +1,4 @@
-# CRP2a · Builtin WebGL2 in managed Camera Play
+# CRP2a–2b · Builtin WebGL2 in managed Camera Play
 
 The Engine stage used by Rust Editor Camera V2 now boots the Builtin forward
 builder on WebGL2 for Camera, single Sprite and Sprite stack. A WebGL1-only
@@ -56,19 +56,36 @@ still verifies eight frames and five failures on the isolated path.
   registers the builder after subsystem initialization and before pipeline
   activation. `boot-oracle.mjs` checks the custom pipeline, WebGL2, builder
   and actual requests, alongside its existing submission and present checks.
-- `setCameraPasses(cc, cameraComponent, passes)` accepts trusted in-process
+- `setCameraPasses(cc, cameraComponent, passes, onRelease?)` accepts trusted in-process
   entries with event and enqueue fields for the main opaque/mask queue.
   A failed replacement rolls back partial registrations and keeps the
   previous binding. Stale disposers are harmless. Stop, scene replacement,
   node destruction, page hide or context loss unregister the current set.
-  Callers own the render resources until recorded draws have finished.
+  The optional release callback runs once after the registrations are removed.
+
+## CRP2b · Managed world Sprite commands
+
+The existing authored groups (before, base, after) register in order at
+the internal afterOpaque boundary. Each adds a dedicated blend queue.
+Registered cameras take the full forward path even without the DEFAULT
+layer. Graph construction stores work only. DeviceRenderQueue.record
+consumes it inside the WebGL2 render pass. The next setup discards any
+unconsumed callbacks before the queue pool is reused. Keep this extension
+when regenerating executor.ts. This path relies on immediate WebGL2 execution
+and a default framebuffer. It does not implement native command buffers.
+
+The first command checks the target before drawing. Each command restores
+GL state and keeps any stencil writer and redraw together. Camera disposal
+releases GPU leases. Readback still happens after rendering.
+
+Run node --test scripts/managed-game/boot.actual.test.mjs with COCOS_TEST_CHROME
+set to Chromium. The stack fixture uses visibility 6, a red underlay, a mint
+base and two masked overrides. Check blue project Material at the center,
+mint outside the mask and Camera clear outside both in initial and streamed
+captures. The oracle checks pass boundaries, draw counts and instance counts.
 
 ## Next gate
 
-The default managed stack is empty. Sprite drawing still happens at
-EVENT_AFTER_RENDER. Camera V2 keeps its existing two Sprite-local choices.
-Before enabling opaque events, translate supported project passes into
-real CRP queue commands with material, layer and stencil validation, verify
-overlapping pixels on the authored Sprite stack, then update both catalogs
-and the mirrored contract. A raw GL draw during graph construction cannot
-establish queue order. Native and hardware GPU coverage remain separate.
+CRP2c must demonstrate authored Before/After Opaque ordering with real
+opaque geometry in managed Play before enabling new events in both catalogs.
+Native and hardware GPU coverage remain separate.

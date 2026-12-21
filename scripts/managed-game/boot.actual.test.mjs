@@ -61,3 +61,35 @@ test('managed Builtin restarts, switches Camera ownership and rejects stale pack
     const { stdout } = await promisify(execFile)(process.execPath, [runner, output]);
     assert.equal(JSON.parse(stdout).sessions, 2);
 });
+
+test('compiled CRP queues preserve authored Sprite order, stencil and project fragment', async t => {
+    const { stageSpriteCheck } = await import('./crp-builtin/sprite-check.mjs');
+    const { PNG } = await import('pngjs').then(module => module.default);
+    const root = await mkdtemp(join(tmpdir(), 'cocos-crp-sprite-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const assetsPath = await stageSpriteCheck(root);
+    const identity = artifactIdentity(await snapshot(assetsPath));
+    const saved = process.env.COCOS_MANAGED_GAME_CHROME;
+    process.env.COCOS_MANAGED_GAME_CHROME = process.env.COCOS_TEST_CHROME;
+    t.after(() => {
+        if (saved === undefined) delete process.env.COCOS_MANAGED_GAME_CHROME;
+        else process.env.COCOS_MANAGED_GAME_CHROME = saved;
+    });
+    function check(frame) {
+        const { data, width, height } = PNG.sync.read(frame);
+        const pixel = (x, y) => {
+            const i = 4 * (y * width + x);
+            return [...data.subarray(i, i + 3)];
+        };
+        const x = width >> 1, y = height >> 1;
+        assert.deepEqual(pixel(x, y), [52, 98, 236], 'Project pass must win inside stencil');
+        assert.deepEqual(pixel(x + Math.round(height * 0.16), y), [22, 245, 193], 'Base outside stencil');
+        assert.deepEqual(pixel(x, 2), [40, 80, 120], 'Camera clear outside geometry');
+    }
+    await qualifyBoot(true, { ...identity, assetsPath, genericCamera: true },
+        async (live, pause, _terminate, capture) => {
+            assert.ok(await live() > 0);
+            check(await capture());
+            await pause();
+        }, undefined, { editorCI: true, editorFrame: check });
+});
