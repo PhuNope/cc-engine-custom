@@ -60,6 +60,15 @@ export async function checkWheel(send, initial, deadline) {
     const evaluate = async expression => (await send('Runtime.evaluate', {
         expression, returnByValue: true, awaitPromise: true,
     })).result.value;
+    const selection = () => evaluate('document.querySelector("#selection").dataset.owner');
+    const picks = [];
+    async function clickAt(x, y, expected) {
+        await mouse('mousePressed', x, y);
+        await mouse('mouseReleased', x, y);
+        assert.equal(await selection(), expected);
+        assert.equal(await evaluate('document.querySelector("#outline").points.length > 0'), !!expected);
+        picks.push(expected);
+    }
     await evaluate('document.querySelector("[data-mode=center]").click()');
     await next('center');
     await mouse('mousePressed', cx, cy);
@@ -86,6 +95,7 @@ export async function checkWheel(send, initial, deadline) {
     assert.equal(await evaluate('document.querySelector("#GameCanvas").hasAttribute("data-dragging")'), false);
     await evaluate('document.querySelector("[data-mode=reset]").click()');
     assert.deepEqual(await next('reset'), fit);
+    assert.equal(await selection(), '');
     // The side crystal is outside a centered close-up. It must remain
     // blue at the same physical pixel when zooming into its front facet.
     const width = 480, height = 760;
@@ -119,10 +129,37 @@ export async function checkWheel(send, initial, deadline) {
         assert.ok(Math.abs(halfHeight - (worldY - cameraY) * halfWidth / limit - y) < 0.01);
         assert.deepEqual(last.submitted, deltaY < 0 ? ['Center', 'Right'] : ['Center', 'Left', 'Right']);
         await checkFacet();
+        if (deltaY < 0) {
+            await clickAt(x, y, 'Right');
+            const gap = halfWidth + (4 - cameraX) * halfWidth / limit;
+            await clickAt(gap, halfHeight, '');
+        }
     }
     await evaluate('document.querySelector("[data-mode=reset]").click()');
     await next('reset', height * 2);
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
-    return { phase: 'verified', draws, close, portrait, wide };
+    // Check owner identity, a bounding-box miss and drag suppression.
+    const unit = cy / fit.height;
+    await clickAt(cx - 7 * unit, cy, 'Left');
+    await clickAt(cx + 7 * unit, cy, 'Right');
+    await clickAt(cx, cy, 'Center');
+    // Inside Center's bounding box but outside the triangular silhouette.
+    await clickAt(cx + 3 * unit, cy - 4.5 * unit, '');
+    await clickAt(cx - 7 * unit, cy, 'Left');
+    await mouse('mousePressed', cx + 8 * unit, cy);
+    await mouse('mouseMoved', cx, cy);
+    await mouse('mouseReleased', cx, cy);
+    await next('drag');
+    assert.equal(await selection(), 'Left');
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -8000 });
+    await next('anchor');
+    assert.deepEqual(last.submitted, ['Right']);
+    assert.equal(await selection(), 'Left');
+    assert.equal(await evaluate('document.querySelector("#outline").points.length'), 0);
+    await clickAt(cx, cy, 'Right');
+    await evaluate('document.querySelector("[data-mode=reset]").click()');
+    assert.deepEqual(await next('reset'), fit);
+    assert.equal(await selection(), '');
+    return { picks, phase: 'verified', draws, close, portrait, wide };
 }

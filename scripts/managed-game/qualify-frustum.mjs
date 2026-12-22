@@ -70,6 +70,7 @@ try {
         3, 3, 1, 1, 3, 3, 3, 3, // wheel and resize
         1, 2, 3, 3, 3,          // pointer capture
         3, 3, 2, 3, 3, 3,       // high-DPI cursor anchor
+        3, 1, 3,                // picking after pan, zoom and reset
     ]);
     console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {
@@ -80,7 +81,7 @@ const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'picking.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));

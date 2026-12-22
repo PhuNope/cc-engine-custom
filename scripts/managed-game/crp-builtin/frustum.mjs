@@ -1,3 +1,4 @@
+import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
 import { traceDraws } from './trace-draws.mjs';
@@ -37,7 +38,7 @@ function zoomPose(mode, fit, extent) {
     }
     case 'fit':
     case 'reset':
-        return { ...all, message: 'Đặt con trỏ lên một tinh thể rồi lăn chuột để zoom vào điểm đó.' };
+        return { ...all, message: 'Nhấp vào tinh thể để chọn. Nhấp vào khoảng trống để bỏ chọn.' };
     case 'wide':
         return { ...all, limit: fit * 1.5, message: 'Vùng nhìn rộng hơn 50%. Tinh thể còn hai phần ba chiều rộng.' };
     case 'sides':
@@ -149,7 +150,7 @@ async function start() {
         }
     }
 
-    let extent, fitted, position;
+    let extent, fitted, position, selection;
     function translatedPose(limit, aspect) {
         const { x, y } = position;
         camera.node.setPosition(x, y, origin.z);
@@ -224,6 +225,7 @@ async function start() {
                     const view = translated ? { x: pose.x, y: pose.y, limit } : undefined;
                     result.frames.push({ mode, view, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
+                    selection?.update(submitted);
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
@@ -256,7 +258,7 @@ async function start() {
         return;
     }
     // Serialize resize and button events so only one observer wraps a draw.
-    let current = 'fit', running = false, pending = false;
+    let current = 'fit', running = false, pending = false, pendingPick;
     async function refresh() {
         if (running) { pending = true; return; }
         running = true;
@@ -267,18 +269,29 @@ async function start() {
             pending = false;
             await observe(current);
         } while (pending);
+        if (pendingPick) {
+            selection.pick(pendingPick, result.frames.at(-1).submitted);
+            pendingPick = undefined;
+        }
         buttons.forEach(b => { b.disabled = false; });
         target.disabled = false;
         running = false;
         result.phase = 'verified';
     }
     const canvas = document.querySelector('#GameCanvas');
+    selection = createSelection(cc, camera.camera, renderers, canvas);
     const enabled = () => target.value === 'zoom' && !result.error && !!fitted;
     canvas.toggleAttribute('data-pan', true);
     const stop = bindDrag(canvas, enabled, (dx, dy) => {
         position = panBy(position ?? origin, dx, dy, extent, canvas.getBoundingClientRect().width);
         current = 'drag';
         refresh().catch(fail);
+    }, {
+        pick(event) {
+            // A quick release after a wheel event can precede the rendered view.
+            if (running) pendingPick = event;
+            else selection.pick(event, result.frames.at(-1).submitted);
+        },
     });
     function resetInput() {
         stop();
@@ -304,11 +317,19 @@ async function start() {
     }, { passive: false, capture: true });
     target.onchange = () => {
         resetInput();
+        selection.clear();
         selectGroup(target.value);
         current = document.getElementById(target.value).querySelector('button').dataset.mode;
         refresh().catch(fail);
     };
-    buttons.forEach(b => { b.onclick = () => { resetInput(); current = b.dataset.mode; refresh().catch(fail); }; });
+    for (const button of buttons) {
+        button.onclick = () => {
+            resetInput();
+            current = button.dataset.mode;
+            if (current === 'reset') selection.clear();
+            refresh().catch(fail);
+        };
+    }
     addEventListener('resize', () => requestAnimationFrame(() => refresh().catch(fail)));
     await refresh();
 }

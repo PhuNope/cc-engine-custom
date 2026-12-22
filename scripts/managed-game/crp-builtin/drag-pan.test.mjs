@@ -21,16 +21,43 @@ test('drag owns one pointer and clears capture on interruption', () => {
             pointerId, isPrimary: true, button: 0, buttons, clientX, clientY: 1,
         }));
     const moves = [];
-    bindDrag(canvas, () => true, (dx, dy) => moves.push([dx, dy]), canvas, canvas);
+    bindDrag(canvas, () => true, (dx, dy) => moves.push([dx, dy]), { viewport: canvas, page: canvas });
     for (const reason of ['pointercancel', 'lostpointercapture', 'pointerup', 'blur', 'resize', 'visibilitychange', 'pointermove']) {
         dispatch('pointerdown', 1, 10);
         dispatch('pointermove', 2, 20);
         dispatch('pointerup', 2, 20);
-        dispatch('pointermove', 1, 12);
+        dispatch('pointermove', 1, 15);
         assert.equal(owner, 1);
         dispatch(reason, 1, 13, 0);
         assert.equal(owner, undefined);
         dispatch('pointermove', 1, 20);
-        assert.deepEqual(moves.splice(0), [[2, 0]]);
+        assert.deepEqual(moves.splice(0), [[5, 0]]);
     }
+});
+
+test('minor jitter still picks, but drag-return, wheel and cancellation never pick', () => {
+    const canvas = new EventTarget();
+    Object.assign(canvas, { dataset: {}, setPointerCapture() {}, hasPointerCapture: () => false });
+    const moves = [], picks = [];
+    bindDrag(canvas, () => true, dx => moves.push(dx), {
+        viewport: canvas, page: canvas, pick: event => picks.push(event.clientX),
+    });
+    const emit = (type, x = 10) => canvas.dispatchEvent(Object.assign(new Event(type), {
+        pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: 10,
+    }));
+    emit('pointerdown');
+    emit('pointermove', 12);
+    emit('pointerup', 12);
+    emit('pointerdown');
+    emit('pointermove', 13);
+    emit('pointermove', 14);
+    emit('pointermove', 10);
+    emit('pointerup');
+    for (const event of ['wheel', 'pointercancel', 'lostpointercapture', 'blur']) {
+        emit('pointerdown');
+        emit(event);
+        emit('pointerup');
+    }
+    assert.deepEqual(picks, [12]);
+    assert.deepEqual(moves, [4, -4]);
 });

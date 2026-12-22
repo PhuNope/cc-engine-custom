@@ -165,3 +165,7 @@ Use **Pan và Zoom** in the [frustum viewer](SHARED_FRUSTUM.md) to drag on both 
 ## CRP2m · Zoom at the pointer
 
 The [frustum viewer](SHARED_FRUSTUM.md) keeps the world point under the wheel cursor fixed. Its CSS viewport size is independent of framebuffer resolution. The paired check verifies the same blue facet at DPR 2.
+
+## CRP2n · Object picking
+
+Click a visible crystal in **Pan và Zoom** to select it in the [frustum viewer](SHARED_FRUSTUM.md). Clicking the background clears the highlight.
