@@ -1,0 +1,56 @@
+// Verify the Rust receipt on the untouched game before running the developer page.
+import assert from 'node:assert/strict';
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { verifySharedBoot } from './shared-boot.mjs';
+import { frustumFiles } from './crp-builtin/serve-frustum.mjs';
+import { inspect } from './crp-probe/inspect.mjs';
+
+assert.equal(process.argv.length, 5);
+const [, , assetsPath, receiptSha256, sceneSha256] = process.argv;
+const camera = { assetsPath, receiptSha256, sceneSha256, genericCamera: true };
+process.env.COCOS_MANAGED_GAME_CHROME = process.env.COCOS_TEST_CHROME;
+await verifySharedBoot(camera);
+
+const files = await frustumFiles(pathToFileURL(assetsPath + sep), true);
+const profile = await mkdtemp(join(tmpdir(), 'frustum-camera-'));
+try {
+    const result = await inspect(files, profile, 'globalThis.frustumCheck ?? null');
+    assert.equal(result.phase, 'verified', result.error);
+    const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
+    const all = ['Center', 'Left', 'Right'], pair = ['Center', 'Left'];
+    const expected = [
+        ['home', all, blue, jade, blue, clear],
+        ['edge', all, blue, jade, clear, blue],
+        ['outside', pair, blue, jade, clear, clear],
+        ['behind', pair, blue, jade, clear, clear],
+        ['far', pair, blue, jade, clear, clear],
+        ['empty', [], clear, clear, clear, clear],
+        ['back', all, blue, jade, blue, clear],
+    ];
+    assert.equal(result.frames.length, expected.length);
+    for (const [i, sample] of result.frames.entries()) {
+        const [mode, owners, ...pixels] = expected[i];
+        assert.equal(sample.mode, mode);
+        assert.ok(Number.isInteger(sample.frame) && (!i || sample.frame > result.frames[i - 1].frame));
+        assert.deepEqual(sample.submitted, owners);
+        assert.equal(sample.draws, owners.length);
+        assert.equal(sample.triangles, 17 * owners.length);
+        assert.deepEqual(sample.pixels, pixels);
+    }
+    console.log(JSON.stringify(result.frames));
+} finally {
+    await rm(profile, { recursive: true, force: true });
+}
+
+const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
+if (output) {
+    await mkdir(output);
+    await cp(assetsPath, join(output, 'assets'), { recursive: true });
+    for (const name of ['frustum.html', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+        await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
+    }
+    await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));
+}

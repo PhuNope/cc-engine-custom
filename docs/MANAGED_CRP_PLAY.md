@@ -141,3 +141,7 @@ independent per-resource lifetimes and a tint uniform shared by V1 and V2.
 [Overlapping mesh verification](OPAQUE_DEPTH.md) checks both draw orders
 with each owner in front. The demo changes the order and the depths
 independently. The separate ALWAYS control must expose the far surface.
+
+## CRP2h · Shared frustum
+
+[Run the paired test or export the viewer](SHARED_FRUSTUM.md) to check partial visibility, complete culling and re-entry with live shared resources.

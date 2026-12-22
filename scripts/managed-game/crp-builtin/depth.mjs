@@ -1,3 +1,4 @@
+import { traceDraws } from './trace-draws.mjs';
 // Developer page only. Observe the real primary command buffer for one frame.
 // Hierarchy order is insufficient because Builtin sorts opaque models by depth.
 const result = globalThis.depthCheck = { phase: 'loading', frames: [] };
@@ -11,20 +12,6 @@ function fail(error) {
     result.error = error.message;
     status.textContent = result.error;
     swap.disabled = reverse.disabled = true;
-}
-
-function traceDraws(command, owners, order) {
-    const original = command.draw;
-    const own = Object.hasOwn(command, 'draw');
-    command.draw = function (assembler, ...args) {
-        const value = original.call(this, assembler, ...args);
-        order.push(owners.get(assembler) ?? 'unknown');
-        return value;
-    };
-    return () => {
-        if (own) command.draw = original;
-        else delete command.draw;
-    };
 }
 
 async function start() {

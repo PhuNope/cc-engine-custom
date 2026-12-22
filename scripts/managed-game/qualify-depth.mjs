@@ -89,7 +89,7 @@ const output = process.env.COCOS_DEPTH_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['depth.html', 'depth.mjs', 'serve-depth.mjs', 'serve.mjs']) {
+    for (const name of ['depth.html', 'depth.mjs', 'serve-depth.mjs', 'serve.mjs', 'trace-draws.mjs', 'mesh-viewer.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));
