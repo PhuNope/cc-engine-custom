@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ca10c56582d05a74cfe7d72c80e13e341bee547d
+          ref: 7b78e120b730a865bc2a95a6fab075fbeedaac9c
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Rust Editor host toolchain
@@ -416,7 +416,7 @@ jobs:
         run: |
           export COCOS_TEST_CHROME="$(command -v google-chrome)"
           npm ci --prefix scripts/shader-precompile --ignore-scripts --no-audit --no-fund
-          node --test scripts/managed-game/crp-builtin/package.test.mjs scripts/managed-game/crp-builtin/drag-pan.test.mjs scripts/managed-game/crp-builtin/wheel-zoom.test.mjs scripts/managed-game/crp-builtin/picking.test.mjs
+          node --test scripts/managed-game/crp-builtin/package.test.mjs scripts/managed-game/crp-builtin/drag-pan.test.mjs scripts/managed-game/crp-builtin/wheel-zoom.test.mjs scripts/managed-game/crp-builtin/picking.test.mjs scripts/managed-game/crp-builtin/focus-selection.test.mjs
           node scripts/managed-game/crp-builtin/stage.mjs "$RUNNER_TEMP/crp-builtin"
           node scripts/managed-game/crp-builtin/qualify.mjs "$RUNNER_TEMP/crp-builtin"
       - name: Actual live Camera host private readiness and post-ready frames
@@ -720,7 +720,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ca10c56582d05a74cfe7d72c80e13e341bee547d
+          ref: 7b78e120b730a865bc2a95a6fab075fbeedaac9c
           path: .game-editor
           persist-credentials: false
       - name: Install pinned Windows Rust toolchain and resolve trusted host tools

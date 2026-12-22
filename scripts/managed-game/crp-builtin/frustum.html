@@ -5,6 +5,19 @@
 <title>Cocos Rust · Vùng nhìn của Camera</title>
 <link rel="icon" href="data:,">
 <style>
+  #focus { padding:8px 12px; font-size:14px; border-color:#ffdc89; color:#ffdc89 }
+  #focus:disabled { cursor:default; border-color:#4a6384; color:#b4c9e5 }
+  kbd { font:600 12px monospace; border:1px solid currentColor; padding:1px 4px; border-radius:4px }
+  main[data-focused] h1, main[data-focused] p, main[data-focused] #measure { display:none }
+  main[data-focused] #focus { background:#ffdc89; color:#0e1a2e }
+  main[data-focused] dl { position:absolute; top:calc(3vh + 34px); left:0; right:0; margin:0; pointer-events:none }
+  @media(max-height:540px) {
+    main[data-focused] dl { top:34px }
+    #focus { padding:5px 8px }
+  }
+  @media(max-height:400px) {
+    main[data-focused] dl, main[data-focused] #selection { display:none }
+  }
   #highlight { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:3 }
   #outline { fill:#ffd26919; stroke:#ffdc89; stroke-width:3; stroke-linejoin:round; vector-effect:non-scaling-stroke }
   #selection { color:#b4c9e5; margin:5px 0; font-size:13px }
@@ -34,7 +47,7 @@
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><polygon id="outline"/></svg>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2n &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2o &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
 <footer>
 <dl aria-live="polite">
@@ -48,6 +61,7 @@
 <option value="camera">Di chuyển Camera</option>
 <option value="objects">Di chuyển vật thể</option>
 </select>
+<button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa vật thể đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
 <div id="selection" data-owner="" role="status">Nhấp để chọn · Kéo để di chuyển · Lăn để zoom</div>
 <button data-mode="fit" disabled>Toàn cảnh</button>

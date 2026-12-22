@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import png from 'pngjs';
+import { checkFocus } from './check-focus.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Exercise the interactive page with Chromium input, including a real viewport
@@ -22,7 +23,7 @@ export async function checkWheel(send, initial, deadline) {
             assert.ok(!state.error, state.error);
             const frame = state.frames.at(-1);
             if (state.phase === 'verified' && frame.frame > last.frame && frame.mode === mode &&
-                (!height || frame.zoom.bufferHeight === height)) {
+                (!height || (frame.zoom ?? frame.view)?.bufferHeight === height)) {
                 last = frame;
                 draws.push(frame.draws);
                 return frame.zoom;
@@ -161,5 +162,8 @@ export async function checkWheel(send, initial, deadline) {
     await evaluate('document.querySelector("[data-mode=reset]").click()');
     assert.deepEqual(await next('reset'), fit);
     assert.equal(await selection(), '');
-    return { picks, phase: 'verified', draws, close, portrait, wide };
+    const startFocus = draws.length;
+    await checkFocus({ send, evaluate, next, clickAt, resize, cx, cy, fit });
+    const focusDraws = draws.splice(startFocus);
+    return { picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

@@ -1,3 +1,4 @@
+import { focusView, isFocusKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
@@ -7,6 +8,8 @@ const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
 const status = document.querySelector('#status');
 const buttons = [...document.querySelectorAll('[data-mode]')];
 const target = document.querySelector('#target');
+const focusButton = document.querySelector('#focus');
+const panel = document.querySelector('main');
 const names = ['Left', 'Center', 'Right'];
 const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
 
@@ -176,15 +179,24 @@ async function start() {
     }
 
     async function observe(mode) {
+        const focusing = mode === 'focus';
+        panel.toggleAttribute('data-focused', focusing);
         const aspect = camera.camera.aspect;
-        const available = Math.max(64, document.querySelector('footer').getBoundingClientRect().top - innerHeight / 2 - 12);
+        const bottom = document.querySelector('footer').getBoundingClientRect().top;
+        const available = Math.max(64, bottom - innerHeight / 2 - 12);
         const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
         const pan = target.value === 'camera', zooming = target.value === 'zoom';
         fitted = fit;
-        const translated = mode === 'drag' || mode === 'anchor';
+        const translated = focusing || mode === 'drag' || mode === 'anchor';
         const bounded = boundedExtent(extent ?? fit, fit);
         let pose;
-        if (translated) pose = translatedPose(bounded, aspect);
+        if (focusing) {
+            const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom,
+                document.querySelector('dl').getBoundingClientRect().bottom);
+            const view = focusView(selection.bounds, innerWidth, innerHeight, top, bottom);
+            position = view.position;
+            pose = translatedPose(view.limit, aspect);
+        } else if (translated) pose = translatedPose(bounded, aspect);
         else if (zooming) pose = zoomPose(mode, fit, bounded);
         else pose = pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
         const limit = pose.limit ?? fit;
@@ -222,7 +234,7 @@ async function start() {
                         }
                     });
                     renderers.forEach((r, i) => checkOwner(cc, gl, r, initial[i]));
-                    const view = translated ? { x: pose.x, y: pose.y, limit } : undefined;
+                    const view = translated ? { x: pose.x, y: pose.y, limit, bufferHeight: gl.drawingBufferHeight } : undefined;
                     result.frames.push({ mode, view, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     selection?.update(submitted);
@@ -241,6 +253,7 @@ async function start() {
 
     function selectGroup(group) {
         target.value = group;
+        focusButton.hidden = group !== 'zoom';
         for (const id of ['zoom', 'camera', 'objects']) {
             document.getElementById(id).hidden = id !== group;
         }
@@ -259,10 +272,20 @@ async function start() {
     }
     // Serialize resize and button events so only one observer wraps a draw.
     let current = 'fit', running = false, pending = false, pendingPick;
+    function pick(event) {
+        const previous = selection.selected;
+        selection.pick(event, result.frames.at(-1).submitted);
+        if (current === 'focus' && previous !== selection.selected) {
+            current = 'drag';
+            panel.removeAttribute('data-focused');
+        }
+        focusButton.disabled = !selection.selected;
+    }
     async function refresh() {
         if (running) { pending = true; return; }
         running = true;
         result.phase = 'loading';
+        focusButton.disabled = true;
         target.disabled = running;
         buttons.forEach(b => { b.disabled = true; });
         do {
@@ -270,11 +293,12 @@ async function start() {
             await observe(current);
         } while (pending);
         if (pendingPick) {
-            selection.pick(pendingPick, result.frames.at(-1).submitted);
+            pick(pendingPick);
             pendingPick = undefined;
         }
         buttons.forEach(b => { b.disabled = false; });
         target.disabled = false;
+        focusButton.disabled = !selection.selected;
         running = false;
         result.phase = 'verified';
     }
@@ -287,11 +311,24 @@ async function start() {
         current = 'drag';
         refresh().catch(fail);
     }, {
-        pick(event) {
+        pick: event => {
             // A quick release after a wheel event can precede the rendered view.
             if (running) pendingPick = event;
-            else selection.pick(event, result.frames.at(-1).submitted);
+            else pick(event);
         },
+    });
+    function focusSelected() {
+        if (!enabled() || running || !selection.selected) return;
+        stop();
+        current = 'focus';
+        refresh().catch(fail);
+    }
+    focusButton.onclick = focusSelected;
+    window.addEventListener('keydown', event => {
+        if (!focusButton.disabled && isFocusKey(event)) {
+            event.preventDefault();
+            focusSelected();
+        }
     });
     function resetInput() {
         stop();

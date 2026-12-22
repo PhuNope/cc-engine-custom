@@ -72,6 +72,9 @@ try {
         3, 3, 2, 3, 3, 3,       // high-DPI cursor anchor
         3, 1, 3,                // picking after pan, zoom and reset
     ]);
+    // The number of visible neighbors depends on UI clearance and aspect.
+    assert.equal(wheel.focusDraws.length, 7);
+    assert.ok(wheel.focusDraws.every(n => n >= 1 && n <= 3));
     console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {
     await rm(profile, { recursive: true, force: true });
@@ -81,7 +84,7 @@ const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'picking.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'picking.mjs', 'focus-selection.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));

@@ -64,6 +64,8 @@ export function createSelection(cc, camera, renderers, canvas) {
         label.dataset.owner = name ?? '';
     }
     return {
+        get selected() { return selected; },
+        get bounds() { return selected?.model.worldBounds; },
         update,
         clear() { selected = null; update([]); },
         pick(event, submitted) {

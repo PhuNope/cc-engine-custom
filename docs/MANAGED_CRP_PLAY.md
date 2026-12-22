@@ -169,3 +169,7 @@ The [frustum viewer](SHARED_FRUSTUM.md) keeps the world point under the wheel cu
 ## CRP2n · Object picking
 
 Click a visible crystal in **Pan và Zoom** to select it in the [frustum viewer](SHARED_FRUSTUM.md). Clicking the background clears the highlight.
+
+## CRP2o · Frame selection
+
+Select a crystal in the [frustum viewer](SHARED_FRUSTUM.md) and press F or click **Căn giữa**. Resize keeps the selected model centered until manual navigation resumes.
