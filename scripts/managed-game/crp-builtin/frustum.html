@@ -19,7 +19,7 @@
     main[data-focused] dl, main[data-focused] #selection { display:none }
   }
   #highlight { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:3 }
-  #outline { fill:#ffd26919; stroke:#ffdc89; stroke-width:3; stroke-linejoin:round; vector-effect:non-scaling-stroke }
+  #outline polygon { fill:#ffd26919; stroke:#ffdc89; stroke-width:3; stroke-linejoin:round; vector-effect:non-scaling-stroke }
   #selection { color:#b4c9e5; margin:5px 0; font-size:13px }
   #selection:not([data-owner=""]) { color:#ffdc89; font-weight:650 }
   #GameCanvas { touch-action:none; display:block; width:100vw; height:100vh }
@@ -45,9 +45,9 @@
   @media(max-width:480px) { button { font-size:14px; padding:10px } dd { font-size:13px } dt { font-size:12px } }
   @media(max-height:540px) { main { padding:1vh 6px } h1, p { display:none } dl { margin:0 0 4px } button { padding:6px 10px } }
 </style>
-<svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><polygon id="outline"/></svg>
+<svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><g id="outline"></g></svg>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2o &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2p &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
 <footer>
 <dl aria-live="polite">
@@ -61,9 +61,9 @@
 <option value="camera">Di chuyển Camera</option>
 <option value="objects">Di chuyển vật thể</option>
 </select>
-<button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa vật thể đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
+<button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa nhóm đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
-<div id="selection" data-owner="" role="status">Nhấp để chọn · Kéo để di chuyển · Lăn để zoom</div>
+<div id="selection" data-owner="" role="status">Shift + nhấp để chọn nhiều · Kéo để pan · Lăn để zoom</div>
 <button data-mode="fit" disabled>Toàn cảnh</button>
 <button data-mode="wide" disabled>Thu nhỏ</button>
 <button data-mode="sides" disabled>Sát hai mép</button>

@@ -50,27 +50,69 @@ function outline(cc, camera, renderer) {
     return [...halfHull(points), ...halfHull(points.reverse())].map(p => p.x + ',' + p.y).join(' ');
 }
 
+// Keep the same set for no-ops so a missed Shift-click preserves framing.
+export function nextSelection(current, hit, extend) {
+    if (!hit) return extend || !current.size ? current : new Set();
+    if (!extend) return current.size === 1 && current.has(hit) ? current : new Set([hit]);
+    const next = new Set(current);
+    if (!next.delete(hit)) next.add(hit);
+    return next;
+}
+
+function combinedBounds(cc, selected) {
+    let bounds;
+    for (const renderer of selected) {
+        const world = renderer.model.worldBounds;
+        // Never use a live model's culling bounds as the merge destination.
+        if (!bounds) bounds = world.clone();
+        else cc.geometry.AABB.merge(bounds, bounds, world);
+    }
+    return bounds;
+}
+
 export function createSelection(cc, camera, renderers, canvas) {
-    const polygon = document.querySelector('#outline');
+    const group = document.querySelector('#outline');
     const label = document.querySelector('#selection');
-    const titles = { Left: 'Tinh thể trái', Center: 'Tinh thể giữa', Right: 'Tinh thể phải' };
-    let selected = null;
+    const hint = label.textContent;
+    const titles = { Left: 'Trái', Center: 'Giữa', Right: 'Phải' };
+    const polygons = new Map(renderers.map(renderer => {
+        const polygon = document.createElementNS(group.namespaceURI, 'polygon');
+        polygon.dataset.owner = renderer.node.name;
+        return [renderer, polygon];
+    }));
+    let selected = new Set();
     function update(submitted) {
-        const name = selected?.node.name;
-        const visible = selected && submitted.includes(name);
-        polygon.ownerSVGElement.setAttribute('viewBox', '0 0 ' + camera.width + ' ' + camera.height);
-        polygon.setAttribute('points', visible ? outline(cc, camera, selected) : '');
-        label.textContent = selected ? titles[name] + (visible ? ' · Đã chọn' : ' · Ngoài khung') : 'Nhấp để chọn · Kéo để di chuyển · Lăn để zoom';
-        label.dataset.owner = name ?? '';
+        group.ownerSVGElement.setAttribute('viewBox', '0 0 ' + camera.width + ' ' + camera.height);
+        const names = [];
+        for (const [renderer, polygon] of polygons) {
+            const name = renderer.node.name;
+            if (selected.has(renderer)) names.push(name);
+            if (selected.has(renderer) && submitted.includes(name)) {
+                polygon.setAttribute('points', outline(cc, camera, renderer));
+                if (!polygon.parentNode) group.append(polygon);
+            } else {
+                polygon.remove();
+            }
+        }
+        const hidden = names.length - group.childElementCount;
+        const summary = names.map(name => titles[name]).join(' + ');
+        label.textContent = names.length
+            ? 'Đã chọn ' + names.length + ' · ' + summary + (hidden ? ' · ' + hidden + ' ngoài khung' : '')
+            : hint;
+        label.dataset.owner = names.join(',');
     }
     return {
-        get selected() { return selected; },
-        get bounds() { return selected?.model.worldBounds; },
+        get hasSelection() { return selected.size > 0; },
+        get bounds() { return combinedBounds(cc, selected); },
         update,
-        clear() { selected = null; update([]); },
+        clear() { selected.clear(); update([]); },
         pick(event, submitted) {
-            selected = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
+            const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
+            const next = nextSelection(selected, hit, event.shiftKey);
+            if (next === selected) return false;
+            selected = next;
             update(submitted);
+            return true;
         },
     };
 }

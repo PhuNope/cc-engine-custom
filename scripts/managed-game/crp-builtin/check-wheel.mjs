@@ -55,19 +55,19 @@ export async function checkWheel(send, initial, deadline) {
     await send('Runtime.evaluate', { expression: 'document.querySelector("[data-mode=reset]").click()' });
     assert.deepEqual(await next('reset'), fit);
     assert.ok(close.span > step.span);
-    const mouse = (type, x, y) => send('Input.dispatchMouseEvent', {
-        type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+    const mouse = (type, x, y, shift = false) => send('Input.dispatchMouseEvent', {
+        type, x, y, modifiers: shift ? 8 : 0, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
     });
     const evaluate = async expression => (await send('Runtime.evaluate', {
         expression, returnByValue: true, awaitPromise: true,
     })).result.value;
     const selection = () => evaluate('document.querySelector("#selection").dataset.owner');
     const picks = [];
-    async function clickAt(x, y, expected) {
-        await mouse('mousePressed', x, y);
-        await mouse('mouseReleased', x, y);
+    async function clickAt(x, y, expected, shift = false) {
+        await mouse('mousePressed', x, y, shift);
+        await mouse('mouseReleased', x, y, shift);
         assert.equal(await selection(), expected);
-        assert.equal(await evaluate('document.querySelector("#outline").points.length > 0'), !!expected);
+        assert.equal(await evaluate('document.querySelector("#outline").childElementCount > 0'), !!expected);
         picks.push(expected);
     }
     await evaluate('document.querySelector("[data-mode=center]").click()');
@@ -157,7 +157,7 @@ export async function checkWheel(send, initial, deadline) {
     await next('anchor');
     assert.deepEqual(last.submitted, ['Right']);
     assert.equal(await selection(), 'Left');
-    assert.equal(await evaluate('document.querySelector("#outline").points.length'), 0);
+    assert.equal(await evaluate('document.querySelector("#outline").childElementCount'), 0);
     await clickAt(cx, cy, 'Right');
     await evaluate('document.querySelector("[data-mode=reset]").click()');
     assert.deepEqual(await next('reset'), fit);

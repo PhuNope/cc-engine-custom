@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickRenderer } from './picking.mjs';
+import { pickRenderer, nextSelection } from './picking.mjs';
 
 test('picking converts CSS to camera pixels and keeps the closest drawn owner in the clip range', () => {
     const rect = { left: 50, top: 20, width: 480, height: 760 };
@@ -30,4 +30,21 @@ test('picking converts CSS to camera pixels and keeps the closest drawn owner in
     assert.equal(pick(event), near);
     assert.equal(pick({ clientX: 530, clientY: 210 }), null);
     assert.deepEqual(calls, [[0, 999], [1100, 999], [24, 999], [8, 24], [15, 8]]);
+});
+
+test('Shift toggles owners independently of shared geometry and leaves existing selection intact on a miss', () => {
+    const mesh = {}, sharedMaterial = {};
+    const left = { mesh, sharedMaterial }, right = { mesh, sharedMaterial };
+    const single = nextSelection(new Set(), left, false);
+    const both = nextSelection(single, right, true);
+    assert.deepEqual([...single], [left]);
+    assert.equal(both.size, 2);
+    assert.equal(nextSelection(both, null, true), both);
+    const remaining = nextSelection(both, left, true);
+    assert.equal(remaining.size, 1);
+    assert.ok(remaining.has(right));
+    assert.equal(nextSelection(remaining, right, true).size, 0);
+    assert.equal(nextSelection(both, null, false).size, 0);
+    assert.equal(nextSelection(both, left, false).size, 1);
+    assert.equal(nextSelection(single, left, false), single);
 });

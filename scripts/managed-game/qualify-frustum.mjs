@@ -73,7 +73,7 @@ try {
         3, 1, 3,                // picking after pan, zoom and reset
     ]);
     // The number of visible neighbors depends on UI clearance and aspect.
-    assert.equal(wheel.focusDraws.length, 7);
+    assert.equal(wheel.focusDraws.length, 14);
     assert.ok(wheel.focusDraws.every(n => n >= 1 && n <= 3));
     console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {

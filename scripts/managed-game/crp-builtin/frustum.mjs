@@ -41,7 +41,7 @@ function zoomPose(mode, fit, extent) {
     }
     case 'fit':
     case 'reset':
-        return { ...all, message: 'Nhấp vào tinh thể để chọn. Nhấp vào khoảng trống để bỏ chọn.' };
+        return { ...all, message: 'Giữ Shift và nhấp để thêm hoặc bỏ từng tinh thể.' };
     case 'wide':
         return { ...all, limit: fit * 1.5, message: 'Vùng nhìn rộng hơn 50%. Tinh thể còn hai phần ba chiều rộng.' };
     case 'sides':
@@ -273,13 +273,12 @@ async function start() {
     // Serialize resize and button events so only one observer wraps a draw.
     let current = 'fit', running = false, pending = false, pendingPick;
     function pick(event) {
-        const previous = selection.selected;
-        selection.pick(event, result.frames.at(-1).submitted);
-        if (current === 'focus' && previous !== selection.selected) {
+        const changed = selection.pick(event, result.frames.at(-1).submitted);
+        if (current === 'focus' && changed) {
             current = 'drag';
             panel.removeAttribute('data-focused');
         }
-        focusButton.disabled = !selection.selected;
+        focusButton.disabled = !selection.hasSelection;
     }
     async function refresh() {
         if (running) { pending = true; return; }
@@ -298,7 +297,7 @@ async function start() {
         }
         buttons.forEach(b => { b.disabled = false; });
         target.disabled = false;
-        focusButton.disabled = !selection.selected;
+        focusButton.disabled = !selection.hasSelection;
         running = false;
         result.phase = 'verified';
     }
@@ -318,7 +317,7 @@ async function start() {
         },
     });
     function focusSelected() {
-        if (!enabled() || running || !selection.selected) return;
+        if (!enabled() || running || !selection.hasSelection) return;
         stop();
         current = 'focus';
         refresh().catch(fail);

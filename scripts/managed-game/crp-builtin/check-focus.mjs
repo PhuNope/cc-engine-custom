@@ -25,14 +25,17 @@ export async function checkFocus({ send, evaluate, next, clickAt, resize, cx, cy
         assert.ok(Math.abs(box.y + box.height / 2 - height / 2) < 1);
         assert.ok(box.left > 0 && box.right < width && box.top > top && box.bottom < bottom);
         const usable = 2 * Math.min(height / 2 - top, bottom - height / 2);
-        assert.ok(box.height > 0.65 * usable && box.height <= 0.91 * usable);
+        const coverage = Math.max(box.width / width, box.height / usable);
+        assert.ok(coverage > 0.65 && coverage <= 0.91);
+        const outlined = await evaluate('Array.from(document.querySelectorAll("#outline polygon"), p => p.dataset.owner)');
+        assert.deepEqual(outlined.sort(), owner.split(',').sort());
     }
 
     assert.equal(await evaluate('document.querySelector("#focus").disabled'), true);
     await clickAt(cx - 7 * cy / fit.height, cy, 'Left');
     await button('[data-mode=center]');
     await next('center');
-    assert.equal(await evaluate('document.querySelector("#outline").points.length'), 0);
+    assert.equal(await evaluate('document.querySelector("#outline").childElementCount'), 0);
     await key();
     await next('focus');
     await verify('Left');
@@ -45,6 +48,39 @@ export async function checkFocus({ send, evaluate, next, clickAt, resize, cx, cy
     await button('#focus');
     await next('focus', 1520);
     await verify('Center');
+    await button('[data-mode=reset]');
+    await next('reset', 1520);
+    assert.equal(await evaluate('document.querySelector("#selection").dataset.owner'), '');
+    assert.equal(await evaluate('document.querySelector("#focus").disabled'), true);
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+
+    // Pick in reverse order. Both side models use the same geometry and material.
+    const unit = cy / fit.height;
+    await clickAt(cx + 7 * unit, cy, 'Right');
+    await clickAt(cx - 7 * unit, cy, 'Left,Right', true);
+    await clickAt(cx + 4 * unit, cy, 'Left,Right', true);
+    await clickAt(cx, cy, 'Left,Center,Right', true);
+    await clickAt(cx, cy, 'Left,Right', true);
+    await button('[data-mode=center]');
+    await next('center');
+    assert.equal(await evaluate('document.querySelector("#outline").childElementCount'), 0);
+    assert.equal(await evaluate('document.querySelector("#selection").dataset.owner'), 'Left,Right');
+    await key();
+    await next('focus');
+    await verify('Left,Right');
+    await resize(480, 760, 2);
+    await next('focus', 1520);
+    await verify('Left,Right');
+
+    // Union of different-size boxes must frame the extents, not average the origins.
+    await button('[data-mode=reset]');
+    const portrait = await next('reset', 1520);
+    await clickAt(240, 380, 'Center');
+    await clickAt(240 - 7 * 380 / portrait.height, 380, 'Left,Center', true);
+    await button('#focus');
+    await next('focus', 1520);
+    await verify('Left,Center');
     await button('[data-mode=reset]');
     await next('reset', 1520);
     assert.equal(await evaluate('document.querySelector("#selection").dataset.owner'), '');

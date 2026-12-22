@@ -173,3 +173,7 @@ Click a visible crystal in **Pan và Zoom** to select it in the [frustum viewer]
 ## CRP2o · Frame selection
 
 Select a crystal in the [frustum viewer](SHARED_FRUSTUM.md) and press F or click **Căn giữa**. Resize keeps the selected model centered until manual navigation resumes.
+
+## CRP2p · Multi-selection
+
+In the [frustum viewer](SHARED_FRUSTUM.md), Shift-click to add or remove crystals. Press F to fit the entire selection, including owners outside the current view. A plain background click clears the group.
