@@ -22,6 +22,11 @@ try {
     const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
     const all = ['Center', 'Left', 'Right'], pair = ['Center', 'Left'];
     const expected = [
+        ['fit', all, blue, jade, blue],
+        ['wide', all, blue, jade, blue],
+        ['sides', all, blue, jade, blue],
+        ['center', ['Center'], clear, jade, clear],
+        ['reset', all, blue, jade, blue],
         ['origin', all, blue, jade, blue],
         ['clip', all, blue, jade, blue, clear],
         ['pair', ['Center', 'Right'], jade, blue, clear],
@@ -47,6 +52,16 @@ try {
         assert.equal(sample.triangles, 17 * owners.length);
         assert.deepEqual(sample.pixels, pixels);
     }
+    // A 7.2-unit horizontal section occupies 7.2 / (2 * orthoHeight)
+    // of the drawing buffer height, independent of the viewport aspect.
+    const [fit, wide, sides, center, reset] = result.frames.slice(0, 5).map(f => f.zoom);
+    for (const { span, height, bufferHeight } of [fit, wide, sides, center, reset]) {
+        assert.ok(Number.isInteger(span) && span > 0);
+        assert.ok(Math.abs(span - 3.6 * bufferHeight / height) <= 2);
+    }
+    assert.ok(Math.abs(wide.height / fit.height - 1.5) < 1e-5);
+    assert.ok(wide.span < fit.span && fit.span < sides.span && sides.span < center.span);
+    assert.deepEqual(reset, fit);
     console.log(JSON.stringify(result.frames));
 } finally {
     await rm(profile, { recursive: true, force: true });

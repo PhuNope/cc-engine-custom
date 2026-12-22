@@ -149,3 +149,7 @@ independently. The separate ALWAYS control must expose the far surface.
 ## CRP2i · Camera movement
 
 The [frustum viewer](SHARED_FRUSTUM.md) defaults to Camera movement. Switch to object movement to repeat CRP2h. Both modes share the same staged game and live resource checks.
+
+## CRP2j · Orthographic zoom
+
+The [shared frustum viewer](SHARED_FRUSTUM.md) starts in zoom mode and displays the center crystal width in framebuffer pixels. The paired check also exercises the two earlier movement modes.

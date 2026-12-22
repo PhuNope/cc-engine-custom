@@ -25,6 +25,39 @@ function checkOwner(cc, gl, renderer, initial) {
     }
 }
 
+function zoomPose(mode, fit) {
+    const all = { limit: fit, visible: names, offsets: [-7, 0, 7], expected: [blue, jade, blue] };
+    switch (mode) {
+    case 'fit':
+    case 'reset':
+        return { ...all, message: 'Camera và ba tinh thể đứng yên. Chọn mức zoom bên dưới.' };
+    case 'wide':
+        return { ...all, limit: fit * 1.5, message: 'Vùng nhìn rộng hơn 50%. Tinh thể còn hai phần ba chiều rộng.' };
+    case 'sides':
+        return { limit: 6.5, visible: names, offsets: [-6.1, 0, 6.1], expected: [blue, jade, blue],
+            message: 'Hai tinh thể ở mép vẫn được vẽ dù tâm đã ra ngoài.' };
+    case 'center':
+        return { limit: 4, visible: ['Center'], offsets: [-3.8, 0, 3.8], expected: [clear, jade, clear],
+            message: 'Hai tinh thể ngoài khung đã được loại khỏi hàng đợi vẽ.' };
+    default: throw Error('Unknown zoom pose: ' + mode);
+    }
+}
+
+// At y = 0 the center crystal spans x = −3.6 to +3.6. Scan its contiguous
+// silhouette rather than including the two disconnected blue crystals.
+function measureZoom(gl, limit, height) {
+    const width = gl.drawingBufferWidth;
+    const row = new Uint8Array(width * 4);
+    gl.readPixels(0, gl.drawingBufferHeight >> 1, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+    const occupied = x => clear.some((value, i) => Math.abs(row[4 * x + i] - value) > 1);
+    let left = width >> 1, right = left;
+    while (left > 0 && occupied(left - 1)) left--;
+    while (right < width && occupied(right)) right++;
+    const span = right - left;
+    if (Math.abs(span - 3.6 * width / limit) > 2) throw Error('Unexpected crystal width: ' + span);
+    return { span, height, bufferHeight: gl.drawingBufferHeight };
+}
+
 async function start() {
     const deadline = performance.now() + 15000;
     while (document.body.dataset.gamePhase !== 'scene-active') {
@@ -47,6 +80,7 @@ async function start() {
     }
 
     const transforms = renderers.map(r => r.node.worldMatrix.clone());
+    const cameraTransform = camera.node.worldMatrix.clone();
     const origin = camera.node.position.clone();
 
     // Sample in viewport coordinates independently of the Camera view matrix.
@@ -111,10 +145,11 @@ async function start() {
     async function observe(mode) {
         const aspect = camera.camera.aspect;
         const available = Math.max(64, document.querySelector('footer').getBoundingClientRect().top - innerHeight / 2 - 12);
-        camera.orthoHeight = Math.max(10, 11 / aspect, 3 * innerHeight / available);
-        const limit = camera.orthoHeight * aspect;
-        const pan = target.value === 'camera';
-        const pose = pan ? moveCamera(mode, limit) : moveObjects(mode, limit);
+        const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
+        const pan = target.value === 'camera', zooming = target.value === 'zoom';
+        const pose = zooming ? zoomPose(mode, fit) : pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
+        const limit = pose.limit ?? fit;
+        camera.orthoHeight = limit / aspect;
         const { visible, offsets, expected, message } = pose;
         const count = visible.length;
         const submitted = [];
@@ -123,10 +158,13 @@ async function start() {
             await new Promise((resolve, reject) => director.once(Director.EVENT_AFTER_RENDER, () => {
                 try {
                     const { numDrawCalls: draws, numTris: triangles } = device.queue;
-                    if (pan && (Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001 ||
+                    if ((pan && Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001) ||
+                        (zooming && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
+                        ((pan || zooming) &&
                         renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, transforms[i])))) {
                         throw Error('Camera or stationary transform mismatch: ' + mode);
                     }
+                    const zoom = zooming ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
                     const pixels = offsets.map(offset => pixel(offset, limit));
                     if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 readback failed');
                     if (draws !== count || triangles !== 17 * count ||
@@ -139,12 +177,13 @@ async function start() {
                         }
                     });
                     renderers.forEach((r, i) => checkOwner(cc, gl, r, initial[i]));
-                    result.frames.push({ mode, frame: director.getTotalFrames(), submitted, draws, triangles, pixels });
+                    result.frames.push({ mode, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
-                    status.textContent = message;
+                    if (zoom) document.querySelector('#width').textContent = zoom.span + ' px';
+                    status.textContent = zoom ? message + ' · orthoHeight ' + zoom.height.toFixed(2) : message;
                     buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
                     resolve();
                 } catch (error) { reject(error); }
@@ -154,10 +193,12 @@ async function start() {
 
     function selectGroup(group) {
         target.value = group;
-        document.querySelector('#camera').hidden = group !== 'camera';
-        document.querySelector('#objects').hidden = group !== 'objects';
-        if (group === 'objects') camera.node.setPosition(origin);
-        else renderers.forEach((r, i) => r.node.setPosition((i - 1) * 7, 0, 0));
+        for (const id of ['zoom', 'camera', 'objects']) {
+            document.getElementById(id).hidden = id !== group;
+        }
+        document.querySelector('#measure').hidden = group !== 'zoom';
+        if (group !== 'camera') camera.node.setPosition(origin);
+        if (group !== 'objects') renderers.forEach((r, i) => r.node.setPosition((i - 1) * 7, 0, 0));
     }
 
     if (document.documentElement.hasAttribute('data-verify')) {
@@ -169,7 +210,7 @@ async function start() {
         return;
     }
     // Serialize resize and button events so only one observer wraps a draw.
-    let current = 'origin', running = false, pending = false;
+    let current = 'fit', running = false, pending = false;
     async function refresh() {
         if (running) { pending = true; return; }
         running = true;
@@ -187,7 +228,7 @@ async function start() {
     }
     target.onchange = () => {
         selectGroup(target.value);
-        current = target.value === 'camera' ? 'origin' : 'home';
+        current = document.getElementById(target.value).querySelector('button').dataset.mode;
         refresh().catch(fail);
     };
     buttons.forEach(b => { b.onclick = () => { current = b.dataset.mode; refresh().catch(fail); }; });
