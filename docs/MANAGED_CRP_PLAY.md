@@ -145,3 +145,7 @@ independently. The separate ALWAYS control must expose the far surface.
 ## CRP2h · Shared frustum
 
 [Run the paired test or export the viewer](SHARED_FRUSTUM.md) to check partial visibility, complete culling and re-entry with live shared resources.
+
+## CRP2i · Camera movement
+
+The [frustum viewer](SHARED_FRUSTUM.md) defaults to Camera movement. Switch to object movement to repeat CRP2h. Both modes share the same staged game and live resource checks.

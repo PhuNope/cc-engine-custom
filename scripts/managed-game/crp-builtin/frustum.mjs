@@ -3,6 +3,7 @@ import { traceDraws } from './trace-draws.mjs';
 const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
 const status = document.querySelector('#status');
 const buttons = [...document.querySelectorAll('[data-mode]')];
+const target = document.querySelector('#target');
 const names = ['Left', 'Center', 'Right'];
 const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
 
@@ -45,11 +46,66 @@ async function start() {
         throw Error('Expected three owners, one Mesh and two Materials');
     }
 
-    function pixel(x) {
-        const p = camera.camera.worldToScreen(new cc.Vec3(), new cc.Vec3(x, 0, 0));
+    const transforms = renderers.map(r => r.node.worldMatrix.clone());
+    const origin = camera.node.position.clone();
+
+    // Sample in viewport coordinates independently of the Camera view matrix.
+    function pixel(offset, limit) {
+        const u = (1 + offset / limit) / 2;
+        if (!(u >= 0 && u < 1)) throw Error('Probe outside viewport');
         const rgba = new Uint8Array(4);
-        gl.readPixels(Math.floor(p.x), Math.floor(p.y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        gl.readPixels(Math.floor(u * gl.drawingBufferWidth), gl.drawingBufferHeight >> 1,
+            1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
         return [...rgba.slice(0, 3)];
+    }
+
+    function moveObjects(mode, limit) {
+        const empty = mode === 'empty', edge = mode === 'edge';
+        const home = mode === 'home' || mode === 'back';
+
+        // Only transforms change. The edge case puts the origin beyond the right plane.
+        const x = edge ? limit + 0.5 : mode === 'outside' ? limit + 6 : 7;
+        const z = mode === 'behind' ? 104 : mode === 'far' ? -920 : 0;
+        renderers[0].node.setPosition(empty ? -limit - 6 : -7, 0, 0);
+        renderers[1].node.setPosition(empty ? limit + 14 : 0, 0, 0);
+        renderers[2].node.setPosition(empty ? limit + 6 : x, 0, z);
+        return {
+            visible: empty ? [] : home || edge ? names : names.slice(0, 2),
+            offsets: [-7, 0, 7, limit - 0.4],
+            expected: [empty ? clear : blue, empty ? clear : jade, home ? blue : clear, edge ? blue : clear],
+            message: empty ? 'Cả ba vật thể nằm ngoài vùng nhìn.' :
+                        edge ? 'Tâm đã ra ngoài, phần còn trong khung vẫn được vẽ.' :
+                        home ? 'Ba vật thể dùng chung một Mesh. Chọn vị trí cho vật thể bên phải.' :
+                        'Camera bỏ qua vật thể bên phải. Hai vật thể còn lại vẫn được vẽ.',
+        };
+    }
+
+    function moveCamera(mode, limit) {
+        // Define each view by its left boundary. At clip, Left's origin is
+        // already outside but its right facet must still reach the framebuffer.
+        const min = { origin: -limit, clip: -6.5, pair: -3.5, right: 4.5,
+            away: 13, left: -4.5 - 2 * limit, return: -limit }[mode];
+        const x = min + limit;
+        camera.node.setPosition(x, origin.y, origin.z);
+        const view = (visible, offsets, expected, message) => ({ x, visible, offsets, expected, message });
+        switch (mode) {
+        case 'clip':
+            return view(names, [0.4 - limit, -x, 7 - x, limit - 1], [blue, jade, blue, clear],
+                'Tâm tinh thể trái đã ra ngoài. Phần còn lại vẫn được vẽ.');
+        case 'pair':
+            return view(['Center', 'Right'], [-x, 7 - x, limit - 1], [jade, blue, clear],
+                'Camera dịch sang phải. Tinh thể bên trái đã ra khỏi khung.');
+        case 'right':
+            return view(['Right'], [7 - x, 0, limit - 1], [blue, clear, clear], 'Chỉ còn tinh thể bên phải.');
+        case 'away':
+            return view([], [1 - limit, 0, limit - 1], [clear, clear, clear], 'Cả ba tinh thể đều ngoài khung.');
+        case 'left':
+            return view(['Left'], [1 - limit, 0, -7 - x], [clear, clear, blue], 'Chỉ còn tinh thể bên trái.');
+        case 'origin':
+        case 'return':
+            return view(names, [-7, 0, 7], [blue, jade, blue], 'Ba tinh thể đứng yên. Chọn vị trí Camera bên dưới.');
+        default: throw Error('Unknown camera pose: ' + mode);
+        }
     }
 
     async function observe(mode) {
@@ -57,26 +113,24 @@ async function start() {
         const available = Math.max(64, document.querySelector('footer').getBoundingClientRect().top - innerHeight / 2 - 12);
         camera.orthoHeight = Math.max(10, 11 / aspect, 3 * innerHeight / available);
         const limit = camera.orthoHeight * aspect;
-        const empty = mode === 'empty', edge = mode === 'edge';
-        const home = mode === 'home' || mode === 'back';
-        const count = empty ? 0 : home || edge ? 3 : 2;
-        // Only transforms change. The edge case puts the origin beyond the right plane.
-        const x = edge ? limit + 0.5 : mode === 'outside' ? limit + 6 : 7;
-        const z = mode === 'behind' ? 104 : mode === 'far' ? -920 : 0;
-        renderers[0].node.setPosition(empty ? -limit - 6 : -7, 0, 0);
-        renderers[1].node.setPosition(empty ? limit + 14 : 0, 0, 0);
-        renderers[2].node.setPosition(empty ? limit + 6 : x, 0, z);
+        const pan = target.value === 'camera';
+        const pose = pan ? moveCamera(mode, limit) : moveObjects(mode, limit);
+        const { visible, offsets, expected, message } = pose;
+        const count = visible.length;
         const submitted = [];
         const restore = traceDraws(device.commandBuffer, owners, submitted);
         try {
             await new Promise((resolve, reject) => director.once(Director.EVENT_AFTER_RENDER, () => {
                 try {
                     const { numDrawCalls: draws, numTris: triangles } = device.queue;
-                    const pixels = [-7, 0, 7, limit - 0.4].map(pixel);
-                    const expected = [empty ? clear : blue, empty ? clear : jade, home ? blue : clear, edge ? blue : clear];
+                    if (pan && (Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001 ||
+                        renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, transforms[i])))) {
+                        throw Error('Camera or stationary transform mismatch: ' + mode);
+                    }
+                    const pixels = offsets.map(offset => pixel(offset, limit));
                     if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 readback failed');
                     if (draws !== count || triangles !== 17 * count ||
-                        submitted.sort().join() !== names.slice(0, count).sort().join()) {
+                        submitted.sort().join() !== [...visible].sort().join()) {
                         throw Error(mode + ' submissions: ' + submitted + ' / ' + draws + ' / ' + triangles);
                     }
                     pixels.forEach((rgb, i) => {
@@ -90,10 +144,7 @@ async function start() {
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
-                    status.textContent = empty ? 'Cả ba vật thể nằm ngoài vùng nhìn.' :
-                        edge ? 'Tâm đã ra ngoài, phần còn trong khung vẫn được vẽ.' :
-                        home ? 'Ba vật thể dùng chung một Mesh. Chọn vị trí cho vật thể bên phải.' :
-                        'Camera bỏ qua vật thể bên phải. Hai vật thể còn lại vẫn được vẽ.';
+                    status.textContent = message;
                     buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
                     resolve();
                 } catch (error) { reject(error); }
@@ -101,26 +152,44 @@ async function start() {
         } finally { restore(); }
     }
 
+    function selectGroup(group) {
+        target.value = group;
+        document.querySelector('#camera').hidden = group !== 'camera';
+        document.querySelector('#objects').hidden = group !== 'objects';
+        if (group === 'objects') camera.node.setPosition(origin);
+        else renderers.forEach((r, i) => r.node.setPosition((i - 1) * 7, 0, 0));
+    }
+
     if (document.documentElement.hasAttribute('data-verify')) {
-        for (const button of buttons) await observe(button.dataset.mode);
+        for (const button of buttons) {
+            if (target.value !== button.parentElement.id) selectGroup(button.parentElement.id);
+            await observe(button.dataset.mode);
+        }
         result.phase = 'verified';
         return;
     }
     // Serialize resize and button events so only one observer wraps a draw.
-    let current = 'home', running = false, pending = false;
+    let current = 'origin', running = false, pending = false;
     async function refresh() {
         if (running) { pending = true; return; }
         running = true;
         result.phase = 'loading';
+        target.disabled = running;
         buttons.forEach(b => { b.disabled = true; });
         do {
             pending = false;
             await observe(current);
         } while (pending);
         buttons.forEach(b => { b.disabled = false; });
+        target.disabled = false;
         running = false;
         result.phase = 'verified';
     }
+    target.onchange = () => {
+        selectGroup(target.value);
+        current = target.value === 'camera' ? 'origin' : 'home';
+        refresh().catch(fail);
+    };
     buttons.forEach(b => { b.onclick = () => { current = b.dataset.mode; refresh().catch(fail); }; });
     addEventListener('resize', () => requestAnimationFrame(() => refresh().catch(fail)));
     await refresh();

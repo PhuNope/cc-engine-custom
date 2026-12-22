@@ -22,6 +22,13 @@ try {
     const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
     const all = ['Center', 'Left', 'Right'], pair = ['Center', 'Left'];
     const expected = [
+        ['origin', all, blue, jade, blue],
+        ['clip', all, blue, jade, blue, clear],
+        ['pair', ['Center', 'Right'], jade, blue, clear],
+        ['right', ['Right'], blue, clear, clear],
+        ['away', [], clear, clear, clear],
+        ['left', ['Left'], clear, clear, blue],
+        ['return', all, blue, jade, blue],
         ['home', all, blue, jade, blue, clear],
         ['edge', all, blue, jade, clear, blue],
         ['outside', pair, blue, jade, clear, clear],

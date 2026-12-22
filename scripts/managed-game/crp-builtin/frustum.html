@@ -15,7 +15,7 @@
   dl { display:flex; justify-content:center; gap:clamp(12px,4vw,54px); margin:6px 0 16px }
   dt { color:#b4c9e5; font-size:13px }
   dd { font-weight:650; margin:4px 0 0; font-variant-numeric:tabular-nums }
-  [data-owner="Jade"] { color:#6af5cb } [data-owner="Blue"] { color:#91baff }
+  select { background:#142742; color:#76e7cd; border:1px solid #4a6384; border-radius:8px; padding:7px; font:inherit }
   button { border-radius:10px; padding:12px 16px; border:1px solid #4a6384; background:#1c3252;
     margin:3px; color:white; font:600 15px system-ui; cursor:pointer }
   button[aria-pressed=true] { background:#76e7cd; border-color:#76e7cd; color:#0e1a2e }
@@ -25,7 +25,7 @@
   @media(max-height:540px) { main { padding:1vh 6px } h1, p { display:none } dl { margin:0 0 4px } button { padding:6px 10px } }
 </style>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2h &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2i &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
 <footer>
 <dl aria-live="polite">
@@ -33,6 +33,20 @@
 <div><dt>Tam giác</dt><dd id="triangles">…</dd></div>
 <div><dt>Mesh và buffer</dt><dd id="resources">…</dd></div>
 </dl>
+<select id="target" aria-label="Đối tượng di chuyển" disabled>
+<option value="camera">Di chuyển Camera</option>
+<option value="objects">Di chuyển vật thể</option>
+</select>
+<div id="camera">
+<button data-mode="origin" disabled>Toàn cảnh</button>
+<button data-mode="clip" disabled>Sát mép</button>
+<button data-mode="pair" disabled>Giữa và phải</button>
+<button data-mode="right" disabled>Chỉ phải</button>
+<button data-mode="away" disabled>Ra ngoài</button>
+<button data-mode="left" disabled>Chỉ trái</button>
+<button data-mode="return" disabled>Quay về</button>
+</div>
+<div id="objects" hidden>
 <button data-mode="home" disabled>Trong khung</button>
 <button data-mode="edge" disabled>Sát mép</button>
 <button data-mode="outside" disabled>Ngoài khung</button>
@@ -40,6 +54,7 @@
 <button data-mode="far" disabled>Quá xa</button>
 <button data-mode="empty" disabled>Ẩn cả ba</button>
 <button data-mode="back" disabled>Quay lại</button>
+</div>
 </footer>
 </main>
 <div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div>
