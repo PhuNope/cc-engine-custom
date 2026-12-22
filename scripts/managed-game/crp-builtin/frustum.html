@@ -5,7 +5,7 @@
 <title>Cocos Rust · Vùng nhìn của Camera</title>
 <link rel="icon" href="data:,">
 <style>
-  #GameCanvas { touch-action:none }
+  #GameCanvas { touch-action:none; display:block; width:100vw; height:100vh }
   #GameCanvas[data-pan] { cursor:grab }
   #GameCanvas[data-dragging] { cursor:grabbing }
   body { margin:0; color:#f4f8ff; background:#0e1a2e; font:15px system-ui,sans-serif }
@@ -29,7 +29,7 @@
   @media(max-height:540px) { main { padding:1vh 6px } h1, p { display:none } dl { margin:0 0 4px } button { padding:6px 10px } }
 </style>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2l &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2m &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
 <footer>
 <dl aria-live="polite">
@@ -44,7 +44,7 @@
 <option value="objects">Di chuyển vật thể</option>
 </select>
 <div id="zoom">
-<div style="color:#b4c9e5;margin:5px 0;font-size:13px">Kéo để di chuyển · Lăn chuột để zoom</div>
+<div style="color:#b4c9e5;margin:5px 0;font-size:13px">Kéo để di chuyển · Lăn để zoom tại con trỏ</div>
 <button data-mode="fit" disabled>Toàn cảnh</button>
 <button data-mode="wide" disabled>Thu nhỏ</button>
 <button data-mode="sides" disabled>Sát hai mép</button>

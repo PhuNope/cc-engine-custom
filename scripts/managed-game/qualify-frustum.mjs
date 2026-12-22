@@ -66,7 +66,11 @@ try {
     const interactive = await frustumFiles(pathToFileURL(assetsPath + sep));
     const wheel = await inspect(interactive, join(profile, 'wheel'), 'globalThis.frustumCheck ?? null', checkWheel);
     assert.equal(wheel.phase, 'verified', wheel.error);
-    assert.deepEqual(wheel.draws, [3, 3, 1, 1, 3, 3, 3, 3, 1, 2, 3, 3, 3]);
+    assert.deepEqual(wheel.draws, [
+        3, 3, 1, 1, 3, 3, 3, 3, // wheel and resize
+        1, 2, 3, 3, 3,          // pointer capture
+        3, 3, 2, 3, 3, 3,       // high-DPI cursor anchor
+    ]);
     console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {
     await rm(profile, { recursive: true, force: true });

@@ -156,8 +156,12 @@ The [shared frustum viewer](SHARED_FRUSTUM.md) starts in zoom mode and displays 
 
 ## CRP2k · Wheel zoom
 
-Scroll over the [frustum viewer](SHARED_FRUSTUM.md) in Zoom Camera mode. The paired test drives wheel input and resizes the viewport before checking reset.
+Scroll over the [frustum viewer](SHARED_FRUSTUM.md) in **Pan và Zoom** mode. The paired test drives wheel input and resizes the viewport before checking reset.
 
 ## CRP2l · Drag and wheel
 
 Use **Pan và Zoom** in the [frustum viewer](SHARED_FRUSTUM.md) to drag on both axes and zoom while holding the primary button. **Khôi phục** restores the fitted view.
+
+## CRP2m · Zoom at the pointer
+
+The [frustum viewer](SHARED_FRUSTUM.md) keeps the world point under the wheel cursor fixed. Its CSS viewport size is independent of framebuffer resolution. The paired check verifies the same blue facet at DPR 2.

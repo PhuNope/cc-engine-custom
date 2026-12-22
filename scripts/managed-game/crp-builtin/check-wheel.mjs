@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import png from 'pngjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Exercise the interactive page with Chromium input, including a real viewport
@@ -38,8 +39,8 @@ export async function checkWheel(send, initial, deadline) {
     assert.ok(step.span > fit.span);
     const close = await wheel(-8000);
     assert.deepEqual(last.submitted, ['Center']);
-    const resize = (width, height) => send('Emulation.setDeviceMetricsOverride',
-        { width, height, deviceScaleFactor: 1, mobile: false });
+    const resize = (width, height, deviceScaleFactor = 1) => send('Emulation.setDeviceMetricsOverride',
+        { width, height, deviceScaleFactor, mobile: false });
     await resize(480, 760);
     const portrait = await next('wheel', 760);
     assert.ok(Math.abs(portrait.span - 480 * 0.9) <= 2);
@@ -68,7 +69,7 @@ export async function checkWheel(send, initial, deadline) {
     assert.ok(Math.abs(moved.x - 2) < 0.02 && Math.abs(moved.y - 80 / cx) < 0.02);
     assert.deepEqual(last.submitted, ['Center', 'Right']);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: 600 });
-    await next('drag');
+    await next('anchor');
     assert.equal(last.view.x, moved.x);
     assert.equal(last.view.y, moved.y);
     assert.ok(Math.abs(last.view.limit - 4 * Math.E) < 0.001);
@@ -85,5 +86,43 @@ export async function checkWheel(send, initial, deadline) {
     assert.equal(await evaluate('document.querySelector("#GameCanvas").hasAttribute("data-dragging")'), false);
     await evaluate('document.querySelector("[data-mode=reset]").click()');
     assert.deepEqual(await next('reset'), fit);
+    // The side crystal is outside a centered close-up. It must remain
+    // blue at the same physical pixel when zooming into its front facet.
+    const width = 480, height = 760;
+    await resize(width, height, 2);
+    await next('reset', height * 2);
+    const box = await evaluate('document.querySelector("#GameCanvas").getBoundingClientRect().toJSON()');
+    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, width, height]);
+    const halfWidth = width / 2, halfHeight = height / 2;
+    const x = Math.round(halfWidth * 1.94), y = Math.round(halfHeight - halfWidth * 0.04);
+    async function checkFacet() {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        const image = png.PNG.sync.read(Buffer.from(data, 'base64'));
+        const col = Math.floor(x * image.width / (2 * halfWidth));
+        const row = Math.floor(y * image.height / (2 * halfHeight));
+        const offset = (row * image.width + col) * 4;
+        assert.deepEqual([...image.data.subarray(offset, offset + 3)], [54, 113, 182]);
+    }
+    await evaluate('document.querySelector("[data-mode=sides]").click()');
+    await next('sides');
+    await checkFacet();
+    // CDP dispatches wheel deltas in device pixels. At DPR 2 the page gets ±240.
+    for (const deltaY of [-480, 480]) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+        await next('anchor');
+        const { limit, x: cameraX, y: cameraY } = last.view;
+        const expectedLimit = deltaY < 0 ? 6.5 * Math.exp(-0.4) : 6.5;
+        assert.ok(Math.abs(limit - expectedLimit) < 1e-4);
+        // Reproject the original world point into the new viewport.
+        const worldX = (x - halfWidth) * 6.5 / halfWidth, worldY = (halfHeight - y) * 6.5 / halfWidth;
+        assert.ok(Math.abs(halfWidth + (worldX - cameraX) * halfWidth / limit - x) < 0.01);
+        assert.ok(Math.abs(halfHeight - (worldY - cameraY) * halfWidth / limit - y) < 0.01);
+        assert.deepEqual(last.submitted, deltaY < 0 ? ['Center', 'Right'] : ['Center', 'Left', 'Right']);
+        await checkFacet();
+    }
+    await evaluate('document.querySelector("[data-mode=reset]").click()');
+    await next('reset', height * 2);
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
     return { phase: 'verified', draws, close, portrait, wide };
 }

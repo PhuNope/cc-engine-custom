@@ -15,3 +15,13 @@ export function sideVisibility(limit) {
     // Each outer crystal has local half width 3.6, scale 0.72 and |x| = 7.
     return limit >= 7 - 3.6 * 0.72;
 }
+
+// At a fixed screen point, camera center + normalized offset * half extent
+// must stay constant. Use CSS coordinates for input and the actual projection
+// aspect for height. Both extents already include the zoom bounds.
+export function anchoredPosition(center, current, next, pointer, rect, aspect) {
+    const dx = 2 * (pointer.clientX - rect.left) / rect.width - 1;
+    const dy = 1 - 2 * (pointer.clientY - rect.top) / rect.height;
+    const change = current - next;
+    return { x: center.x + dx * change, y: center.y + dy * change / aspect };
+}

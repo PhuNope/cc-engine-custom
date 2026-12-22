@@ -1,5 +1,5 @@
 import { bindDrag, panBy } from './drag-pan.mjs';
-import { boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
+import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
 import { traceDraws } from './trace-draws.mjs';
 
 const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
@@ -37,7 +37,7 @@ function zoomPose(mode, fit, extent) {
     }
     case 'fit':
     case 'reset':
-        return { ...all, message: 'Camera và ba tinh thể đứng yên. Chọn mức zoom bên dưới.' };
+        return { ...all, message: 'Đặt con trỏ lên một tinh thể rồi lăn chuột để zoom vào điểm đó.' };
     case 'wide':
         return { ...all, limit: fit * 1.5, message: 'Vùng nhìn rộng hơn 50%. Tinh thể còn hai phần ba chiều rộng.' };
     case 'sides':
@@ -150,7 +150,7 @@ async function start() {
     }
 
     let extent, fitted, position;
-    function dragPose(limit, aspect) {
+    function translatedPose(limit, aspect) {
         const { x, y } = position;
         camera.node.setPosition(x, y, origin.z);
         const height = limit / aspect;
@@ -180,10 +180,10 @@ async function start() {
         const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
         const pan = target.value === 'camera', zooming = target.value === 'zoom';
         fitted = fit;
-        const dragging = mode === 'drag';
+        const translated = mode === 'drag' || mode === 'anchor';
         const bounded = boundedExtent(extent ?? fit, fit);
         let pose;
-        if (dragging) pose = dragPose(bounded, aspect);
+        if (translated) pose = translatedPose(bounded, aspect);
         else if (zooming) pose = zoomPose(mode, fit, bounded);
         else pose = pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
         const limit = pose.limit ?? fit;
@@ -201,14 +201,14 @@ async function start() {
                     if (aspect !== camera.camera.aspect) { resolve(); return; }
                     const { numDrawCalls: draws, numTris: triangles } = device.queue;
                     if ((pan && Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001) ||
-                        (dragging && (Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001 ||
+                        (translated && (Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001 ||
                             Math.abs(camera.node.worldPosition.y - pose.y) > 0.0001)) ||
-                        (zooming && !dragging && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
+                        (zooming && !translated && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
                         ((pan || zooming) &&
                         renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, transforms[i])))) {
                         throw Error('Camera or stationary transform mismatch: ' + mode);
                     }
-                    const zoom = zooming && !dragging ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
+                    const zoom = zooming && !translated ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
                     const pixels = offsets.map(offset => pixel(offset, limit, pose.v));
                     if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 readback failed');
                     if (draws !== count || triangles !== 17 * count ||
@@ -221,7 +221,7 @@ async function start() {
                         }
                     });
                     renderers.forEach((r, i) => checkOwner(cc, gl, r, initial[i]));
-                    const view = dragging ? { x: pose.x, y: pose.y, limit } : undefined;
+                    const view = translated ? { x: pose.x, y: pose.y, limit } : undefined;
                     result.frames.push({ mode, view, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     document.querySelector('#draws').textContent = draws;
@@ -291,9 +291,15 @@ async function start() {
         if (!enabled()) return;
         const next = wheelExtent(extent, fitted, event, canvas.clientHeight);
         if (next === extent) return;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         event.preventDefault();
+        const center = anchoredPosition(position ?? origin, extent, next, event, rect, camera.camera.aspect);
+        // Reuse the translated view for off-center input. Only a stationary
+        // camera can use the original center-scanline measurement.
+        if (position || center.x !== origin.x || center.y !== origin.y) position = center;
         extent = next;
-        current = position ? 'drag' : 'wheel';
+        current = position ? 'anchor' : 'wheel';
         refresh().catch(fail);
     }, { passive: false, capture: true });
     target.onchange = () => {
