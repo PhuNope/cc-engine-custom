@@ -153,3 +153,7 @@ The [frustum viewer](SHARED_FRUSTUM.md) defaults to Camera movement. Switch to o
 ## CRP2j · Orthographic zoom
 
 The [shared frustum viewer](SHARED_FRUSTUM.md) starts in zoom mode and displays the center crystal width in framebuffer pixels. The paired check also exercises the two earlier movement modes.
+
+## CRP2k · Wheel zoom
+
+Scroll over the [frustum viewer](SHARED_FRUSTUM.md) in Zoom Camera mode. The paired test drives wheel input and resizes the viewport before checking reset.

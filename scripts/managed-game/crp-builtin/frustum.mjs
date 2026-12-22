@@ -1,3 +1,4 @@
+import { boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
 import { traceDraws } from './trace-draws.mjs';
 
 const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
@@ -25,9 +26,14 @@ function checkOwner(cc, gl, renderer, initial) {
     }
 }
 
-function zoomPose(mode, fit) {
+function zoomPose(mode, fit, extent) {
     const all = { limit: fit, visible: names, offsets: [-7, 0, 7], expected: [blue, jade, blue] };
     switch (mode) {
+    case 'wheel': {
+        const visible = sideVisibility(extent) ? names : ['Center'];
+        return { limit: extent, visible, offsets: [-3.8, 0, 3.8], expected: [clear, jade, clear],
+            message: 'Zoom ' + (fit / extent).toFixed(2) + '× · ' + visible.length + ' tinh thể trong khung' };
+    }
     case 'fit':
     case 'reset':
         return { ...all, message: 'Camera và ba tinh thể đứng yên. Chọn mức zoom bên dưới.' };
@@ -142,13 +148,16 @@ async function start() {
         }
     }
 
+    let extent, fitted;
     async function observe(mode) {
         const aspect = camera.camera.aspect;
         const available = Math.max(64, document.querySelector('footer').getBoundingClientRect().top - innerHeight / 2 - 12);
         const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
         const pan = target.value === 'camera', zooming = target.value === 'zoom';
-        const pose = zooming ? zoomPose(mode, fit) : pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
+        fitted = fit;
+        const pose = zooming ? zoomPose(mode, fit, boundedExtent(extent ?? fit, fit)) : pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
         const limit = pose.limit ?? fit;
+        extent = limit;
         camera.orthoHeight = limit / aspect;
         const { visible, offsets, expected, message } = pose;
         const count = visible.length;
@@ -157,6 +166,9 @@ async function start() {
         try {
             await new Promise((resolve, reject) => director.once(Director.EVENT_AFTER_RENDER, () => {
                 try {
+                    // A resize can land between the input and the next render.
+                    // Its scheduled refresh owns the new projection.
+                    if (aspect !== camera.camera.aspect) { resolve(); return; }
                     const { numDrawCalls: draws, numTris: triangles } = device.queue;
                     if ((pan && Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001) ||
                         (zooming && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
@@ -226,6 +238,16 @@ async function start() {
         running = false;
         result.phase = 'verified';
     }
+    const canvas = document.querySelector('#GameCanvas');
+    canvas.addEventListener('wheel', event => {
+        if (target.value !== 'zoom' || result.error || !fitted) return;
+        const next = wheelExtent(extent, fitted, event, canvas.clientHeight);
+        if (next === extent) return;
+        event.preventDefault();
+        extent = next;
+        current = 'wheel';
+        refresh().catch(fail);
+    }, { passive: false, capture: true });
     target.onchange = () => {
         selectGroup(target.value);
         current = document.getElementById(target.value).querySelector('button').dataset.mode;

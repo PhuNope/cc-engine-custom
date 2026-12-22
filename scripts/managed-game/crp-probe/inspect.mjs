@@ -9,7 +9,7 @@ import { stopChromiumChild } from '../child-shutdown.mjs';
 
 const { ChromiumDebugPipe } = pipeModule;
 
-export async function inspect(assets, profile, expression = 'globalThis.crpCameraProbe ?? null') {
+export async function inspect(assets, profile, expression = 'globalThis.crpCameraProbe ?? null', interact) {
     const chrome = process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute COCOS_TEST_CHROME is required');
     const server = createServer((request, response) => {
@@ -42,7 +42,12 @@ export async function inspect(assets, profile, expression = 'globalThis.crpCamer
                 expression, returnByValue: true, silent: true,
             }, sessionId, 4000);
             const value = result.result?.value;
-            if (value?.phase === 'verified' || value?.error) return value;
+            if (value?.error) return value;
+            if (value?.phase === 'verified') {
+                if (!interact) return value;
+                const send = (method, params) => pipe.command(method, params, sessionId, 4000);
+                return await interact(send, value, deadline);
+            }
             await delay(40);
         }
         throw Error('CRP probe did not verify two Camera frames before the deadline');

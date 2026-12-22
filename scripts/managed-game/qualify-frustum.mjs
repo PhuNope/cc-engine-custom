@@ -6,6 +6,7 @@ import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySharedBoot } from './shared-boot.mjs';
 import { frustumFiles } from './crp-builtin/serve-frustum.mjs';
+import { checkWheel } from './crp-builtin/check-wheel.mjs';
 import { inspect } from './crp-probe/inspect.mjs';
 
 assert.equal(process.argv.length, 5);
@@ -17,7 +18,7 @@ await verifySharedBoot(camera);
 const files = await frustumFiles(pathToFileURL(assetsPath + sep), true);
 const profile = await mkdtemp(join(tmpdir(), 'frustum-camera-'));
 try {
-    const result = await inspect(files, profile, 'globalThis.frustumCheck ?? null');
+    const result = await inspect(files, join(profile, 'poses'), 'globalThis.frustumCheck ?? null');
     assert.equal(result.phase, 'verified', result.error);
     const blue = [54, 113, 182], jade = [54, 226, 182], clear = [14, 26, 46];
     const all = ['Center', 'Left', 'Right'], pair = ['Center', 'Left'];
@@ -62,7 +63,11 @@ try {
     assert.ok(Math.abs(wide.height / fit.height - 1.5) < 1e-5);
     assert.ok(wide.span < fit.span && fit.span < sides.span && sides.span < center.span);
     assert.deepEqual(reset, fit);
-    console.log(JSON.stringify(result.frames));
+    const interactive = await frustumFiles(pathToFileURL(assetsPath + sep));
+    const wheel = await inspect(interactive, join(profile, 'wheel'), 'globalThis.frustumCheck ?? null', checkWheel);
+    assert.equal(wheel.phase, 'verified', wheel.error);
+    assert.deepEqual(wheel.draws, [3, 3, 1, 1, 3, 3, 3, 3]);
+    console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {
     await rm(profile, { recursive: true, force: true });
 }
@@ -71,7 +76,7 @@ const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['frustum.html', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));
