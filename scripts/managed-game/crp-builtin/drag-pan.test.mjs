@@ -61,3 +61,33 @@ test('minor jitter still picks, but drag-return, wheel and cancellation never pi
     assert.deepEqual(picks, [12]);
     assert.deepEqual(moves, [4, -4]);
 });
+
+test('Shift drag captures the original corner, never pans, and cancels without committing', () => {
+    const canvas = new EventTarget();
+    Object.assign(canvas, { dataset: {}, setPointerCapture() {}, hasPointerCapture: () => false });
+    const previews = [], commits = [], moves = [], picks = [];
+    bindDrag(canvas, () => true, dx => moves.push(dx), {
+        viewport: canvas, page: canvas, pick: e => picks.push(e.clientX),
+        preview: box => previews.push(box), selectBox: box => commits.push(box),
+    });
+    const emit = (type, x = 30) => canvas.dispatchEvent(Object.assign(new Event(type), {
+        pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: x + 1,
+        shiftKey: type === 'pointerdown', key: 'Escape',
+    }));
+    for (const cancel of ['keydown', 'wheel', 'pointercancel', 'lostpointercapture', 'blur', 'resize']) {
+        emit('pointerdown');
+        emit('pointermove', 8);
+        assert.deepEqual(previews.at(-1), { x: 30, y: 31, endX: 8, endY: 9 });
+        emit(cancel);
+        assert.equal(previews.at(-1), null);
+        emit('pointerup', 8);
+    }
+    emit('pointerdown');
+    emit('pointermove', 20);
+    emit('pointermove', 12);
+    emit('pointerup', 10);
+    assert.deepEqual(commits, [{ x: 30, y: 31, endX: 10, endY: 11 }]);
+    assert.deepEqual(moves, []);
+    assert.deepEqual(picks, []);
+    assert.equal(previews.at(-1), null);
+});

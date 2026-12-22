@@ -177,3 +177,7 @@ Select a crystal in the [frustum viewer](SHARED_FRUSTUM.md) and press F or click
 ## CRP2p · Multi-selection
 
 In the [frustum viewer](SHARED_FRUSTUM.md), Shift-click to add or remove crystals. Press F to fit the entire selection, including owners outside the current view. A plain background click clears the group.
+
+## CRP2q · Rectangle selection
+
+Shift-drag in the [frustum viewer](SHARED_FRUSTUM.md) to preview a group. Release to replace the selection or press Escape to cancel. Plain drag still pans.

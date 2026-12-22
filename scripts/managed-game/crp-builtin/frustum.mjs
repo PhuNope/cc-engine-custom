@@ -41,7 +41,7 @@ function zoomPose(mode, fit, extent) {
     }
     case 'fit':
     case 'reset':
-        return { ...all, message: 'Giữ Shift và nhấp để thêm hoặc bỏ từng tinh thể.' };
+        return { ...all, message: 'Kéo để pan · Lăn để zoom · Shift + kéo để khoanh vùng' };
     case 'wide':
         return { ...all, limit: fit * 1.5, message: 'Vùng nhìn rộng hơn 50%. Tinh thể còn hai phần ba chiều rộng.' };
     case 'sides':
@@ -271,14 +271,20 @@ async function start() {
         return;
     }
     // Serialize resize and button events so only one observer wraps a draw.
-    let current = 'fit', running = false, pending = false, pendingPick;
-    function pick(event) {
-        const changed = selection.pick(event, result.frames.at(-1).submitted);
+    let current = 'fit', running = false, pending = false;
+    const pendingPicks = [];
+    function applyPick(action) {
+        const changed = action();
         if (current === 'focus' && changed) {
             current = 'drag';
             panel.removeAttribute('data-focused');
         }
         focusButton.disabled = !selection.hasSelection;
+    }
+    function requestPick(action) {
+        // Input may arrive before the latest camera projection has rendered.
+        if (running) pendingPicks.push(action);
+        else applyPick(action);
     }
     async function refresh() {
         if (running) { pending = true; return; }
@@ -291,10 +297,7 @@ async function start() {
             pending = false;
             await observe(current);
         } while (pending);
-        if (pendingPick) {
-            pick(pendingPick);
-            pendingPick = undefined;
-        }
+        for (const action of pendingPicks.splice(0)) applyPick(action);
         buttons.forEach(b => { b.disabled = false; });
         target.disabled = false;
         focusButton.disabled = !selection.hasSelection;
@@ -310,11 +313,9 @@ async function start() {
         current = 'drag';
         refresh().catch(fail);
     }, {
-        pick: event => {
-            // A quick release after a wheel event can precede the rendered view.
-            if (running) pendingPick = event;
-            else pick(event);
-        },
+        pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
+        preview: selection.preview,
+        selectBox: corners => requestPick(() => selection.selectBox(corners)),
     });
     function focusSelected() {
         if (!enabled() || running || !selection.hasSelection) return;

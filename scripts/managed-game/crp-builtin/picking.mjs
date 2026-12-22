@@ -1,3 +1,5 @@
+import { cameraBox, intersectsHull } from './marquee.mjs';
+
 // The orthographic Camera emits rays from its near plane. Only consider
 // renderers that actually submitted a draw in the displayed frame.
 export function pickRenderer(cc, camera, renderers, submitted, rect, event) {
@@ -47,7 +49,7 @@ function outline(cc, camera, renderer) {
         }
     }
     points.sort((a, b) => a.x - b.x || a.y - b.y);
-    return [...halfHull(points), ...halfHull(points.reverse())].map(p => p.x + ',' + p.y).join(' ');
+    return [...halfHull(points), ...halfHull(points.reverse())];
 }
 
 // Keep the same set for no-ops so a missed Shift-click preserves framing.
@@ -80,15 +82,34 @@ export function createSelection(cc, camera, renderers, canvas) {
         polygon.dataset.owner = renderer.node.name;
         return [renderer, polygon];
     }));
-    let selected = new Set();
-    function update(submitted) {
-        group.ownerSVGElement.setAttribute('viewBox', '0 0 ' + camera.width + ' ' + camera.height);
+    const marquee = document.querySelector('#marquee');
+    const hulls = new Map();
+    let selected = new Set(), drag;
+
+    function boxFor(corners) {
+        return corners && cameraBox(corners, canvas.getBoundingClientRect(), camera);
+    }
+    function hits(box) {
+        const owners = new Set();
+        for (const [renderer, hull] of hulls) {
+            if (intersectsHull(box, hull)) owners.add(renderer);
+        }
+        return owners;
+    }
+    function paint() {
+        const box = boxFor(drag);
+        const shown = box ? hits(box) : selected;
+        marquee.style.display = box ? '' : 'none';
+        if (box) {
+            marquee.setAttribute('x', box.left);
+            marquee.setAttribute('y', box.top);
+            marquee.setAttribute('width', box.right - box.left);
+            marquee.setAttribute('height', box.bottom - box.top);
+        }
         const names = [];
         for (const [renderer, polygon] of polygons) {
-            const name = renderer.node.name;
-            if (selected.has(renderer)) names.push(name);
-            if (selected.has(renderer) && submitted.includes(name)) {
-                polygon.setAttribute('points', outline(cc, camera, renderer));
+            if (shown.has(renderer)) names.push(renderer.node.name);
+            if (shown.has(renderer) && hulls.has(renderer)) {
                 if (!polygon.parentNode) group.append(polygon);
             } else {
                 polygon.remove();
@@ -96,23 +117,46 @@ export function createSelection(cc, camera, renderers, canvas) {
         }
         const hidden = names.length - group.childElementCount;
         const summary = names.map(name => titles[name]).join(' + ');
+        if (box) {
+            label.textContent = 'Trong khung ' + names.length + ' · Thả để chọn · Esc để hủy';
+            return;
+        }
         label.textContent = names.length
             ? 'Đã chọn ' + names.length + ' · ' + summary + (hidden ? ' · ' + hidden + ' ngoài khung' : '')
             : hint;
         label.dataset.owner = names.join(',');
     }
+    function update(submitted) {
+        group.ownerSVGElement.setAttribute('viewBox', '0 0 ' + camera.width + ' ' + camera.height);
+        // Cache the displayed hulls once per Camera change, not per pointer move.
+        hulls.clear();
+        for (const [renderer, polygon] of polygons) {
+            if (!renderer.enabledInHierarchy || !submitted.includes(renderer.node.name)) continue;
+            const hull = outline(cc, camera, renderer);
+            hulls.set(renderer, hull);
+            polygon.setAttribute('points', hull.map(p => p.x + ',' + p.y).join(' '));
+        }
+        paint();
+    }
+    function commit(next) {
+        if (next.size === selected.size && [...next].every(r => selected.has(r))) return false;
+        selected = next;
+        paint();
+        return true;
+    }
     return {
         get hasSelection() { return selected.size > 0; },
         get bounds() { return combinedBounds(cc, selected); },
         update,
-        clear() { selected.clear(); update([]); },
+        clear() { commit(new Set()); },
+        preview(corners) { drag = corners; paint(); },
+        selectBox(corners) {
+            const box = boxFor(corners);
+            return !!box && commit(hits(box));
+        },
         pick(event, submitted) {
             const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
-            const next = nextSelection(selected, hit, event.shiftKey);
-            if (next === selected) return false;
-            selected = next;
-            update(submitted);
-            return true;
+            return commit(nextSelection(selected, hit, event.shiftKey));
         },
     };
 }
