@@ -1,3 +1,4 @@
+import { checkMove } from './check-move.mjs';
 import { checkMarquee } from './check-marquee.mjs';
 import assert from 'node:assert/strict';
 import png from 'pngjs';
@@ -168,5 +169,7 @@ export async function checkWheel(send, initial, deadline) {
     const focusDraws = draws.splice(startFocus);
     const boxes = await checkMarquee({ send, evaluate, next, mouse, resize, selection, fit });
     const boxDraws = draws.splice(startFocus);
-    return { boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkMove({ send, evaluate, next, mouse, resize, selection, fit });
+    const moveDraws = draws.splice(startFocus);
+    return { moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

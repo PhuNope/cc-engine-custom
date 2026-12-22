@@ -5,6 +5,10 @@
 <title>Cocos Rust · Vùng nhìn của Camera</title>
 <link rel="icon" href="data:,">
 <style>
+  #move { padding:8px 12px; font-size:14px }
+  #GameCanvas[data-move] { cursor:move }
+  main[data-move] #status, main:not([data-move]) #moveHelp { display:none }
+  #GameCanvas[data-dragging="move"] { cursor:move }
   #focus { padding:8px 12px; font-size:14px; border-color:#ffdc89; color:#ffdc89 }
   #focus:disabled { cursor:default; border-color:#4a6384; color:#b4c9e5 }
   kbd { font:600 12px monospace; border:1px solid currentColor; padding:1px 4px; border-radius:4px }
@@ -46,11 +50,17 @@
   button:disabled { opacity:.55 }
   @media(max-width:480px) { button { font-size:14px; padding:10px } dd { font-size:13px } dt { font-size:12px } }
   @media(max-height:540px) { main { padding:1vh 6px } h1, p { display:none } dl { margin:0 0 4px } button { padding:6px 10px } }
+  @media(max-width:480px) {
+    #target { width:115px; font-size:13px }
+    #move, #focus { padding:7px 6px; font-size:13px; margin:2px }
+    #focus kbd { display:none }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g></svg>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2q &nbsp; · &nbsp; WEBGL2</small>
-<h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2r &nbsp; · &nbsp; WEBGL2</small>
+<h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
+<p id="moveHelp">Kéo tinh thể đã chọn để di chuyển nhóm · Esc để hủy</p></header>
 <footer>
 <dl aria-live="polite">
 <div><dt>Draw calls</dt><dd id="draws">…</dd></div>
@@ -63,6 +73,7 @@
 <option value="camera">Di chuyển Camera</option>
 <option value="objects">Di chuyển vật thể</option>
 </select>
+<button id="move" type="button" aria-pressed="false" title="Kéo từ tinh thể đã chọn để di chuyển nhóm. Esc để hủy." disabled>Di chuyển</button>
 <button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa nhóm đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
 <div id="selection" data-owner="" role="status">Shift + kéo để chọn vùng · Shift + nhấp để thêm hoặc bỏ</div>

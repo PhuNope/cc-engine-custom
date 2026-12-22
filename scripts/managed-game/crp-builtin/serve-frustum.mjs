@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { serveFiles } from './serve.mjs';
 
 export function frustumFiles(root, verify = false) {
-    return viewerFiles(root, 'frustum', verify, ['wheel-zoom.mjs', 'drag-pan.mjs', 'marquee.mjs', 'picking.mjs', 'focus-selection.mjs']);
+    return viewerFiles(root, 'frustum', verify, ['wheel-zoom.mjs', 'drag-pan.mjs', 'move-selection.mjs', 'marquee.mjs', 'picking.mjs', 'focus-selection.mjs']);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

@@ -181,3 +181,7 @@ In the [frustum viewer](SHARED_FRUSTUM.md), Shift-click to add or remove crystal
 ## CRP2q · Rectangle selection
 
 Shift-drag in the [frustum viewer](SHARED_FRUSTUM.md) to preview a group. Release to replace the selection or press Escape to cancel. Plain drag still pans.
+
+## CRP2r · Move selection
+
+Select a group in the [frustum viewer](SHARED_FRUSTUM.md), enable **Di chuyển** and drag a selected member. Release to keep the preview positions or press Escape to restore them. **Khôi phục** resets the viewer.

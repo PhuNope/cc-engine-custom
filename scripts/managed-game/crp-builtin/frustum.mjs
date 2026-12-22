@@ -1,3 +1,4 @@
+import { beginTranslation, editedPose } from './move-selection.mjs';
 import { focusView, isFocusKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
@@ -8,6 +9,7 @@ const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
 const status = document.querySelector('#status');
 const buttons = [...document.querySelectorAll('[data-mode]')];
 const target = document.querySelector('#target');
+const moveButton = document.querySelector('#move');
 const focusButton = document.querySelector('#focus');
 const panel = document.querySelector('main');
 const names = ['Left', 'Center', 'Right'];
@@ -90,6 +92,11 @@ async function start() {
         throw Error('Expected three owners, one Mesh and two Materials');
     }
 
+    const home = renderers.map(({ node }) => {
+        const { x, y, z } = node.position;
+        return { x, y, z };
+    });
+    let layout = home, applied = home;
     const transforms = renderers.map(r => r.node.worldMatrix.clone());
     const cameraTransform = camera.node.worldMatrix.clone();
     const origin = camera.node.position.clone();
@@ -153,7 +160,7 @@ async function start() {
         }
     }
 
-    let extent, fitted, position, selection;
+    let extent, fitted, position, selection, focusBounds, compactMove = false;
     function translatedPose(limit, aspect) {
         const { x, y } = position;
         camera.node.setPosition(x, y, origin.z);
@@ -180,30 +187,52 @@ async function start() {
 
     async function observe(mode) {
         const focusing = mode === 'focus';
-        panel.toggleAttribute('data-focused', focusing);
+        panel.toggleAttribute('data-focused', focusing || (mode === 'move' && compactMove));
         const aspect = camera.camera.aspect;
         const bottom = document.querySelector('footer').getBoundingClientRect().top;
         const available = Math.max(64, bottom - innerHeight / 2 - 12);
         const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
         const pan = target.value === 'camera', zooming = target.value === 'zoom';
         fitted = fit;
-        const translated = focusing || mode === 'drag' || mode === 'anchor';
+        // Snapshot the requested layout. Further pointer samples wait for the next draw.
+        const frameLayout = layout;
+        const edited = zooming && frameLayout !== home;
+        if (zooming && applied !== frameLayout) {
+            frameLayout.forEach(({ x, y, z }, i) => renderers[i].node.setPosition(x, y, z));
+            applied = frameLayout;
+        }
+        const translated = edited || focusing || mode === 'drag' || mode === 'anchor' || mode === 'move';
         const bounded = boundedExtent(extent ?? fit, fit);
         let pose;
         if (focusing) {
             const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom,
                 document.querySelector('dl').getBoundingClientRect().bottom);
-            const view = focusView(selection.bounds, innerWidth, innerHeight, top, bottom);
+            const view = focusView(focusBounds, innerWidth, innerHeight, top, bottom);
             position = view.position;
-            pose = translatedPose(view.limit, aspect);
-        } else if (translated) pose = translatedPose(bounded, aspect);
+            pose = { limit: view.limit };
+        } else if (mode === 'move') pose = { limit: extent };
+        else if (mode === 'drag' || mode === 'anchor') pose = { limit: bounded };
         else if (zooming) pose = zoomPose(mode, fit, bounded);
         else pose = pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
         const limit = pose.limit ?? fit;
+        if (translated) {
+            position ??= { x: origin.x, y: origin.y };
+            if (edited) {
+                camera.node.setPosition(position.x, position.y, origin.z);
+                pose = editedPose(frameLayout, names, position, limit, aspect, [blue, jade, blue]);
+                pose.message = 'Kéo để pan · Lăn để zoom · Shift + kéo để khoanh vùng';
+            } else pose = translatedPose(limit, aspect);
+        }
         extent = limit;
         camera.orthoHeight = limit / aspect;
         const { visible, offsets, expected, message } = pose;
         const count = visible.length;
+        const expectedTransforms = edited ? transforms.map((original, i) => {
+            const matrix = original.clone();
+            matrix.m12 = frameLayout[i].x;
+            matrix.m13 = frameLayout[i].y;
+            return matrix;
+        }) : transforms;
         const submitted = [];
         const restore = traceDraws(device.commandBuffer, owners, submitted);
         try {
@@ -218,11 +247,11 @@ async function start() {
                             Math.abs(camera.node.worldPosition.y - pose.y) > 0.0001)) ||
                         (zooming && !translated && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
                         ((pan || zooming) &&
-                        renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, transforms[i])))) {
+                        renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, expectedTransforms[i])))) {
                         throw Error('Camera or stationary transform mismatch: ' + mode);
                     }
                     const zoom = zooming && !translated ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
-                    const pixels = offsets.map(offset => pixel(offset, limit, pose.v));
+                    const pixels = offsets.map((offset, i) => pixel(offset, limit, pose.rows?.[i] ?? pose.v));
                     if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 readback failed');
                     if (draws !== count || triangles !== 17 * count ||
                         submitted.sort().join() !== [...visible].sort().join()) {
@@ -235,7 +264,8 @@ async function start() {
                     });
                     renderers.forEach((r, i) => checkOwner(cc, gl, r, initial[i]));
                     const view = translated ? { x: pose.x, y: pose.y, limit, bufferHeight: gl.drawingBufferHeight } : undefined;
-                    result.frames.push({ mode, view, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
+                    const positions = edited ? renderers.map(r => [r.node.worldPosition.x, r.node.worldPosition.y]) : undefined;
+                    result.frames.push({ mode, view, positions, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     selection?.update(submitted);
                     document.querySelector('#draws').textContent = draws;
@@ -253,7 +283,7 @@ async function start() {
 
     function selectGroup(group) {
         target.value = group;
-        focusButton.hidden = group !== 'zoom';
+        moveButton.hidden = focusButton.hidden = group !== 'zoom';
         for (const id of ['zoom', 'camera', 'objects']) {
             document.getElementById(id).hidden = id !== group;
         }
@@ -273,13 +303,22 @@ async function start() {
     // Serialize resize and button events so only one observer wraps a draw.
     let current = 'fit', running = false, pending = false;
     const pendingPicks = [];
+    function setMove(enabled) {
+        moveButton.setAttribute('aria-pressed', String(enabled));
+        canvas.toggleAttribute('data-move', enabled);
+        panel.toggleAttribute('data-move', enabled);
+    }
+    function syncTools() {
+        moveButton.disabled = focusButton.disabled = !selection.hasSelection;
+        if (!selection.hasSelection) setMove(false);
+    }
     function applyPick(action) {
         const changed = action();
         if (current === 'focus' && changed) {
             current = 'drag';
             panel.removeAttribute('data-focused');
         }
-        focusButton.disabled = !selection.hasSelection;
+        syncTools();
     }
     function requestPick(action) {
         // Input may arrive before the latest camera projection has rendered.
@@ -290,7 +329,7 @@ async function start() {
         if (running) { pending = true; return; }
         running = true;
         result.phase = 'loading';
-        focusButton.disabled = true;
+        moveButton.disabled = focusButton.disabled = true;
         target.disabled = running;
         buttons.forEach(b => { b.disabled = true; });
         do {
@@ -300,7 +339,7 @@ async function start() {
         for (const action of pendingPicks.splice(0)) applyPick(action);
         buttons.forEach(b => { b.disabled = false; });
         target.disabled = false;
-        focusButton.disabled = !selection.hasSelection;
+        syncTools();
         running = false;
         result.phase = 'verified';
     }
@@ -313,16 +352,35 @@ async function start() {
         current = 'drag';
         refresh().catch(fail);
     }, {
+        beginMove(event) {
+            if (!canvas.hasAttribute('data-move')) return null;
+            const indices = selection.moveIndices(event, result.frames.at(-1).submitted);
+            if (!indices.length) return null;
+            const start = layout, previous = current;
+            compactMove = panel.hasAttribute('data-focused');
+            return beginTranslation(start, indices, extent, canvas.getBoundingClientRect().width, next => {
+                layout = next;
+                current = next === start ? previous : 'move';
+                refresh().catch(fail);
+            });
+        },
         pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
         preview: selection.preview,
         selectBox: corners => requestPick(() => selection.selectBox(corners)),
     });
     function focusSelected() {
-        if (!enabled() || running || !selection.hasSelection) return;
+        if (!enabled() || running || !selection.hasSelection || canvas.dataset.dragging === 'move') return;
         stop();
+        // The model bounds still reflect the preview until the next render on rollback.
+        // Keep the fitted bounds for the lifetime of this focus, including resize.
+        focusBounds = selection.bounds;
         current = 'focus';
         refresh().catch(fail);
     }
+    moveButton.onclick = () => {
+        stop();
+        setMove(!canvas.hasAttribute('data-move'));
+    };
     focusButton.onclick = focusSelected;
     window.addEventListener('keydown', event => {
         if (!focusButton.disabled && isFocusKey(event)) {
@@ -354,6 +412,7 @@ async function start() {
     }, { passive: false, capture: true });
     target.onchange = () => {
         resetInput();
+        layout = applied = home;
         selection.clear();
         selectGroup(target.value);
         current = document.getElementById(target.value).querySelector('button').dataset.mode;
@@ -363,7 +422,10 @@ async function start() {
         button.onclick = () => {
             resetInput();
             current = button.dataset.mode;
-            if (current === 'reset') selection.clear();
+            if (current === 'reset') {
+                layout = home;
+                selection.clear();
+            }
             refresh().catch(fail);
         };
     }

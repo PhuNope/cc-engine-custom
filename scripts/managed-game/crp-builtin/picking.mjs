@@ -154,6 +154,11 @@ export function createSelection(cc, camera, renderers, canvas) {
             const box = boxFor(corners);
             return !!box && commit(hits(box));
         },
+        moveIndices(event, submitted) {
+            const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
+            if (!selected.has(hit)) return [];
+            return renderers.flatMap((renderer, index) => selected.has(renderer) ? [index] : []);
+        },
         pick(event, submitted) {
             const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
             return commit(nextSelection(selected, hit, event.shiftKey));

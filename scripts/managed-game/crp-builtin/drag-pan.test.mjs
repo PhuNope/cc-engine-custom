@@ -91,3 +91,36 @@ test('Shift drag captures the original corner, never pans, and cancels without c
     assert.deepEqual(picks, []);
     assert.equal(previews.at(-1), null);
 });
+
+test('a move gesture commits at release, restores on interruption and never steals Shift drag', () => {
+    const canvas = new EventTarget();
+    Object.assign(canvas, { dataset: {}, setPointerCapture() {}, hasPointerCapture: () => false });
+    const events = [];
+    bindDrag(canvas, () => true, () => events.push('pan'), {
+        viewport: canvas, page: canvas, pick: () => events.push('pick'),
+        beginMove: () => ({
+            update: (dx, dy) => events.push([dx, dy]), cancel: () => events.push('restore'),
+        }),
+        preview() {}, selectBox: () => events.push('box'),
+    });
+    const emit = (type, x = 10, shiftKey = false) => canvas.dispatchEvent(Object.assign(new Event(type), {
+        pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: x, shiftKey, key: 'Escape',
+    }));
+    emit('pointerdown');
+    emit('pointermove', 20);
+    emit('pointerup', 30);
+    assert.deepEqual(events.splice(0), [[10, 10], [20, 20]]);
+    for (const type of ['keydown', 'blur', 'wheel', 'pointercancel', 'lostpointercapture', 'resize', 'visibilitychange']) {
+        emit('pointerdown');
+        emit('pointermove', 30);
+        emit(type);
+        emit('pointerup', 40);
+        assert.deepEqual(events.splice(0), [[20, 20], 'restore']);
+    }
+    emit('pointerdown');
+    emit('pointerup', 11);
+    emit('pointerdown', 10, true);
+    emit('pointermove', 40);
+    emit('pointerup', 40);
+    assert.deepEqual(events, ['pick', 'box']);
+});
