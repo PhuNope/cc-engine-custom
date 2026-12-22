@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bindDrag, panBy } from './drag-pan.mjs';
+
+test('pan uses the current CSS width and the latest wheel extent for both axes', () => {
+    const a = panBy({ x: 0, y: 0 }, 50, -25, 4, 400);
+    assert.deepEqual(a, { x: -1, y: -0.5 });
+    assert.deepEqual(panBy(a, -50, 25, 8, 800), { x: 0, y: 0 });
+    assert.deepEqual(panBy(a, -50, 25, 8, 400), { x: 1, y: 0.5 });
+});
+
+test('drag owns one pointer and clears capture on interruption', () => {
+    const canvas = new EventTarget();
+    let owner;
+    canvas.dataset = {};
+    canvas.setPointerCapture = id => { owner = id; };
+    canvas.hasPointerCapture = id => owner === id;
+    canvas.releasePointerCapture = () => { owner = undefined; };
+    const dispatch = (type, pointerId, clientX, buttons = 1) =>
+        canvas.dispatchEvent(Object.assign(new Event(type), {
+            pointerId, isPrimary: true, button: 0, buttons, clientX, clientY: 1,
+        }));
+    const moves = [];
+    bindDrag(canvas, () => true, (dx, dy) => moves.push([dx, dy]), canvas, canvas);
+    for (const reason of ['pointercancel', 'lostpointercapture', 'pointerup', 'blur', 'resize', 'visibilitychange', 'pointermove']) {
+        dispatch('pointerdown', 1, 10);
+        dispatch('pointermove', 2, 20);
+        dispatch('pointerup', 2, 20);
+        dispatch('pointermove', 1, 12);
+        assert.equal(owner, 1);
+        dispatch(reason, 1, 13, 0);
+        assert.equal(owner, undefined);
+        dispatch('pointermove', 1, 20);
+        assert.deepEqual(moves.splice(0), [[2, 0]]);
+    }
+});

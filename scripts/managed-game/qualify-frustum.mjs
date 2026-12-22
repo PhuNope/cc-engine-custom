@@ -66,7 +66,7 @@ try {
     const interactive = await frustumFiles(pathToFileURL(assetsPath + sep));
     const wheel = await inspect(interactive, join(profile, 'wheel'), 'globalThis.frustumCheck ?? null', checkWheel);
     assert.equal(wheel.phase, 'verified', wheel.error);
-    assert.deepEqual(wheel.draws, [3, 3, 1, 1, 3, 3, 3, 3]);
+    assert.deepEqual(wheel.draws, [3, 3, 1, 1, 3, 3, 3, 3, 1, 2, 3, 3, 3]);
     console.log(JSON.stringify({ frames: result.frames, wheel }));
 } finally {
     await rm(profile, { recursive: true, force: true });
@@ -76,7 +76,7 @@ const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));

@@ -53,5 +53,37 @@ export async function checkWheel(send, initial, deadline) {
     await send('Runtime.evaluate', { expression: 'document.querySelector("[data-mode=reset]").click()' });
     assert.deepEqual(await next('reset'), fit);
     assert.ok(close.span > step.span);
+    const mouse = (type, x, y) => send('Input.dispatchMouseEvent', {
+        type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+    });
+    const evaluate = async expression => (await send('Runtime.evaluate', {
+        expression, returnByValue: true, awaitPromise: true,
+    })).result.value;
+    await evaluate('document.querySelector("[data-mode=center]").click()');
+    await next('center');
+    await mouse('mousePressed', cx, cy);
+    await mouse('mouseMoved', cx * 0.5, cy + 20);
+    await next('drag');
+    const moved = last.view;
+    assert.ok(Math.abs(moved.x - 2) < 0.02 && Math.abs(moved.y - 80 / cx) < 0.02);
+    assert.deepEqual(last.submitted, ['Center', 'Right']);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: 600 });
+    await next('drag');
+    assert.equal(last.view.x, moved.x);
+    assert.equal(last.view.y, moved.y);
+    assert.ok(Math.abs(last.view.limit - 4 * Math.E) < 0.001);
+    assert.deepEqual(last.submitted, ['Center', 'Left', 'Right']);
+    await mouse('mouseMoved', cx * 0.75, cy + 20);
+    await next('drag');
+    assert.ok(Math.abs(last.view.x - (2 - Math.E)) < 0.03);
+    const stopped = last.frame;
+    await evaluate('window.dispatchEvent(new Event("blur"))');
+    await mouse('mouseMoved', cx, cy);
+    await mouse('mouseReleased', cx, cy);
+    await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    assert.equal(await evaluate('globalThis.frustumCheck.frames.at(-1).frame'), stopped);
+    assert.equal(await evaluate('document.querySelector("#GameCanvas").hasAttribute("data-dragging")'), false);
+    await evaluate('document.querySelector("[data-mode=reset]").click()');
+    assert.deepEqual(await next('reset'), fit);
     return { phase: 'verified', draws, close, portrait, wide };
 }

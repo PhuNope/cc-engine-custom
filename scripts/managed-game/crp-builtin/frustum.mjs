@@ -1,3 +1,4 @@
+import { bindDrag, panBy } from './drag-pan.mjs';
 import { boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
 import { traceDraws } from './trace-draws.mjs';
 
@@ -90,11 +91,11 @@ async function start() {
     const origin = camera.node.position.clone();
 
     // Sample in viewport coordinates independently of the Camera view matrix.
-    function pixel(offset, limit) {
+    function pixel(offset, limit, v = 0.5) {
         const u = (1 + offset / limit) / 2;
         if (!(u >= 0 && u < 1)) throw Error('Probe outside viewport');
         const rgba = new Uint8Array(4);
-        gl.readPixels(Math.floor(u * gl.drawingBufferWidth), gl.drawingBufferHeight >> 1,
+        gl.readPixels(Math.floor(u * gl.drawingBufferWidth), Math.floor(v * gl.drawingBufferHeight),
             1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
         return [...rgba.slice(0, 3)];
     }
@@ -148,14 +149,43 @@ async function start() {
         }
     }
 
-    let extent, fitted;
+    let extent, fitted, position;
+    function dragPose(limit, aspect) {
+        const { x, y } = position;
+        camera.node.setPosition(x, y, origin.z);
+        const height = limit / aspect;
+        const visible = [], offsets = [], expected = [];
+        // Builtin tests the full AABB, even if only a corner intersects.
+        for (const [i, name] of names.entries()) {
+            const dx = (i - 1) * 7 - x;
+            const scale = i === 1 ? 1 : 0.72;
+            if (Math.abs(dx) > limit + 3.6 * scale || Math.abs(y) > height + 6 * scale) continue;
+            visible.push(name);
+            if (Math.abs(dx) < limit && Math.abs(y) < height) {
+                offsets.push(dx);
+                expected.push(i === 1 ? jade : blue);
+            }
+        }
+        if (!visible.length) {
+            offsets.push(0);
+            expected.push(clear);
+        }
+        return { x, y, limit, visible, offsets, expected, v: visible.length ? (1 - y / height) / 2 : 0.5,
+            message: 'Camera (' + x.toFixed(2) + ', ' + y.toFixed(2) + ') · Zoom ' + (fitted / limit).toFixed(2) + '×' };
+    }
+
     async function observe(mode) {
         const aspect = camera.camera.aspect;
         const available = Math.max(64, document.querySelector('footer').getBoundingClientRect().top - innerHeight / 2 - 12);
         const fit = Math.max(10 * aspect, 11, 3 * innerHeight * aspect / available);
         const pan = target.value === 'camera', zooming = target.value === 'zoom';
         fitted = fit;
-        const pose = zooming ? zoomPose(mode, fit, boundedExtent(extent ?? fit, fit)) : pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
+        const dragging = mode === 'drag';
+        const bounded = boundedExtent(extent ?? fit, fit);
+        let pose;
+        if (dragging) pose = dragPose(bounded, aspect);
+        else if (zooming) pose = zoomPose(mode, fit, bounded);
+        else pose = pan ? moveCamera(mode, fit) : moveObjects(mode, fit);
         const limit = pose.limit ?? fit;
         extent = limit;
         camera.orthoHeight = limit / aspect;
@@ -171,13 +201,15 @@ async function start() {
                     if (aspect !== camera.camera.aspect) { resolve(); return; }
                     const { numDrawCalls: draws, numTris: triangles } = device.queue;
                     if ((pan && Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001) ||
-                        (zooming && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
+                        (dragging && (Math.abs(camera.node.worldPosition.x - pose.x) > 0.0001 ||
+                            Math.abs(camera.node.worldPosition.y - pose.y) > 0.0001)) ||
+                        (zooming && !dragging && !cc.Mat4.equals(camera.node.worldMatrix, cameraTransform)) ||
                         ((pan || zooming) &&
                         renderers.some((r, i) => !cc.Mat4.equals(r.node.worldMatrix, transforms[i])))) {
                         throw Error('Camera or stationary transform mismatch: ' + mode);
                     }
-                    const zoom = zooming ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
-                    const pixels = offsets.map(offset => pixel(offset, limit));
+                    const zoom = zooming && !dragging ? measureZoom(gl, limit, camera.orthoHeight) : undefined;
+                    const pixels = offsets.map(offset => pixel(offset, limit, pose.v));
                     if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 readback failed');
                     if (draws !== count || triangles !== 17 * count ||
                         submitted.sort().join() !== [...visible].sort().join()) {
@@ -189,11 +221,13 @@ async function start() {
                         }
                     });
                     renderers.forEach((r, i) => checkOwner(cc, gl, r, initial[i]));
-                    result.frames.push({ mode, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
+                    const view = dragging ? { x: pose.x, y: pose.y, limit } : undefined;
+                    result.frames.push({ mode, view, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
+                    document.querySelector('#measure').hidden = !zoom;
                     if (zoom) document.querySelector('#width').textContent = zoom.span + ' px';
                     status.textContent = zoom ? message + ' · orthoHeight ' + zoom.height.toFixed(2) : message;
                     buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
@@ -239,21 +273,36 @@ async function start() {
         result.phase = 'verified';
     }
     const canvas = document.querySelector('#GameCanvas');
+    const enabled = () => target.value === 'zoom' && !result.error && !!fitted;
+    canvas.toggleAttribute('data-pan', true);
+    const stop = bindDrag(canvas, enabled, (dx, dy) => {
+        position = panBy(position ?? origin, dx, dy, extent, canvas.getBoundingClientRect().width);
+        current = 'drag';
+        refresh().catch(fail);
+    });
+    function resetInput() {
+        stop();
+        position = undefined;
+        camera.node.setPosition(origin);
+        document.querySelector('#measure').hidden = target.value !== 'zoom';
+        canvas.toggleAttribute('data-pan', target.value === 'zoom');
+    }
     canvas.addEventListener('wheel', event => {
-        if (target.value !== 'zoom' || result.error || !fitted) return;
+        if (!enabled()) return;
         const next = wheelExtent(extent, fitted, event, canvas.clientHeight);
         if (next === extent) return;
         event.preventDefault();
         extent = next;
-        current = 'wheel';
+        current = position ? 'drag' : 'wheel';
         refresh().catch(fail);
     }, { passive: false, capture: true });
     target.onchange = () => {
+        resetInput();
         selectGroup(target.value);
         current = document.getElementById(target.value).querySelector('button').dataset.mode;
         refresh().catch(fail);
     };
-    buttons.forEach(b => { b.onclick = () => { current = b.dataset.mode; refresh().catch(fail); }; });
+    buttons.forEach(b => { b.onclick = () => { resetInput(); current = b.dataset.mode; refresh().catch(fail); }; });
     addEventListener('resize', () => requestAnimationFrame(() => refresh().catch(fail)));
     await refresh();
 }

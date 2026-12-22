@@ -5,6 +5,9 @@
 <title>Cocos Rust · Vùng nhìn của Camera</title>
 <link rel="icon" href="data:,">
 <style>
+  #GameCanvas { touch-action:none }
+  #GameCanvas[data-pan] { cursor:grab }
+  #GameCanvas[data-dragging] { cursor:grabbing }
   body { margin:0; color:#f4f8ff; background:#0e1a2e; font:15px system-ui,sans-serif }
   main { position:fixed; z-index:5; inset:0; display:flex; flex-direction:column; justify-content:space-between;
     align-items:center; text-align:center; padding:3vh 10px; pointer-events:none }
@@ -26,7 +29,7 @@
   @media(max-height:540px) { main { padding:1vh 6px } h1, p { display:none } dl { margin:0 0 4px } button { padding:6px 10px } }
 </style>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2k &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2l &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p></header>
 <footer>
 <dl aria-live="polite">
@@ -36,12 +39,12 @@
 <div><dt>Mesh và buffer</dt><dd id="resources">…</dd></div>
 </dl>
 <select id="target" aria-label="Chế độ kiểm tra" disabled>
-<option value="zoom">Zoom Camera</option>
+<option value="zoom">Pan và Zoom</option>
 <option value="camera">Di chuyển Camera</option>
 <option value="objects">Di chuyển vật thể</option>
 </select>
 <div id="zoom">
-<div style="color:#b4c9e5;margin:5px 0;font-size:13px">Lăn chuột trên khung hình để zoom</div>
+<div style="color:#b4c9e5;margin:5px 0;font-size:13px">Kéo để di chuyển · Lăn chuột để zoom</div>
 <button data-mode="fit" disabled>Toàn cảnh</button>
 <button data-mode="wide" disabled>Thu nhỏ</button>
 <button data-mode="sides" disabled>Sát hai mép</button>
