@@ -1,6 +1,6 @@
 import { withSnapGuide } from './snap-guide.mjs';
 import { beginTranslation, editedPose } from './move-selection.mjs';
-import { focusView, isFocusKey } from './focus-selection.mjs';
+import { focusView, isFocusKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
@@ -10,6 +10,7 @@ const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
 const status = document.querySelector('#status');
 const buttons = [...document.querySelectorAll('[data-mode]')];
 const target = document.querySelector('#target');
+const axisButtons = [...document.querySelectorAll('#axisControls button')];
 const snapStep = document.querySelector('#snapStep');
 const moveButton = document.querySelector('#move');
 const focusButton = document.querySelector('#focus');
@@ -305,6 +306,16 @@ async function start() {
     // Serialize resize and button events so only one observer wraps a draw.
     let current = 'fit', running = false, pending = false;
     const pendingPicks = [];
+    function selectAxis(axis) {
+        canvas.dataset.axis = axis;
+        for (const button of axisButtons) {
+            button.setAttribute('aria-pressed', String(button.value === axis));
+        }
+    }
+    function resetMovement() {
+        selectAxis('xy');
+        snapStep.value = '0';
+    }
     function setMove(enabled) {
         moveButton.setAttribute('aria-pressed', String(enabled));
         canvas.toggleAttribute('data-move', enabled);
@@ -346,6 +357,14 @@ async function start() {
         result.phase = 'verified';
     }
     const canvas = document.querySelector('#GameCanvas');
+    // Return shortcuts to the viewer after using a selector. The game canvas consumes keydown.
+    canvas.addEventListener('pointerdown', event => {
+        if (event.isPrimary && event.button === 0) panel.focus({ preventScroll: true });
+    });
+    resetMovement();
+    for (const button of axisButtons) {
+        button.onclick = () => selectAxis(button.value);
+    }
     selection = createSelection(cc, camera.camera, renderers, canvas);
     const enabled = () => target.value === 'zoom' && !result.error && !!fitted;
     canvas.toggleAttribute('data-pan', true);
@@ -361,13 +380,14 @@ async function start() {
             const start = layout, previous = current;
             compactMove = panel.hasAttribute('data-focused');
             const width = canvas.getBoundingClientRect().width;
-            const step = Number(snapStep.value);
+            // A drag keeps its press-time axis, grid step and camera scale.
+            const options = { step: Number(snapStep.value), axis: canvas.dataset.axis };
             const translation = beginTranslation(start, indices, extent, width, next => {
                 layout = next;
                 current = next === start ? previous : 'move';
                 refresh().catch(fail);
-            }, step);
-            return step ? withSnapGuide(translation, event, step, width / (2 * extent)) : translation;
+            }, options);
+            return withSnapGuide(translation, event, options, width / (2 * extent));
         },
         pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
         preview: selection.preview,
@@ -388,7 +408,12 @@ async function start() {
     };
     focusButton.onclick = focusSelected;
     window.addEventListener('keydown', event => {
-        if (!focusButton.disabled && isFocusKey(event)) {
+        if (canvas.hasAttribute('data-move') && !canvas.matches(':active') && !canvas.dataset.dragging &&
+            (isViewerKey(event, 'x') || isViewerKey(event, 'y'))) {
+            event.preventDefault();
+            const axis = event.key.toLowerCase();
+            selectAxis(canvas.dataset.axis === axis ? 'xy' : axis);
+        } else if (!focusButton.disabled && isFocusKey(event)) {
             event.preventDefault();
             focusSelected();
         }
@@ -417,11 +442,11 @@ async function start() {
     }, { passive: false, capture: true });
     target.onchange = () => {
         resetInput();
-        snapStep.value = '0';
+        resetMovement();
         layout = applied = home;
         selection.clear();
         selectGroup(target.value);
-        current = document.getElementById(target.value).querySelector('button').dataset.mode;
+        current = document.getElementById(target.value).querySelector('[data-mode]').dataset.mode;
         refresh().catch(fail);
     };
     for (const button of buttons) {
@@ -429,7 +454,7 @@ async function start() {
             resetInput();
             current = button.dataset.mode;
             if (current === 'reset') {
-                snapStep.value = '0';
+                resetMovement();
                 layout = home;
                 selection.clear();
             }

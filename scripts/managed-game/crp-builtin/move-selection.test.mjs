@@ -45,7 +45,7 @@ test('edited culling retains clipped owners and avoids ambiguous readback at ove
 test('grid snaps the shared displacement symmetrically from off-grid positions', () => {
     const start = [{ x: -7.25, y: 0.125, z: 1 }, { x: 0.125, y: -1.75, z: 2 }, { x: 7, y: 0, z: 0 }];
     const frames = [];
-    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), 1);
+    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), { step: 1 });
     drag.update(9, -9);
     assert.equal(frames.length, 0);
     drag.update(-10, -30);
@@ -65,7 +65,7 @@ test('fractional steps use world units at different zoom levels and cancellation
     const start = [{ x: 0.25, y: -0.125, z: 3 }];
     for (const [extent, width, pixels] of [[5, 400, 14], [10, 400, 7], [10, 800, 14]]) {
         const frames = [];
-        const drag = beginTranslation(start, [0], extent, width, next => frames.push(next), 0.5);
+        const drag = beginTranslation(start, [0], extent, width, next => frames.push(next), { step: 0.5 });
         drag.update(pixels, -pixels);
         assert.deepEqual(frames[0][0], { x: 0.75, y: 0.375, z: 3 });
         drag.cancel();
@@ -76,7 +76,48 @@ test('fractional steps use world units at different zoom levels and cancellation
 test('a two-unit grid preserves odd spacing and does not accumulate sub-step motion', () => {
     const start = [{ x: -7, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
     const frames = [];
-    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), 2);
+    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), { step: 2 });
     for (let dx = 1; dx < 60; dx++) drag.update(dx, 0);
     assert.deepEqual(frames, [[{ x: -5, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }]]);
+});
+
+test('X and Y isolate the shared world displacement before snapping at either zoom', () => {
+    const start = [{ x: -6.75, y: 0.125, z: 2 }, { x: 0.25, y: -1, z: 1 }, { x: 7, y: 0, z: 0 }];
+    for (const extent of [5, 10]) {
+        for (const axis of ['x', 'y']) {
+            for (const step of [0, 0.5, 2]) {
+                const frames = [];
+                const drag = beginTranslation(start, [0, 1], extent, 400, next => frames.push(next), { step, axis });
+                const pixels = 250 / extent;
+                const distance = step === 0 ? 1.25 : step === 0.5 ? 1.5 : 2;
+                const dx = axis === 'x' ? -distance : 0;
+                const dy = axis === 'y' ? distance : 0;
+                assert.deepEqual(drag.update(-pixels, -pixels), { x: dx, y: dy });
+                assert.deepEqual(frames[0][0], { x: -6.75 + dx, y: 0.125 + dy, z: 2 });
+                assert.equal(frames[0][1].x - frames[0][0].x, 7);
+                assert.equal(frames[0][1].y - frames[0][0].y, -1.125);
+                assert.equal(frames[0][2], start[2]);
+                drag.cancel();
+                assert.equal(frames[1], start);
+            }
+        }
+    }
+});
+
+test('perpendicular motion alone does not move the group or schedule redundant draws', () => {
+    for (const axis of ['x', 'y']) {
+        const start = [{ x: 1, y: -2, z: 3 }];
+        const frames = [];
+        const drag = beginTranslation(start, [0], 10, 400, value => frames.push(value), { axis });
+        const move = (along, across) => axis === 'x' ? drag.update(along, across) : drag.update(across, along);
+        move(0, 50);
+        assert.equal(frames.length, 0);
+        move(20, 50);
+        move(20, -100);
+        assert.equal(frames.length, 1);
+        move(0, 40);
+        assert.equal(frames[1], start);
+        drag.cancel();
+        assert.equal(frames.length, 2);
+    }
 });

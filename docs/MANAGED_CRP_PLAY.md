@@ -189,3 +189,7 @@ Select a group in the [frustum viewer](SHARED_FRUSTUM.md), enable **Di chuyển*
 ## CRP2s · Grid snapping
 
 Enable **Di chuyển** in the [frustum viewer](SHARED_FRUSTUM.md) and choose a grid step. Drag from a selected owner to move the group in increments of 0.5, 1 or 2 scene units. Choose **Lưới tắt** for free movement.
+
+## CRP2t · Axis constraints
+
+In **Di chuyển**, choose X or Y to move a selection horizontally or vertically in the [frustum viewer](SHARED_FRUSTUM.md). Press the same key again or choose XY to clear the constraint. The grid step applies along the chosen axis.

@@ -5,13 +5,13 @@ function snap(delta, step) {
 
 // All sample owners share the same parent. Quantize the displacement once
 // from the press position so off-grid owners keep their relative offsets.
-export function beginTranslation(start, indices, extent, cssWidth, publish, step = 0) {
+export function beginTranslation(start, indices, extent, cssWidth, publish, { step = 0, axis = 'xy' } = {}) {
     const units = 2 * extent / cssWidth;
     let delta = { x: 0, y: 0 };
     return {
         update(dx, dy) {
-            const x = snap(dx * units, step);
-            const y = snap(-dy * units, step);
+            const x = axis === 'y' ? 0 : snap(dx * units, step);
+            const y = axis === 'x' ? 0 : snap(-dy * units, step);
             if (x === delta.x && y === delta.y) return delta;
             delta = { x, y };
             if (!x && !y) {

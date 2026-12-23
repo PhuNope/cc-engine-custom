@@ -24,6 +24,14 @@
   }
   .selectionRow { display:flex; align-items:center; justify-content:center; gap:14px; margin:4px 0 }
   #snapStep { font-size:13px; padding:4px 6px; font-variant-numeric:tabular-nums }
+  main:not([data-move]) #axisControls { display:none }
+  #axisControls { display:inline-flex; border:1px solid #4a6384; border-radius:8px; background:#142742 }
+  #axisControls button { font:600 13px monospace; width:34px; padding:6px 0; margin:0; border:none;
+    background:none; color:#c2d3eb; border-radius:6px }
+  #axisControls button[aria-pressed=true] { background:#76e7cd; color:#0e1a2e }
+  #axisControls button[value="x"][aria-pressed=true] { background:#ff998e }
+  #GameCanvas[data-move][data-axis="x"] { cursor:ew-resize }
+  #GameCanvas[data-move][data-axis="y"] { cursor:ns-resize }
   #snapGuide { display:none; position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:4 }
   #snapGuide text { font:600 13px monospace; fill:#ffdc89; text-anchor:middle; white-space:pre }
   @media(max-width:520px) {
@@ -69,8 +77,9 @@
 <defs>
 <pattern id="snapDots" patternUnits="userSpaceOnUse"><circle fill="#b0ecff" opacity=".27"/></pattern>
 </defs>
-<rect width="100%" height="100%" fill="url(#snapDots)"/>
-<line stroke="#ffdc89" stroke-width="2" stroke-dasharray="5 4"/>
+<rect id="snapGrid" width="100%" height="100%" fill="url(#snapDots)"/>
+<line id="axisGuide" stroke-width="2" opacity=".85"/>
+<line id="snapVector" stroke="#ffdc89" stroke-width="2" stroke-dasharray="5 4"/>
 <g id="snapMarker" fill="#ffdc89" stroke="#0e1a2e" stroke-width="2">
 <circle r="6"/><circle r="2" fill="#0e1a2e" stroke="none"/>
 </g>
@@ -79,10 +88,10 @@
 <text y="5"></text>
 </g>
 </svg>
-<main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2s &nbsp; · &nbsp; WEBGL2</small>
+<main tabindex="-1">
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2t &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
-<p id="moveHelp">Kéo tinh thể đã chọn để di chuyển nhóm · Esc để hủy</p></header>
+<p id="moveHelp">X / Y để chọn trục · Nhấn lại để bỏ khóa · Esc để hủy</p></header>
 <footer>
 <dl aria-live="polite">
 <div><dt>Draw calls</dt><dd id="draws">…</dd></div>
@@ -99,6 +108,11 @@
 <button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa nhóm đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
 <div class="selectionRow">
+<div id="axisControls" role="group" aria-label="Trục di chuyển">
+<button type="button" value="xy" title="Di chuyển tự do trên cả hai trục" aria-label="Cả hai trục">XY</button>
+<button type="button" value="x" title="Chỉ di chuyển ngang (X)" aria-label="Chỉ trục X" aria-keyshortcuts="X">X</button>
+<button type="button" value="y" title="Chỉ di chuyển dọc (Y)" aria-label="Chỉ trục Y" aria-keyshortcuts="Y">Y</button>
+</div>
 <select id="snapStep" aria-label="Bước lưới khi di chuyển" title="Bật Di chuyển rồi kéo nhóm theo bước lưới">
 <option value="0">Lưới tắt</option>
 <option value="0.5">Lưới 0,5</option>

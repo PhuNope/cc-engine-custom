@@ -10,7 +10,11 @@ export function focusView({ center, halfExtents }, width, height, headerBottom, 
 }
 
 export function isFocusKey(event) {
-    return (event.key === 'f' || event.key === 'F') &&
+    return isViewerKey(event, 'f');
+}
+
+export function isViewerKey(event, key) {
+    return event.key.toLowerCase() === key &&
         !event.repeat && !event.defaultPrevented && !event.isComposing &&
         !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
         !event.target.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName);
