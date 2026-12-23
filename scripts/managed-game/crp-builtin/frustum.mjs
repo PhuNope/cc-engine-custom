@@ -1,7 +1,7 @@
 import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
-import { beginTranslation, editedPose, nudgeSelection, nudgeStep, offsetSelection } from './move-selection.mjs';
+import { beginTranslation, editedPose, nudgeSelection, nudgeStep, offsetSelection, positionSelection } from './move-selection.mjs';
 import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
@@ -319,13 +319,20 @@ async function start() {
         moves.record(next, event);
         syncHistory();
     }
-    const offsetForm = bindNumericMove(document.querySelector('#offsetForm'), delta => {
+    const numericForm = bindNumericMove(document.querySelector('#offsetForm'),
+        document.querySelector('#worldPosition'), applyCoordinates);
+    function applyCoordinates(values, mode) {
         if (!canEdit() || !canvas.hasAttribute('data-move') || !selection.hasSelection) return false;
-        const next = offsetSelection(layout, selection.selectedIndices(), delta, canvas.dataset.axis);
+        const move = mode === 'world' ? positionSelection : offsetSelection;
+        const next = move(layout, selection.selectedIndices(), values, canvas.dataset.axis);
         return applyEdit(next);
-    });
+    }
+    function syncPosition() {
+        const indices = selection.selectedIndices();
+        numericForm.updatePosition(indices.length === 1 ? layout[indices[0]] : undefined);
+    }
     function selectAxis(axis) {
-        offsetForm.setAxis(axis);
+        numericForm.setAxis(axis);
         canvas.dataset.axis = axis;
         for (const button of axisButtons) {
             button.setAttribute('aria-pressed', String(button.value === axis));
@@ -340,7 +347,7 @@ async function start() {
     }
     snapStep.addEventListener('change', updateStepHint);
     function resetMovement() {
-        offsetForm.clear();
+        numericForm.reset();
         moves.reset();
         syncHistory();
         selectAxis('xy');
@@ -348,7 +355,7 @@ async function start() {
         updateStepHint();
     }
     function setMove(enabled) {
-        if (!enabled) offsetForm.clear();
+        if (!enabled) numericForm.reset();
         moveButton.setAttribute('aria-pressed', String(enabled));
         canvas.toggleAttribute('data-move', enabled);
         panel.toggleAttribute('data-move', enabled);
@@ -359,8 +366,10 @@ async function start() {
     }
     function applyPick(action) {
         const changed = action();
-        if (changed) offsetForm.clear();
-        if (current === 'focus' && changed) {
+        if (!changed) return;
+        numericForm.reset();
+        syncPosition();
+        if (current === 'focus') {
             current = 'drag';
             panel.removeAttribute('data-focused');
         }
@@ -372,6 +381,7 @@ async function start() {
         else applyPick(action);
     }
     async function refresh() {
+        syncPosition();
         if (running) { pending = true; return; }
         running = true;
         result.phase = 'loading';

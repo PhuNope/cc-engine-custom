@@ -87,7 +87,7 @@
   #offsetForm { pointer-events:auto; margin-top:9px; font-size:14px }
   #offsetForm .fields { display:flex; gap:8px; justify-content:center; align-items:center }
   #offsetForm label { display:flex; gap:6px; align-items:center; color:#76e7cd; font-weight:600 }
-  #offsetForm label:first-child { color:#ffaba2 }
+  #offsetForm label:first-of-type { color:#ffaba2 }
   #offsetForm label:has(input:disabled) { opacity:.45 }
   #offsetForm input { width:clamp(52px,16vw,84px); font:15px monospace; padding:7px 5px;
     border-radius:7px; border:1px solid #526f95; background:#142742; color:white; text-align:center }
@@ -108,6 +108,21 @@
     #offsetForm button { padding:7px }
     main[data-move] h1 { font-size:21px }
   }
+  header:has(#worldPosition:not([hidden])) small { display:none }
+  #worldPosition { font:600 14px monospace; color:#76e7cd; font-variant-numeric:tabular-nums }
+  #coordinates { padding:7px 5px; font-size:14px; height:34px }
+  @media(max-width:480px) {
+    #offsetForm .fields { gap:5px }
+    #offsetForm label { gap:3px }
+    #offsetForm input { width:clamp(44px,14vw,62px) }
+    #coordinates { padding:6px 2px; font-size:13px }
+    #worldPosition { font-size:12px }
+  }
+  @media(max-width:365px) {
+    #offsetForm .fields { flex-wrap:wrap }
+    #offsetForm button { flex-basis:100% }
+    main[data-move][data-focused] dl { top:calc(3vh + 140px) }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g></svg>
 <svg id="snapGuide" aria-hidden="true">
@@ -126,13 +141,18 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2w &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2x &nbsp; · &nbsp; WEBGL2</small>
+<output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
-<form id="offsetForm" aria-label="Dịch chính xác theo đơn vị thế giới" autocomplete="off">
+<form id="offsetForm" aria-label="Nhập tọa độ theo đơn vị thế giới" autocomplete="off">
 <div class="fields">
-<label>ΔX <input name="dx" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
-<label>ΔY <input name="dy" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
+<select id="coordinates" name="coordinates" aria-label="Cách nhập tọa độ" hidden>
+<option value="offset">Dịch</option>
+<option value="world">Vị trí</option>
+</select>
+<label><span>ΔX</span><input name="dx" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
+<label><span>ΔY</span><input name="dy" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
 <button type="submit" title="Dịch đúng số đã nhập, không làm tròn theo lưới (Enter)">Áp dụng</button>
 </div>
 <div id="offsetError" role="alert"></div>

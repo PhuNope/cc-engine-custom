@@ -27,6 +27,20 @@ export function offsetSelection(start, indices, { x, y }, axis) {
     return translate(start, indices, displacement(x, y, { axis }));
 }
 
+// These owners are direct children of the scene. Assign targets directly:
+// subtracting and re-adding a large origin can lose fractional precision.
+export function positionSelection(start, indices, target, axis) {
+    if (indices.length !== 1) return start;
+    const [index] = indices;
+    const current = start[index];
+    const x = axis === 'y' ? current.x : target.x ?? current.x;
+    const y = axis === 'x' ? current.y : target.y ?? current.y;
+    if (x === current.x && y === current.y) return start;
+    const next = start.slice();
+    next[index] = { x, y, z: current.z };
+    return next;
+}
+
 export function nudgeStep(step) {
     return step || 0.25;
 }

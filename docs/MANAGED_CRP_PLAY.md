@@ -215,3 +215,10 @@ In the [frustum viewer](SHARED_FRUSTUM.md), enter signed ΔX and ΔY in
 Move. Press Enter to translate the selection or Esc to clear the fields.
 Numeric input honors axis locks and bypasses grid rounding. Export
 numeric-move.mjs with the viewer and verify the nine numeric observations.
+
+## CRP2x · World position
+
+The [frustum viewer](SHARED_FRUSTUM.md) shows the selected owner's world
+coordinates. In Move, choose Vị trí for absolute XY and Dịch for offsets.
+Blank absolute fields preserve their coordinates. The paired check includes
+11 world position observations and exercises the switch to a group.
