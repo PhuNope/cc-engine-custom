@@ -1,7 +1,9 @@
 import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
-import { beginTranslation, editedPose, nudgeSelection, nudgeStep, offsetSelection, positionSelection } from './move-selection.mjs';
+import {
+    alignSelection, beginTranslation, canAlign, editedPose, nudgeSelection, nudgeStep, offsetSelection, positionSelection,
+} from './move-selection.mjs';
 import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
@@ -321,6 +323,16 @@ async function start() {
     }
     const numericForm = bindNumericMove(document.querySelector('#offsetForm'),
         document.querySelector('#worldPosition'), applyCoordinates);
+    const alignment = document.querySelector('#alignment');
+    const alignButtons = [...alignment.querySelectorAll('button')];
+    for (const button of alignButtons) {
+        button.onclick = () => {
+            if (!canEdit() || !canvas.hasAttribute('data-move')) return;
+            const next = alignSelection(layout, selection.selectedIndices(), selection.bounds,
+                button.dataset.align, canvas.dataset.axis);
+            if (applyEdit(next)) numericForm.clear();
+        };
+    }
     function applyCoordinates(values, mode) {
         if (!canEdit() || !canvas.hasAttribute('data-move') || !selection.hasSelection) return false;
         const indices = selection.selectedIndices();
@@ -335,9 +347,11 @@ async function start() {
         const group = indices.length > 1;
         const point = group ? selection.bounds(layout, indices).center : layout[indices[0]];
         numericForm.updatePosition(point, group);
+        alignment.hidden = !group;
     }
     function selectAxis(axis) {
         numericForm.setAxis(axis);
+        for (const button of alignButtons) button.disabled = !canAlign(button.dataset.align, axis);
         canvas.dataset.axis = axis;
         for (const button of axisButtons) {
             button.setAttribute('aria-pressed', String(button.value === axis));

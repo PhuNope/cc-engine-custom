@@ -229,3 +229,10 @@ Select two or more owners in the [frustum viewer](SHARED_FRUSTUM.md).
 The crosshair shows the center of the combined bounds. In Move, choose
 Tâm to set the center by absolute XY. The paired check exercises 11 group
 observations including edits while both selected owners are culled.
+
+## CRP2z · Align objects
+
+Choose multiple owners and enable Move in the [frustum viewer](SHARED_FRUSTUM.md).
+Each axis has three commands to align the selection by its edges or center.
+The paired check includes 17 alignment observations. Use align-selection.test.mjs
+to verify off-center pivots, selection order, axis locks and no-op behavior.

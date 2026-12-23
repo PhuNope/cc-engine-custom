@@ -123,6 +123,32 @@
     #offsetForm button { flex-basis:100% }
     main[data-move][data-focused] dl { top:calc(3vh + 140px) }
   }
+  main:not([data-move]) #alignment, main[data-move] header:has(#alignment:not([hidden])) h1 { display:none }
+  #alignment:not([hidden]) { display:flex; justify-content:center; align-items:center; gap:12px;
+    pointer-events:auto; margin-top:7px }
+  #alignment div { display:flex; align-items:center; gap:3px; color:#ffaba2; font:600 13px monospace }
+  #alignment div + div { color:#76e7cd }
+  #alignment button { margin:0; padding:6px; color:inherit; border-radius:7px; background:#142742 }
+  #alignment button:hover:enabled { background:#244466; border-color:currentColor }
+  #alignment button:disabled { opacity:.35; cursor:default }
+  #alignment svg { display:block; width:20px; height:20px; fill:#deedff }
+  #alignment path { stroke:currentColor; stroke-width:2; stroke-linecap:round }
+  main[data-move][data-focused]:has(#alignment:not([hidden])) dl { top:calc(3vh + 140px) }
+  @media(max-width:365px) {
+    #alignment:not([hidden]) { gap:6px }
+    #alignment button { padding:5px }
+    main[data-move][data-focused]:has(#alignment:not([hidden])) dl { top:calc(3vh + 180px) }
+  }
+  @media(min-width:620px) and (max-height:540px) {
+    main[data-move] header:has(#alignment:not([hidden])) {
+      display:grid; grid-template-columns:auto auto; gap:6px 14px; padding:5px 8px }
+    #worldPosition { grid-column:1 / -1 }
+    #offsetForm, #alignment:not([hidden]) { margin-top:0 }
+    #offsetForm input { width:56px }
+    #offsetForm .fields { gap:5px }
+    #offsetForm label { gap:3px }
+    #offsetForm button { padding:7px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
 <g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
@@ -146,7 +172,7 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2y &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2z &nbsp; · &nbsp; WEBGL2</small>
 <output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
@@ -161,7 +187,25 @@
 <button type="submit" title="Dịch đúng số đã nhập, không làm tròn theo lưới (Enter)">Áp dụng</button>
 </div>
 <div id="offsetError" role="alert"></div>
-</form></header>
+</form>
+<div id="alignment" role="group" aria-label="Căn theo khung bao của nhóm" hidden>
+<div role="group" aria-label="Căn theo X">X
+<button type="button" data-align="left" title="Căn trái" aria-label="Căn trái">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3V21"/><rect x="6" y="5" width="14" height="5" rx="1"/><rect x="6" y="14" width="8" height="5" rx="1"/></svg></button>
+<button type="button" data-align="center-x" title="Căn giữa theo X" aria-label="Căn giữa theo X">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3V21"/><rect x="5" y="5" width="14" height="5" rx="1"/><rect x="8" y="14" width="8" height="5" rx="1"/></svg></button>
+<button type="button" data-align="right" title="Căn phải" aria-label="Căn phải">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3V21"/><rect x="4" y="5" width="14" height="5" rx="1"/><rect x="10" y="14" width="8" height="5" rx="1"/></svg></button>
+</div>
+<div role="group" aria-label="Căn theo Y">Y
+<button type="button" data-align="top" title="Căn trên" aria-label="Căn trên">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3H21"/><rect x="5" y="6" width="5" height="14" rx="1"/><rect x="14" y="6" width="5" height="8" rx="1"/></svg></button>
+<button type="button" data-align="center-y" title="Căn giữa theo Y" aria-label="Căn giữa theo Y">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12H21"/><rect x="5" y="5" width="5" height="14" rx="1"/><rect x="14" y="8" width="5" height="8" rx="1"/></svg></button>
+<button type="button" data-align="bottom" title="Căn dưới" aria-label="Căn dưới">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21H21"/><rect x="5" y="4" width="5" height="14" rx="1"/><rect x="14" y="10" width="5" height="8" rx="1"/></svg></button>
+</div>
+</div></header>
 <footer>
 <dl aria-live="polite">
 <div><dt>Draw calls</dt><dd id="draws">…</dd></div>

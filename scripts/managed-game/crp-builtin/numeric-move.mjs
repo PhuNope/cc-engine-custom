@@ -108,5 +108,5 @@ export function bindNumericMove(form, readout, apply) {
             form.closest('main').focus({ preventScroll: true });
         }
     });
-    return { setAxis, reset, updatePosition };
+    return { clear, setAxis, reset, updatePosition };
 }

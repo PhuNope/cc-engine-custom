@@ -27,7 +27,7 @@ export function offsetSelection(start, indices, { x, y }, axis) {
     return translate(start, indices, displacement(x, y, { axis }));
 }
 
-function centerDelta(target, center, halfExtent) {
+function alignmentDelta(target, center, halfExtent) {
     if (target == null) return 0;
     const delta = target - center;
     // Merging translated extremes can leave a few ulps after applying a decimal target.
@@ -35,14 +35,43 @@ function centerDelta(target, center, halfExtent) {
     return Math.abs(delta) <= tolerance ? 0 : delta;
 }
 
-// These owners are direct children of the scene. Assign targets directly:
-// subtracting and re-adding a large origin can lose fractional precision.
+// World Y increases upwards. Each sign picks the lower edge, center or upper edge.
+const alignments = new Map([
+    ['left', ['x', -1]], ['center-x', ['x', 0]], ['right', ['x', 1]],
+    ['top', ['y', 1]], ['center-y', ['y', 0]], ['bottom', ['y', -1]],
+]);
+
+export function canAlign(command, lock) {
+    const rule = alignments.get(command);
+    return !!rule && (lock === 'xy' || lock === rule[0]);
+}
+
+export function alignSelection(start, indices, bounds, command, lock = 'xy') {
+    if (indices.length < 2 || !canAlign(command, lock)) return start;
+    const [axis, sign] = alignments.get(command);
+    const anchor = box => box.center[axis] + sign * box.halfExtents[axis];
+    const group = bounds(start, indices);
+    const target = anchor(group);
+    // Every owner is measured against the pre-edit group, including off-screen owners.
+    let next = start;
+    for (const i of indices) {
+        const current = anchor(bounds(start, [i]));
+        const delta = alignmentDelta(target, current, group.halfExtents[axis]);
+        if (!delta) continue;
+        if (next === start) next = start.slice();
+        next[i] = { ...start[i], [axis]: start[i][axis] + delta };
+    }
+    return next;
+}
+
+// These owners are direct children of the scene. Assign single targets directly
+// to avoid losing fractional precision when moving from a large coordinate.
 export function positionSelection(start, indices, target, axis, bounds) {
     if (indices.length > 1 && bounds) {
         const { center, halfExtents } = bounds;
         return offsetSelection(start, indices, {
-            x: centerDelta(target.x, center.x, halfExtents.x),
-            y: centerDelta(target.y, center.y, halfExtents.y),
+            x: alignmentDelta(target.x, center.x, halfExtents.x),
+            y: alignmentDelta(target.y, center.y, halfExtents.y),
         }, axis);
     }
     if (indices.length !== 1) return start;
