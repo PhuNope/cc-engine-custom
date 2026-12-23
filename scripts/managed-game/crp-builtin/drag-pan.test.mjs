@@ -99,7 +99,7 @@ test('a move gesture commits at release, restores on interruption and never stea
     bindDrag(canvas, () => true, () => events.push('pan'), {
         viewport: canvas, page: canvas, pick: () => events.push('pick'),
         beginMove: () => ({
-            update: (dx, dy) => events.push([dx, dy]), cancel: () => events.push('restore'),
+            update: (dx, dy) => events.push([dx, dy]), cancel: () => events.push('restore'), commit: () => events.push('commit'),
         }),
         preview() {}, selectBox: () => events.push('box'),
     });
@@ -109,7 +109,7 @@ test('a move gesture commits at release, restores on interruption and never stea
     emit('pointerdown');
     emit('pointermove', 20);
     emit('pointerup', 30);
-    assert.deepEqual(events.splice(0), [[10, 10], [20, 20]]);
+    assert.deepEqual(events.splice(0), [[10, 10], [20, 20], 'commit']);
     for (const type of ['keydown', 'blur', 'wheel', 'pointercancel', 'lostpointercapture', 'resize', 'visibilitychange']) {
         emit('pointerdown');
         emit('pointermove', 30);

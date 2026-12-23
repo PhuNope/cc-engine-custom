@@ -25,6 +25,16 @@
     main[data-focused] dl, main[data-move] dl, main[data-focused] #selection { display:none }
   }
   .selectionRow { display:flex; align-items:center; justify-content:center; gap:14px; margin:4px 0 }
+  #history { display:flex; gap:4px }
+  #history button { padding:4px 6px; margin:0; border-radius:8px; color:#76e7cd }
+  #history button:disabled { cursor:default; color:#b4c9e5 }
+  #history svg { display:block; width:20px; height:20px; fill:none; stroke:currentColor;
+    stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+  #redo svg { transform:scaleX(-1) }
+  @media(max-width:580px) {
+    .selectionRow { flex-wrap:wrap }
+    .selectionRow #selection { flex-basis:100%; max-width:none; margin:0 }
+  }
   #snapStep { font-size:13px; padding:4px 6px; font-variant-numeric:tabular-nums }
   main:not([data-move]) #axisControls { display:none }
   #axisControls { display:inline-flex; border:1px solid #4a6384; border-radius:8px; background:#142742 }
@@ -91,7 +101,7 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2u &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2v &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p></header>
 <footer>
@@ -110,6 +120,12 @@
 <button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa nhóm đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
 <div class="selectionRow">
+<div id="history" role="group" aria-label="Lịch sử di chuyển">
+<button id="undo" type="button" title="Hoàn tác (Ctrl/Cmd + Z)" aria-label="Hoàn tác" aria-keyshortcuts="Control+Z Meta+Z" disabled>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v2"/></svg></button>
+<button id="redo" type="button" title="Làm lại (Ctrl + Y hoặc Ctrl/Cmd + Shift + Z)" aria-label="Làm lại" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v2"/></svg></button>
+</div>
 <div id="axisControls" role="group" aria-label="Trục di chuyển">
 <button type="button" value="xy" title="Di chuyển tự do trên cả hai trục" aria-label="Cả hai trục">XY</button>
 <button type="button" value="x" title="Chỉ di chuyển ngang (X)" aria-label="Chỉ trục X" aria-keyshortcuts="X">X</button>

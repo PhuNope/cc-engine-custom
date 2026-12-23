@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { focusView, isFocusKey, isNudgeKey } from './focus-selection.mjs';
+import { focusView, isFocusKey, isNudgeKey, historyCommand } from './focus-selection.mjs';
 
 test('frame a scaled owner at its world center inside symmetric UI clearance', () => {
     const bounds = { center: { x: -7, y: 1, z: 5 }, halfExtents: { x: 2.592, y: 4.32 } };
@@ -40,4 +40,17 @@ test('arrow repeat works in Move but typing, modifiers and focused selectors ret
     }
     assert.ok(!isNudgeKey({ ...arrow, key: 'Home' }));
     assert.ok(!isNudgeKey({ ...arrow, target: { isContentEditable: true } }));
+});
+
+test('history shortcuts leave native editing and selector focus alone', () => {
+    const undo = { key: 'z', ctrlKey: true, target: { tagName: 'BUTTON' } };
+    assert.equal(historyCommand(undo), 'undo');
+    assert.equal(historyCommand({ ...undo, key: 'y' }), 'redo');
+    assert.equal(historyCommand({ ...undo, key: 'Z', shiftKey: true }), 'redo');
+    assert.equal(historyCommand({ ...undo, ctrlKey: false, metaKey: true }), 'undo');
+    for (const change of [{ repeat: true }, { ctrlKey: false }, { metaKey: true }, { altKey: true },
+        { key: 'x' }, { isComposing: true }, { defaultPrevented: true }, { target: { isContentEditable: true } },
+        ...['SELECT', 'OPTION', 'TEXTAREA', 'INPUT'].map(tagName => ({ target: { tagName } }))]) {
+        assert.equal(historyCommand({ ...undo, ...change }), undefined);
+    }
 });

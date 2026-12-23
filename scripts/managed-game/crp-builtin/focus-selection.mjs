@@ -21,8 +21,19 @@ export function isNudgeKey(event) {
     return ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && acceptsShortcut(event);
 }
 
+export function historyCommand(event) {
+    if (event.repeat || !acceptsInput(event) || !!event.ctrlKey === !!event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+    if (key === 'y' && event.ctrlKey && !event.shiftKey) return 'redo';
+}
+
 function acceptsShortcut(event) {
+    return !event.ctrlKey && !event.metaKey && !event.shiftKey && acceptsInput(event);
+}
+
+function acceptsInput(event) {
     return !event.defaultPrevented && !event.isComposing &&
-        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        !event.altKey &&
         !event.target.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(event.target.tagName);
 }

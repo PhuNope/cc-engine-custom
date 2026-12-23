@@ -1,6 +1,7 @@
+import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
 import { beginTranslation, editedPose, nudgeSelection, nudgeStep } from './move-selection.mjs';
-import { focusView, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
+import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
@@ -306,6 +307,17 @@ async function start() {
     // Serialize resize and button events so only one observer wraps a draw.
     let current = 'fit', running = false, pending = false;
     const pendingPicks = [];
+    const moves = createMoveHistory(home);
+    const undoButton = document.querySelector('#undo');
+    const redoButton = document.querySelector('#redo');
+    function syncHistory() {
+        undoButton.disabled = !moves.canUndo;
+        redoButton.disabled = !moves.canRedo;
+    }
+    function commitMove(next, event) {
+        moves.record(next, event);
+        syncHistory();
+    }
     function selectAxis(axis) {
         canvas.dataset.axis = axis;
         for (const button of axisButtons) {
@@ -321,6 +333,8 @@ async function start() {
     }
     snapStep.addEventListener('change', updateStepHint);
     function resetMovement() {
+        moves.reset();
+        syncHistory();
         selectAxis('xy');
         snapStep.value = '0';
         updateStepHint();
@@ -396,7 +410,8 @@ async function start() {
                 current = next === start ? previous : 'move';
                 refresh().catch(fail);
             }, options);
-            return withSnapGuide(translation, event, options, width / (2 * extent));
+            const preview = withSnapGuide(translation, event, options, width / (2 * extent));
+            return { ...preview, commit: () => commitMove(layout) };
         },
         pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
         preview: selection.preview,
@@ -416,21 +431,46 @@ async function start() {
         setMove(!canvas.hasAttribute('data-move'));
     };
     focusButton.onclick = focusSelected;
-    function nudge(key) {
-        // Read the latest requested layout even if the previous draw is still in flight.
-        const next = nudgeSelection(layout, selection.selectedIndices(), key, movementOptions());
-        if (next === layout) return;
+    function showMove(next) {
         compactMove = panel.hasAttribute('data-focused');
         layout = next;
         current = 'move';
         refresh().catch(fail);
     }
+    function nudge(event) {
+        // Accumulate from the requested layout even while a draw is in flight.
+        const next = nudgeSelection(layout, selection.selectedIndices(), event.key, movementOptions());
+        if (next === layout) return;
+        commitMove(next, event);
+        showMove(next);
+    }
+    function replay(command) {
+        if (!enabled() || drag.active || pendingPicks.length) return;
+        const next = command === 'undo' ? moves.undo() : moves.redo();
+        if (!next) return;
+        syncHistory();
+        showMove(next);
+    }
+    undoButton.onclick = () => replay('undo');
+    redoButton.onclick = () => replay('redo');
+    window.addEventListener('keyup', event => {
+        if (event.key.startsWith('Arrow')) moves.endGroup();
+    }, true);
+    window.addEventListener('pointerdown', moves.endGroup, true);
+    window.addEventListener('blur', moves.endGroup);
+    document.addEventListener('visibilitychange', moves.endGroup);
     window.addEventListener('keydown', event => {
         if (!enabled() || drag.active || pendingPicks.length) return;
+        const command = historyCommand(event);
+        if (command) {
+            event.preventDefault();
+            replay(command);
+            return;
+        }
         if (canvas.hasAttribute('data-move') && selection.hasSelection) {
             if (isNudgeKey(event)) {
                 event.preventDefault();
-                nudge(event.key);
+                nudge(event);
                 return;
             }
             if (isViewerKey(event, 'x') || isViewerKey(event, 'y')) {

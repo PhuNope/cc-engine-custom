@@ -201,3 +201,10 @@ hold an arrow to translate the selection by 0.25 world units or one grid
 step. The axis constraint applies to both drags and keyboard movement.
 The shortcuts are local to the viewer. The paired check includes 11
 keyboard observations at DPR 2.
+
+## CRP2v · Undo and redo movement
+
+The [frustum viewer](SHARED_FRUSTUM.md) retains 100 movement edits.
+Use Ctrl+Z to undo and Ctrl+Y or Ctrl+Shift+Z to redo. A held arrow and a
+committed drag each count as one edit. Reset or switch modes to clear the
+session. Include move-history.mjs when exporting the standalone viewer.
