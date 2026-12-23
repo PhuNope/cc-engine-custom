@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginTranslation, editedPose } from './move-selection.mjs';
+import { beginTranslation, editedPose, nudgeSelection } from './move-selection.mjs';
 
 test('move uses press-time CSS scale and positions, preserves depth and leaves other owners untouched', () => {
     const start = [{ x: -7, y: 2, z: 1 }, { x: 0, y: -2, z: 0 }, { x: 7, y: 0, z: 3 }];
@@ -120,4 +120,30 @@ test('perpendicular motion alone does not move the group or schedule redundant d
         drag.cancel();
         assert.equal(frames.length, 2);
     }
+});
+
+test('arrows translate the whole selection in scene units and undo each other without drift', () => {
+    const start = [{ x: -7.125, y: 0.125, z: 3 }, { x: 0.25, y: -1, z: 2 }, { x: 7, y: 0, z: 0 }];
+    for (const step of [0, 0.5, 1, 2]) {
+        const move = (layout, key) => nudgeSelection(layout, [0, 1], key, { step, axis: 'xy' });
+        const distance = step || 0.25;
+        const left = move(start, 'ArrowLeft');
+        const up = move(left, 'ArrowUp');
+        assert.deepEqual(up[0], { x: -7.125 - distance, y: 0.125 + distance, z: 3 });
+        assert.deepEqual(up[1], { x: 0.25 - distance, y: -1 + distance, z: 2 });
+        assert.equal(up[2], start[2]);
+        assert.deepEqual(move(move(up, 'ArrowDown'), 'ArrowRight'), start);
+        assert.equal(start[0].x, -7.125);
+    }
+});
+
+test('locked arrows and empty selections preserve layout identity', () => {
+    const start = [{ x: -1, y: 3, z: 0 }];
+    const move = (axis, key) => nudgeSelection(start, [0], key, { axis, step: 2 });
+    assert.equal(move('x', 'ArrowUp'), start);
+    assert.equal(move('y', 'ArrowLeft'), start);
+    assert.equal(move('xy', 'Home'), start);
+    assert.equal(nudgeSelection(start, [], 'ArrowRight'), start);
+    assert.deepEqual(move('x', 'ArrowRight'), [{ x: 1, y: 3, z: 0 }]);
+    assert.deepEqual(move('y', 'ArrowDown'), [{ x: -1, y: 1, z: 0 }]);
 });

@@ -1,6 +1,6 @@
 import { withSnapGuide } from './snap-guide.mjs';
-import { beginTranslation, editedPose } from './move-selection.mjs';
-import { focusView, isFocusKey, isViewerKey } from './focus-selection.mjs';
+import { beginTranslation, editedPose, nudgeSelection, nudgeStep } from './move-selection.mjs';
+import { focusView, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
@@ -312,9 +312,18 @@ async function start() {
             button.setAttribute('aria-pressed', String(button.value === axis));
         }
     }
+    function movementOptions() {
+        return { step: Number(snapStep.value), axis: canvas.dataset.axis };
+    }
+    function updateStepHint() {
+        const distance = nudgeStep(Number(snapStep.value));
+        document.querySelector('#keyStep').textContent = distance.toLocaleString('vi-VN');
+    }
+    snapStep.addEventListener('change', updateStepHint);
     function resetMovement() {
         selectAxis('xy');
         snapStep.value = '0';
+        updateStepHint();
     }
     function setMove(enabled) {
         moveButton.setAttribute('aria-pressed', String(enabled));
@@ -368,7 +377,7 @@ async function start() {
     selection = createSelection(cc, camera.camera, renderers, canvas);
     const enabled = () => target.value === 'zoom' && !result.error && !!fitted;
     canvas.toggleAttribute('data-pan', true);
-    const stop = bindDrag(canvas, enabled, (dx, dy) => {
+    const drag = bindDrag(canvas, enabled, (dx, dy) => {
         position = panBy(position ?? origin, dx, dy, extent, canvas.getBoundingClientRect().width);
         current = 'drag';
         refresh().catch(fail);
@@ -381,7 +390,7 @@ async function start() {
             compactMove = panel.hasAttribute('data-focused');
             const width = canvas.getBoundingClientRect().width;
             // A drag keeps its press-time axis, grid step and camera scale.
-            const options = { step: Number(snapStep.value), axis: canvas.dataset.axis };
+            const options = movementOptions();
             const translation = beginTranslation(start, indices, extent, width, next => {
                 layout = next;
                 current = next === start ? previous : 'move';
@@ -395,7 +404,7 @@ async function start() {
     });
     function focusSelected() {
         if (!enabled() || running || !selection.hasSelection || canvas.dataset.dragging === 'move') return;
-        stop();
+        drag.stop();
         // The model bounds still reflect the preview until the next render on rollback.
         // Keep the fitted bounds for the lifetime of this focus, including resize.
         focusBounds = selection.bounds;
@@ -403,23 +412,41 @@ async function start() {
         refresh().catch(fail);
     }
     moveButton.onclick = () => {
-        stop();
+        drag.stop();
         setMove(!canvas.hasAttribute('data-move'));
     };
     focusButton.onclick = focusSelected;
+    function nudge(key) {
+        // Read the latest requested layout even if the previous draw is still in flight.
+        const next = nudgeSelection(layout, selection.selectedIndices(), key, movementOptions());
+        if (next === layout) return;
+        compactMove = panel.hasAttribute('data-focused');
+        layout = next;
+        current = 'move';
+        refresh().catch(fail);
+    }
     window.addEventListener('keydown', event => {
-        if (canvas.hasAttribute('data-move') && !canvas.matches(':active') && !canvas.dataset.dragging &&
-            (isViewerKey(event, 'x') || isViewerKey(event, 'y'))) {
-            event.preventDefault();
-            const axis = event.key.toLowerCase();
-            selectAxis(canvas.dataset.axis === axis ? 'xy' : axis);
-        } else if (!focusButton.disabled && isFocusKey(event)) {
+        if (!enabled() || drag.active || pendingPicks.length) return;
+        if (canvas.hasAttribute('data-move') && selection.hasSelection) {
+            if (isNudgeKey(event)) {
+                event.preventDefault();
+                nudge(event.key);
+                return;
+            }
+            if (isViewerKey(event, 'x') || isViewerKey(event, 'y')) {
+                event.preventDefault();
+                const axis = event.key.toLowerCase();
+                selectAxis(canvas.dataset.axis === axis ? 'xy' : axis);
+                return;
+            }
+        }
+        if (!focusButton.disabled && isFocusKey(event)) {
             event.preventDefault();
             focusSelected();
         }
     });
     function resetInput() {
-        stop();
+        drag.stop();
         position = undefined;
         camera.node.setPosition(origin);
         document.querySelector('#measure').hidden = target.value !== 'zoom';

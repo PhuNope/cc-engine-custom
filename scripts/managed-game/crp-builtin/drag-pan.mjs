@@ -75,5 +75,5 @@ export function bindDrag(canvas, enabled, move, { pick, preview, selectBox, begi
     viewport.addEventListener('blur', stop);
     viewport.addEventListener('resize', stop);
     page.addEventListener('visibilitychange', stop);
-    return stop;
+    return { stop, get active() { return !!active; } };
 }

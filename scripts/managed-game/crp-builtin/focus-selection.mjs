@@ -14,8 +14,15 @@ export function isFocusKey(event) {
 }
 
 export function isViewerKey(event, key) {
-    return event.key.toLowerCase() === key &&
-        !event.repeat && !event.defaultPrevented && !event.isComposing &&
+    return !event.repeat && event.key.toLowerCase() === key && acceptsShortcut(event);
+}
+
+export function isNudgeKey(event) {
+    return ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && acceptsShortcut(event);
+}
+
+function acceptsShortcut(event) {
+    return !event.defaultPrevented && !event.isComposing &&
         !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        !event.target.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName);
+        !event.target.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(event.target.tagName);
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { focusView, isFocusKey } from './focus-selection.mjs';
+import { focusView, isFocusKey, isNudgeKey } from './focus-selection.mjs';
 
 test('frame a scaled owner at its world center inside symmetric UI clearance', () => {
     const bounds = { center: { x: -7, y: 1, z: 5 }, halfExtents: { x: 2.592, y: 4.32 } };
@@ -26,4 +26,18 @@ test('F ignores repeat, modified keys, text entry and selector focus', () => {
         assert.ok(!isFocusKey({ ...key, target: { tagName } }));
     }
     assert.ok(!isFocusKey({ ...key, target: { isContentEditable: true } }));
+});
+
+test('arrow repeat works in Move but typing, modifiers and focused selectors retain their keys', () => {
+    const arrow = { key: 'ArrowLeft', target: { tagName: 'MAIN' } };
+    assert.ok(isNudgeKey(arrow));
+    assert.ok(isNudgeKey({ ...arrow, repeat: true }));
+    for (const flag of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey', 'defaultPrevented', 'isComposing']) {
+        assert.ok(!isNudgeKey({ ...arrow, [flag]: true }));
+    }
+    for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT', 'OPTION']) {
+        assert.ok(!isNudgeKey({ ...arrow, target: { tagName } }));
+    }
+    assert.ok(!isNudgeKey({ ...arrow, key: 'Home' }));
+    assert.ok(!isNudgeKey({ ...arrow, target: { isContentEditable: true } }));
 });

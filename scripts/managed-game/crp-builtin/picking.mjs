@@ -138,6 +138,9 @@ export function createSelection(cc, camera, renderers, canvas) {
         }
         paint();
     }
+    function selectedIndices() {
+        return renderers.flatMap((renderer, index) => selected.has(renderer) ? [index] : []);
+    }
     function commit(next) {
         if (next.size === selected.size && [...next].every(r => selected.has(r))) return false;
         selected = next;
@@ -154,10 +157,10 @@ export function createSelection(cc, camera, renderers, canvas) {
             const box = boxFor(corners);
             return !!box && commit(hits(box));
         },
+        selectedIndices,
         moveIndices(event, submitted) {
             const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);
-            if (!selected.has(hit)) return [];
-            return renderers.flatMap((renderer, index) => selected.has(renderer) ? [index] : []);
+            return selected.has(hit) ? selectedIndices() : [];
         },
         pick(event, submitted) {
             const hit = pickRenderer(cc, camera, renderers, submitted, canvas.getBoundingClientRect(), event);

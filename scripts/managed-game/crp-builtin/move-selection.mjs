@@ -3,27 +3,53 @@ function snap(delta, step) {
     return step > 0 ? Math.sign(delta) * Math.round(Math.abs(delta) / step) * step : delta;
 }
 
-// All sample owners share the same parent. Quantize the displacement once
-// from the press position so off-grid owners keep their relative offsets.
-export function beginTranslation(start, indices, extent, cssWidth, publish, { step = 0, axis = 'xy' } = {}) {
+// Apply the constraint once in scene units. Both keyboard and pointer
+// movement preserve the original offsets of off-grid owners.
+function displacement(dx, dy, { axis = 'xy', step = 0 }) {
+    return {
+        x: axis === 'y' ? 0 : snap(dx, step),
+        y: axis === 'x' ? 0 : snap(dy, step),
+    };
+}
+
+function translate(start, indices, delta) {
+    if (!indices.length || (!delta.x && !delta.y)) return start;
+    const next = start.slice();
+    for (const i of indices) {
+        const { x, y, z } = start[i];
+        next[i] = { x: x + delta.x, y: y + delta.y, z };
+    }
+    return next;
+}
+
+export function nudgeStep(step) {
+    return step || 0.25;
+}
+
+export function nudgeSelection(start, indices, key, options = {}) {
+    const distance = nudgeStep(options.step);
+    let dx = 0, dy = 0;
+    switch (key) {
+    case 'ArrowLeft': dx = -distance; break;
+    case 'ArrowRight': dx = distance; break;
+    case 'ArrowUp': dy = distance; break;
+    case 'ArrowDown': dy = -distance; break;
+    default: return start;
+    }
+    return translate(start, indices, displacement(dx, dy, options));
+}
+
+// A drag samples absolute displacement from its press-time snapshot.
+export function beginTranslation(start, indices, extent, cssWidth, publish, { step, axis } = {}) {
     const units = 2 * extent / cssWidth;
+    const options = { step, axis };
     let delta = { x: 0, y: 0 };
     return {
         update(dx, dy) {
-            const x = axis === 'y' ? 0 : snap(dx * units, step);
-            const y = axis === 'x' ? 0 : snap(-dy * units, step);
-            if (x === delta.x && y === delta.y) return delta;
-            delta = { x, y };
-            if (!x && !y) {
-                publish(start);
-            } else {
-                const next = start.slice();
-                for (const i of indices) {
-                    const point = start[i];
-                    next[i] = { x: point.x + x, y: point.y + y, z: point.z };
-                }
-                publish(next);
-            }
+            const next = displacement(dx * units, -dy * units, options);
+            if (next.x === delta.x && next.y === delta.y) return delta;
+            delta = next;
+            publish(translate(start, indices, delta));
             return delta;
         },
         cancel() {

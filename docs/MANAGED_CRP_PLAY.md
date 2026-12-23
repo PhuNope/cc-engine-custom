@@ -193,3 +193,11 @@ Enable **Di chuyển** in the [frustum viewer](SHARED_FRUSTUM.md) and choose a g
 ## CRP2t · Axis constraints
 
 In **Di chuyển**, choose X or Y to move a selection horizontally or vertically in the [frustum viewer](SHARED_FRUSTUM.md). Press the same key again or choose XY to clear the constraint. The grid step applies along the chosen axis.
+
+## CRP2u · Keyboard nudging
+
+In the [frustum viewer](SHARED_FRUSTUM.md), enable Move and press or
+hold an arrow to translate the selection by 0.25 world units or one grid
+step. The axis constraint applies to both drags and keyboard movement.
+The shortcuts are local to the viewer. The paired check includes 11
+keyboard observations at DPR 2.

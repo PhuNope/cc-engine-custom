@@ -1,3 +1,4 @@
+import { checkNudge } from './check-nudge.mjs';
 import { checkAxis } from './check-axis.mjs';
 import { checkSnap } from './check-snap.mjs';
 import { checkMove } from './check-move.mjs';
@@ -177,5 +178,7 @@ export async function checkWheel(send, initial, deadline) {
     const snapDraws = draws.splice(startFocus);
     await checkAxis({ send, evaluate, next, mouse, resize, fit, selection });
     const axisDraws = draws.splice(startFocus);
-    return { axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkNudge({ send, evaluate, next, mouse, resize, fit, selection });
+    const nudgeDraws = draws.splice(startFocus);
+    return { nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }
