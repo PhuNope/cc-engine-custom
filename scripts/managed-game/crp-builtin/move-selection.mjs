@@ -64,6 +64,39 @@ export function alignSelection(start, indices, bounds, command, lock = 'xy') {
     return next;
 }
 
+export function canDistribute(count, axis, lock = 'xy') {
+    return count >= 3 && (axis === 'x' || axis === 'y') && (lock === 'xy' || lock === axis);
+}
+
+export function distributeSelection(start, indices, bounds, axis, lock = 'xy') {
+    if (!canDistribute(indices.length, axis, lock)) return { layout: start };
+    const group = bounds(start, indices);
+    const radius = group.halfExtents[axis];
+    const items = indices.map(index => {
+        const box = bounds(start, [index]);
+        return { index, center: box.center[axis], size: 2 * box.halfExtents[axis] };
+    });
+    items.sort((a, b) => a.center - b.center || a.index - b.index);
+    const occupied = items.reduce((sum, item) => sum + item.size, 0);
+    const free = alignmentDelta(2 * radius, occupied, Math.abs(group.center[axis]));
+    const gap = free / (items.length - 1);
+    if (gap < 0) return { layout: start, gap };
+
+    // An off-center pivot or overlapping bounds can put the extreme edge on a
+    // different owner. Anchor the run to the union, then place each box in order.
+    const edge = group.center[axis] - radius;
+    let layout = start, used = 0;
+    for (const [order, { index, center, size }] of items.entries()) {
+        const target = edge + used + order * gap + size / 2;
+        used += size;
+        const delta = alignmentDelta(target, center, radius);
+        if (!delta) continue;
+        if (layout === start) layout = start.slice();
+        layout[index] = { ...start[index], [axis]: start[index][axis] + delta };
+    }
+    return { layout, gap };
+}
+
 // These owners are direct children of the scene. Assign single targets directly
 // to avoid losing fractional precision when moving from a large coordinate.
 export function positionSelection(start, indices, target, axis, bounds) {

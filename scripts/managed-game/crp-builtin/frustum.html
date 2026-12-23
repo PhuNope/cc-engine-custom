@@ -149,6 +149,23 @@
     #offsetForm label { gap:3px }
     #offsetForm button { padding:7px }
   }
+  #alignment [data-distribute] { border-color:currentColor; margin-left:2px }
+  #spacingStatus { color:#ffdc89; font-size:14px; grid-column:1 / -1 }
+  #spacingStatus:empty, main:not([data-move]) #spacingStatus,
+  header:has(#spacingStatus:not(:empty)) #moveHelp { display:none }
+  #spacingStatus:not(:empty) { display:block; margin:4px 0 }
+  @media(max-width:390px), (min-width:620px) and (max-width:735px) and (max-height:540px) {
+    #alignment:not([hidden]) { gap:6px }
+    #alignment button { padding:4px }
+    #alignment div { gap:2px }
+  }
+  @media(max-width:340px), (min-width:620px) and (max-width:660px) and (max-height:540px) {
+    #alignment svg { width:17px; height:17px }
+    #alignment button { padding:3px }
+  }
+  @media(max-height:540px) {
+    #spacingStatus:not(:empty) { margin:0; font-size:12px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
 <g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
@@ -172,10 +189,11 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2z &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2aa &nbsp; · &nbsp; WEBGL2</small>
 <output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
+<output id="spacingStatus" aria-live="polite"></output>
 <form id="offsetForm" aria-label="Nhập tọa độ theo đơn vị thế giới" autocomplete="off">
 <div class="fields">
 <select id="coordinates" name="coordinates" aria-label="Cách nhập tọa độ" hidden>
@@ -196,6 +214,9 @@
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3V21"/><rect x="5" y="5" width="14" height="5" rx="1"/><rect x="8" y="14" width="8" height="5" rx="1"/></svg></button>
 <button type="button" data-align="right" title="Căn phải" aria-label="Căn phải">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3V21"/><rect x="4" y="5" width="14" height="5" rx="1"/><rect x="10" y="14" width="8" height="5" rx="1"/></svg></button>
+<button type="button" data-distribute="x" title="Chia đều khoảng cách theo X" aria-label="Chia đều khoảng cách theo X" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M2 4V20M22 4V20"/>
+<rect x="5" y="8" width="3" height="8" rx="1"/><rect x="10" y="5" width="4" height="14" rx="1"/><rect x="16" y="8" width="3" height="8" rx="1"/></g></svg></button>
 </div>
 <div role="group" aria-label="Căn theo Y">Y
 <button type="button" data-align="top" title="Căn trên" aria-label="Căn trên">
@@ -204,6 +225,9 @@
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12H21"/><rect x="5" y="5" width="5" height="14" rx="1"/><rect x="14" y="8" width="5" height="8" rx="1"/></svg></button>
 <button type="button" data-align="bottom" title="Căn dưới" aria-label="Căn dưới">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21H21"/><rect x="5" y="4" width="5" height="14" rx="1"/><rect x="14" y="10" width="5" height="8" rx="1"/></svg></button>
+<button type="button" data-distribute="y" title="Chia đều khoảng cách theo Y" aria-label="Chia đều khoảng cách theo Y" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(90 12 12)"><path d="M2 4V20M22 4V20"/>
+<rect x="5" y="8" width="3" height="8" rx="1"/><rect x="10" y="5" width="4" height="14" rx="1"/><rect x="16" y="8" width="3" height="8" rx="1"/></g></svg></button>
 </div>
 </div></header>
 <footer>

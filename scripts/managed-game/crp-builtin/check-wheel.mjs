@@ -1,3 +1,4 @@
+import { checkDistribution } from './check-distribution.mjs';
 import { checkAlignment } from './check-alignment.mjs';
 import { checkNumericMove, checkWorldPosition, checkGroupCenter } from './check-numeric-move.mjs';
 import { checkHistory } from './check-history.mjs';
@@ -193,5 +194,7 @@ export async function checkWheel(send, initial, deadline) {
     const groupDraws = draws.splice(startFocus);
     await checkAlignment({ send, evaluate, next, mouse, resize, fit, selection });
     const alignmentDraws = draws.splice(startFocus);
-    return { alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkDistribution({ send, evaluate, next, mouse, resize, fit, selection });
+    const distributionDraws = draws.splice(startFocus);
+    return { distributionDraws, alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

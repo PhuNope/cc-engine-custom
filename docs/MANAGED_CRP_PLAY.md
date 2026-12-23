@@ -236,3 +236,10 @@ Choose multiple owners and enable Move in the [frustum viewer](SHARED_FRUSTUM.md
 Each axis has three commands to align the selection by its edges or center.
 The paired check includes 17 alignment observations. Use align-selection.test.mjs
 to verify off-center pivots, selection order, axis locks and no-op behavior.
+
+## CRP2aa · Distribute objects
+
+Select at least three owners in the [frustum viewer](SHARED_FRUSTUM.md)
+and enable Move. Use the last X or Y button to equalize gaps within the
+original bounds. The status reports the gap in world units or warns when
+there is too little space. One undo restores the entire layout.

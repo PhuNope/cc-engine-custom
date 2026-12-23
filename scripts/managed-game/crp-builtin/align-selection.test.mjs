@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alignSelection } from './move-selection.mjs';
+import { alignSelection, distributeSelection } from './move-selection.mjs';
 import { createBoundsResolver } from './picking.mjs';
 
 const start = [
@@ -33,4 +33,57 @@ for (const [command, axis, expected] of [
 test('empty or single selection and invalid commands do not create an edit', () => {
     for (const selected of [[], [1]]) assert.equal(alignSelection(start, selected, bounds, 'left'), start);
     assert.equal(alignSelection(start, indices, bounds, 'unknown'), start);
+});
+
+test('X spacing uses actual widths, including a shifted pivot, and preserves unselected owners', () => {
+    const layout = start.map((p, i) => i === 2 ? { ...p, x: 14 } : p);
+    // Outer edges -8 and 18, occupied widths 4 + 6 + 8. Both gaps must be 4.
+    const result = distributeSelection(layout, [2, 0, 1], bounds, 'x');
+    assert.equal(result.gap, 4);
+    assert.deepEqual(result.layout, [layout[0], { x: 3, y: -3, z: -2 }, layout[2], layout[3]]);
+    for (const i of [0, 2, 3]) assert.equal(result.layout[i], layout[i]);
+    assert.equal(layout[1].x, 1);
+    assert.equal(distributeSelection(result.layout, indices, bounds, 'x').layout, result.layout);
+});
+
+test('Y spacing works in world order with four owners, different heights and fractional gaps', () => {
+    const layout = start.map((p, i) => ({ ...p, y: [24.5, -11, 20, 2][i] }));
+    const placed = distributeSelection(layout, [3, 1, 0, 2], bounds, 'y', 'y');
+    // Outer edges -15 and 26.5. Heights in bottom-up order are 6, 10, 8, 4.
+    assert.equal(placed.gap, 4.5);
+    assert.deepEqual(placed.layout.map(p => p.y), [24.5, -11, 14, 0.5]);
+    assert.deepEqual(placed.layout.map(p => [p.x, p.z]), layout.map(p => [p.x, p.z]));
+    assert.deepEqual(bounds(placed.layout, [0, 1, 2, 3]), bounds(layout, [0, 1, 2, 3]));
+});
+
+test('center ties use renderer order, even when another owner defines the outside edge', () => {
+    const layout = start.map((p, i) => ({ ...p, x: [-1, 0, 20, 90][i] }));
+    const forward = distributeSelection(layout, indices, bounds, 'x');
+    const reverse = distributeSelection(layout, [2, 1, 0], bounds, 'x');
+    assert.deepEqual(reverse, forward);
+    assert.equal(forward.gap, 4.5);
+    assert.deepEqual(forward.layout.map(p => p.x), [-2, 8.5, 20, 90]);
+    assert.deepEqual(bounds(reverse.layout, indices), bounds(layout, indices));
+});
+
+test('insufficient space, locked axes and small selections do not change history', () => {
+    const result = distributeSelection(start, indices, bounds, 'x');
+    assert.equal(result.layout, start);
+    assert.ok(result.gap < 0);
+    for (const owners of [[], [0], [1, 2]]) {
+        assert.equal(distributeSelection(start, owners, bounds, 'x').layout, start);
+    }
+    const layout = start.map((p, i) => i === 2 ? { ...p, x: 14 } : p);
+    assert.equal(distributeSelection(layout, indices, bounds, 'x', 'y').layout, layout);
+    assert.equal(distributeSelection(layout, indices, bounds, 'z').layout, layout);
+});
+
+test('zero gaps are valid and decimal spacing stays idempotent far from the origin', () => {
+    const touching = start.map((p, i) => i === 2 ? { ...p, x: 6 } : p);
+    const packed = distributeSelection(touching, indices, bounds, 'x');
+    assert.equal(packed.gap, 0);
+    assert.equal(packed.layout[1].x, -1);
+    const far = start.map((p, i) => ({ ...p, x: 9000 + [0.01, 5.1, 22.49, 31.99][i] }));
+    const { layout } = distributeSelection(far, [0, 1, 2, 3], bounds, 'x');
+    assert.equal(distributeSelection(layout, [2, 3, 1, 0], bounds, 'x').layout, layout);
 });

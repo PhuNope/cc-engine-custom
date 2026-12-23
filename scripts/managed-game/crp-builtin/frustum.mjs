@@ -2,7 +2,8 @@ import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
 import {
-    alignSelection, beginTranslation, canAlign, editedPose, nudgeSelection, nudgeStep, offsetSelection, positionSelection,
+    alignSelection, beginTranslation, canAlign, canDistribute, distributeSelection, editedPose,
+    nudgeSelection, nudgeStep, offsetSelection, positionSelection,
 } from './move-selection.mjs';
 import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
@@ -324,10 +325,41 @@ async function start() {
     const numericForm = bindNumericMove(document.querySelector('#offsetForm'),
         document.querySelector('#worldPosition'), applyCoordinates);
     const alignment = document.querySelector('#alignment');
-    const alignButtons = [...alignment.querySelectorAll('button')];
+    const alignButtons = [...alignment.querySelectorAll('[data-align]')];
+    const spacingButtons = [...alignment.querySelectorAll('[data-distribute]')];
+    const spacingStatus = document.querySelector('#spacingStatus');
+    function clearSpacing() {
+        spacingStatus.textContent = '';
+    }
+    function syncDistribution(count, lock) {
+        clearSpacing();
+        for (const button of spacingButtons) {
+            button.hidden = count < 3;
+            button.disabled = !canDistribute(count, button.dataset.distribute, lock);
+        }
+    }
+    document.querySelector('#offsetForm').addEventListener('input', clearSpacing);
+    for (const button of spacingButtons) {
+        button.onclick = () => {
+            if (!canEdit() || !canvas.hasAttribute('data-move')) return;
+            const axis = button.dataset.distribute;
+            const result = distributeSelection(layout, selection.selectedIndices(), selection.bounds, axis, canvas.dataset.axis);
+            if (result.gap === undefined) return;
+            if (result.gap < 0) {
+                spacingStatus.textContent = 'Thiếu chỗ theo ' + axis.toUpperCase() + '. Hãy kéo hai mép ra xa hơn.';
+                return;
+            }
+            const changed = applyEdit(result.layout);
+            if (changed) numericForm.clear();
+            const gap = result.gap.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+            spacingStatus.textContent = (changed ? 'Đã chia đều ' : 'Đã đều sẵn theo ') +
+                axis.toUpperCase() + ' · Khoảng cách ' + gap;
+        };
+    }
     for (const button of alignButtons) {
         button.onclick = () => {
             if (!canEdit() || !canvas.hasAttribute('data-move')) return;
+            clearSpacing();
             const next = alignSelection(layout, selection.selectedIndices(), selection.bounds,
                 button.dataset.align, canvas.dataset.axis);
             if (applyEdit(next)) numericForm.clear();
@@ -348,9 +380,11 @@ async function start() {
         const point = group ? selection.bounds(layout, indices).center : layout[indices[0]];
         numericForm.updatePosition(point, group);
         alignment.hidden = !group;
+        syncDistribution(indices.length, canvas.dataset.axis);
     }
     function selectAxis(axis) {
         numericForm.setAxis(axis);
+        syncDistribution(selection?.selectedIndices().length ?? 0, axis);
         for (const button of alignButtons) button.disabled = !canAlign(button.dataset.align, axis);
         canvas.dataset.axis = axis;
         for (const button of axisButtons) {
@@ -374,6 +408,7 @@ async function start() {
         updateStepHint();
     }
     function setMove(enabled) {
+        clearSpacing();
         if (!enabled) numericForm.reset();
         moveButton.setAttribute('aria-pressed', String(enabled));
         canvas.toggleAttribute('data-move', enabled);
