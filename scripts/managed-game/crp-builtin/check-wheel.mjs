@@ -1,4 +1,4 @@
-import { checkNumericMove, checkWorldPosition } from './check-numeric-move.mjs';
+import { checkNumericMove, checkWorldPosition, checkGroupCenter } from './check-numeric-move.mjs';
 import { checkHistory } from './check-history.mjs';
 import { checkNudge } from './check-nudge.mjs';
 import { checkAxis } from './check-axis.mjs';
@@ -188,5 +188,7 @@ export async function checkWheel(send, initial, deadline) {
     const numericDraws = draws.splice(startFocus);
     await checkWorldPosition({ send, evaluate, next, mouse, resize, fit, selection });
     const worldDraws = draws.splice(startFocus);
-    return { worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkGroupCenter({ send, evaluate, next, mouse, resize, fit, selection });
+    const groupDraws = draws.splice(startFocus);
+    return { groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

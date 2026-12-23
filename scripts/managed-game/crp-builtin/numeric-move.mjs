@@ -24,7 +24,7 @@ export function bindNumericMove(form, readout, apply) {
     const submit = form.querySelector('button[type=submit]');
     const fields = { x: form.elements.namedItem('dx'), y: form.elements.namedItem('dy') };
     const message = form.querySelector('[role=alert]');
-    let position;
+    let position, isGroup = false;
     function label(name) {
         return (mode.value === 'world' ? '' : 'Δ') + name.toUpperCase();
     }
@@ -42,7 +42,8 @@ export function bindNumericMove(form, readout, apply) {
             field.labels[0].querySelector('span').textContent = label(name);
             field.placeholder = world && position ? display(position[name]) : '0';
         }
-        submit.title = world ? 'Đặt vị trí thế giới. Ô trống giữ nguyên trục đó (Enter)'
+        const destination = isGroup ? 'tâm nhóm' : 'vị trí thế giới';
+        submit.title = world ? 'Đặt ' + destination + '. Ô trống giữ nguyên trục đó (Enter)'
             : 'Dịch đúng số đã nhập, không làm tròn theo lưới (Enter)';
     }
     function reset() {
@@ -50,8 +51,13 @@ export function bindNumericMove(form, readout, apply) {
         clear();
         syncFields();
     }
-    function updatePosition(next) {
-        if (position === next) return;
+    function updatePosition(next, group) {
+        if (position === next && group === isGroup) return;
+        if (group !== isGroup) {
+            isGroup = group;
+            mode.querySelector('[value=world]').textContent = group ? 'Tâm' : 'Vị trí';
+            readout.setAttribute('aria-label', group ? 'Tâm khung bao của nhóm' : 'Vị trí thế giới');
+        }
         position = next;
         mode.hidden = readout.hidden = !position;
         if (!position) {
@@ -60,7 +66,8 @@ export function bindNumericMove(form, readout, apply) {
             return;
         }
         const { x, y, z } = position;
-        readout.textContent = 'Thế giới · X ' + display(x) + ' · Y ' + display(y) + ' · Z ' + display(z);
+        const title = group ? 'Tâm nhóm' : 'Thế giới';
+        readout.textContent = title + ' · X ' + display(x) + ' · Y ' + display(y) + ' · Z ' + display(z);
         syncFields();
     }
     mode.addEventListener('change', () => {

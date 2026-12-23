@@ -124,7 +124,12 @@
     main[data-move][data-focused] dl { top:calc(3vh + 140px) }
   }
 </style>
-<svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g></svg>
+<svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
+<g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
+<circle r="7" fill="#0e1a2e"/>
+<path d="M-12 0h7M5 0h7M0-12v7M0 5v7"/>
+<circle r="2" fill="#ffdc89" stroke="none"/>
+</g></svg>
 <svg id="snapGuide" aria-hidden="true">
 <defs>
 <pattern id="snapDots" patternUnits="userSpaceOnUse"><circle fill="#b0ecff" opacity=".27"/></pattern>
@@ -141,7 +146,7 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2x &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2y &nbsp; · &nbsp; WEBGL2</small>
 <output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>

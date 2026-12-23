@@ -27,9 +27,24 @@ export function offsetSelection(start, indices, { x, y }, axis) {
     return translate(start, indices, displacement(x, y, { axis }));
 }
 
+function centerDelta(target, center, halfExtent) {
+    if (target == null) return 0;
+    const delta = target - center;
+    // Merging translated extremes can leave a few ulps after applying a decimal target.
+    const tolerance = 4 * Number.EPSILON * Math.max(1, Math.abs(center), halfExtent);
+    return Math.abs(delta) <= tolerance ? 0 : delta;
+}
+
 // These owners are direct children of the scene. Assign targets directly:
 // subtracting and re-adding a large origin can lose fractional precision.
-export function positionSelection(start, indices, target, axis) {
+export function positionSelection(start, indices, target, axis, bounds) {
+    if (indices.length > 1 && bounds) {
+        const { center, halfExtents } = bounds;
+        return offsetSelection(start, indices, {
+            x: centerDelta(target.x, center.x, halfExtents.x),
+            y: centerDelta(target.y, center.y, halfExtents.y),
+        }, axis);
+    }
     if (indices.length !== 1) return start;
     const [index] = indices;
     const current = start[index];

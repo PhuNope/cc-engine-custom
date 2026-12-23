@@ -140,8 +140,8 @@ export async function checkWorldPosition({ send, evaluate, next, mouse, resize, 
     await mouse('mouseReleased', 250, 400, true);
     assert.equal(await selection(), 'Left,Center');
     assert.equal(await mode(), 'offset');
-    assert.equal(await evaluate('document.querySelector("#coordinates").hidden'), true);
-    assert.equal(await readout(), '');
+    assert.equal(await evaluate('document.querySelector("#coordinates").hidden'), false);
+    assert.equal(await readout(), 'Tâm nhóm · X -2,996 · Y 1 · Z 0,5');
     assert.deepEqual(await fields(), [['', true], ['', false]]);
     await type('dy', '0.5');
     await submit();
@@ -149,6 +149,84 @@ export async function checkWorldPosition({ send, evaluate, next, mouse, resize, 
     assert.deepEqual(await evaluate('frustumCheck.frames.at(-1).positions'), [[-7, 0.5], [0, 1.5], [7, 0]]);
     await click('[data-mode=reset]');
     await next('reset', 1520);
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+}
+
+export async function checkGroupCenter({ send, evaluate, next, mouse, resize, fit, selection }) {
+    const { click, submit, status, type, key } = numericControls(send, evaluate);
+    const readout = () => evaluate('document.querySelector("#worldPosition").textContent');
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-5, actual + ' vs ' + expected);
+    async function verify(x, y, mode = 'move') {
+        await next(mode, 1520);
+        const frame = await evaluate('frustumCheck.frames.at(-1)');
+        assert.equal(await selection(), 'Left,Center');
+        const [left, center, right] = frame.positions;
+        near(left[0], x - 4.004);
+        near(center[0], x + 2.996);
+        near(left[1], y);
+        near(center[1], y);
+        assert.deepEqual(right, [7, 0]);
+        const marker = await evaluate('document.querySelector("#groupCenter").getBoundingClientRect().toJSON()');
+        const { view } = frame;
+        const scale = 240 / view.limit;
+        assert.ok(Math.abs(marker.x + marker.width / 2 - (240 + (x - view.x) * scale)) < 0.2);
+        assert.ok(Math.abs(marker.y + marker.height / 2 - (380 - (y - view.y) * scale)) < 0.2);
+        return frame;
+    }
+
+    await resize(480, 760, 2);
+    await next('reset', 1520);
+    await mouse('mousePressed', 10, 350, true);
+    await mouse('mouseMoved', 250, 400, true);
+    await mouse('mouseReleased', 250, 400, true);
+    assert.equal(await readout(), 'Tâm nhóm · X -2,996 · Y 0 · Z 0,5');
+    await click('#move');
+    await evaluate('document.querySelector("#snapStep").value = "2"');
+    await evaluate('document.querySelector("#coordinates").focus()');
+    await key('ArrowDown', 40);
+    assert.equal(await evaluate('document.querySelector("#coordinates").selectedOptions[0].textContent'), 'Tâm');
+    await type('dx', '1,25');
+    await type('dy', '-0.5');
+    await key('Enter', 13);
+    const first = await verify(1.25, -0.5);
+    assert.equal(await readout(), 'Tâm nhóm · X 1,25 · Y -0,5 · Z 0,5');
+    await click('#undo');
+    await next('move', 1520);
+    assert.equal(await evaluate('frustumCheck.frames.at(-1).positions'), undefined);
+    assert.equal(await evaluate('document.querySelector("#undo").disabled'), true);
+    await click('#redo');
+    await verify(1.25, -0.5);
+    const before = await status();
+    await type('dx', '1.25');
+    await submit();
+    assert.deepEqual(await status(), before);
+
+    await click('#axisControls [value=x]');
+    await type('dx', '0');
+    await submit();
+    await verify(0, -0.5);
+    await click('#axisControls [value=y]');
+    await type('dy', '120');
+    await submit();
+    const outside = await verify(0, 120);
+    assert.deepEqual(outside.view, first.view);
+    assert.deepEqual(outside.submitted, ['Right']);
+    // Both selected owners are culled. Their real extents must still determine the delta.
+    await type('dy', '2');
+    await submit();
+    await verify(0, 2);
+    await click('#undo');
+    await verify(0, 120);
+    await click('#focus');
+    const focused = await verify(0, 120, 'focus');
+    near(focused.view.x, 0);
+    near(focused.view.y, 120);
+    assert.deepEqual(focused.submitted, ['Center', 'Left']);
+    await click('[data-mode=reset]');
+    await next('reset', 1520);
+    assert.equal(await readout(), '');
+    assert.equal(await evaluate('document.querySelector("#groupCenter").style.display'), 'none');
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
 }

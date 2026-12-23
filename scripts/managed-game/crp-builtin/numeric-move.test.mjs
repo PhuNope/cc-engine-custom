@@ -51,11 +51,32 @@ test('a world target is idempotent and preserves untouched coordinates without d
     assert.equal(positionSelection(moved, [0], { x: null, y: null }, 'xy'), moved);
 });
 
-test('absolute placement requires a single owner and respects the axis lock', () => {
+test('without group bounds only a single owner may be positioned and axis locks still apply', () => {
     const start = [{ x: -7, y: 3, z: 1 }, { x: 0, y: 2, z: 4 }];
     const target = { x: 5.125, y: 0 };
     for (const indices of [[], [0, 1]]) assert.equal(positionSelection(start, indices, target, 'xy'), start);
     assert.deepEqual(positionSelection(start, [0], target, 'x')[0], { x: 5.125, y: 3, z: 1 });
     assert.deepEqual(positionSelection(start, [0], target, 'y')[0], { x: -7, y: 0, z: 1 });
     assert.equal(positionSelection(start, [1], { x: 4, y: 2 }, 'y'), start);
+});
+
+test('place the entire group by its bounds center, including negative and blank targets', () => {
+    const start = [{ x: -7, y: 1, z: 2 }, { x: 0, y: 3, z: 4 }, { x: 7, y: 0, z: 1 }];
+    const bounds = { center: { x: -2.5, y: 2 }, halfExtents: { x: 6, y: 5 } };
+    const target = { x: 0, y: -1.25 };
+    const moved = positionSelection(start, [0, 1], target, 'xy', bounds);
+    assert.deepEqual(moved, [{ x: -4.5, y: -2.25, z: 2 }, { x: 2.5, y: -0.25, z: 4 }, start[2]]);
+    assert.equal(moved[2], start[2]);
+    const horizontal = positionSelection(start, [0, 1], target, 'x', bounds);
+    assert.deepEqual(horizontal.map(p => p.y), [1, 3, 0]);
+    assert.deepEqual(positionSelection(start, [0, 1], { x: 0, y: null }, 'xy', bounds), horizontal);
+    assert.equal(positionSelection(start, [0, 1], { x: -2.5, y: 3 }, 'x', bounds), start);
+    assert.equal(positionSelection(start, [0, 1], { x: null, y: null }, 'y', bounds), start);
+});
+
+test('round-off in a recomputed center does not create a second history entry', () => {
+    const start = [{ x: -3, y: 1, z: 2 }, { x: 4, y: 3, z: 4 }];
+    const bounds = { center: { x: 0.1 + 0.2, y: 2 }, halfExtents: { x: 7, y: 6 } };
+    assert.equal(positionSelection(start, [0, 1], { x: 0.3, y: 2 }, 'xy', bounds), start);
+    assert.notEqual(positionSelection(start, [0, 1], { x: 0.30001, y: 2 }, 'xy', bounds), start);
 });

@@ -222,3 +222,10 @@ The [frustum viewer](SHARED_FRUSTUM.md) shows the selected owner's world
 coordinates. In Move, choose Vị trí for absolute XY and Dịch for offsets.
 Blank absolute fields preserve their coordinates. The paired check includes
 11 world position observations and exercises the switch to a group.
+
+## CRP2y · Group center
+
+Select two or more owners in the [frustum viewer](SHARED_FRUSTUM.md).
+The crosshair shows the center of the combined bounds. In Move, choose
+Tâm to set the center by absolute XY. The paired check exercises 11 group
+observations including edits while both selected owners are culled.

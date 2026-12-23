@@ -61,15 +61,33 @@ export function nextSelection(current, hit, extend) {
     return next;
 }
 
-function combinedBounds(cc, selected) {
-    let bounds;
-    for (const renderer of selected) {
-        const world = renderer.model.worldBounds;
-        // Never use a live model's culling bounds as the merge destination.
-        if (!bounds) bounds = world.clone();
-        else cc.geometry.AABB.merge(bounds, bounds, world);
-    }
-    return bounds;
+// This fixture only translates owners. Capture scaled world extents once, relative to each
+// origin, so pending input and culled owners use the same geometry as the displayed frame.
+export function createBoundsResolver(renderers) {
+    const axes = ['x', 'y', 'z'];
+    const shapes = renderers.map(({ node, model }) => {
+        const { center, halfExtents } = model.worldBounds;
+        const shape = {};
+        for (const axis of axes) {
+            const offset = center[axis] - node.worldPosition[axis];
+            shape[axis] = { min: offset - halfExtents[axis], max: offset + halfExtents[axis] };
+        }
+        return shape;
+    });
+    return (layout, indices) => {
+        if (!indices.length) return;
+        const center = {}, halfExtents = {};
+        for (const axis of axes) {
+            let min = Infinity, max = -Infinity;
+            for (const i of indices) {
+                min = Math.min(min, layout[i][axis] + shapes[i][axis].min);
+                max = Math.max(max, layout[i][axis] + shapes[i][axis].max);
+            }
+            center[axis] = (min + max) / 2;
+            halfExtents[axis] = (max - min) / 2;
+        }
+        return { center, halfExtents };
+    };
 }
 
 export function createSelection(cc, camera, renderers, canvas) {
@@ -84,7 +102,19 @@ export function createSelection(cc, camera, renderers, canvas) {
     }));
     const marquee = document.querySelector('#marquee');
     const hulls = new Map();
-    let selected = new Set(), drag;
+    const marker = document.querySelector('#groupCenter');
+    let selected = new Set(), drag, resolveBounds, displayedLayout;
+
+    function paintCenter() {
+        const show = !drag && selected.size > 1;
+        marker.style.display = show ? '' : 'none';
+        if (!show) return;
+        const { center } = resolveBounds(displayedLayout, selectedIndices());
+        const world = new cc.Vec3(center.x, center.y, center.z);
+        const { x, y } = camera.worldToScreen(new cc.Vec3(), world);
+        const scale = camera.width / canvas.clientWidth;
+        marker.setAttribute('transform', 'translate(' + x + ' ' + (camera.height - y) + ') scale(' + scale + ')');
+    }
 
     function boxFor(corners) {
         return corners && cameraBox(corners, canvas.getBoundingClientRect(), camera);
@@ -97,6 +127,7 @@ export function createSelection(cc, camera, renderers, canvas) {
         return owners;
     }
     function paint() {
+        paintCenter();
         const box = boxFor(drag);
         const shown = box ? hits(box) : selected;
         marquee.style.display = box ? '' : 'none';
@@ -126,7 +157,9 @@ export function createSelection(cc, camera, renderers, canvas) {
             : hint;
         label.dataset.owner = names.join(',');
     }
-    function update(submitted) {
+    function update(submitted, layout) {
+        resolveBounds ??= createBoundsResolver(renderers);
+        displayedLayout = layout;
         group.ownerSVGElement.setAttribute('viewBox', '0 0 ' + camera.width + ' ' + camera.height);
         // Cache the displayed hulls once per Camera change, not per pointer move.
         hulls.clear();
@@ -149,7 +182,7 @@ export function createSelection(cc, camera, renderers, canvas) {
     }
     return {
         get hasSelection() { return selected.size > 0; },
-        get bounds() { return combinedBounds(cc, selected); },
+        bounds(layout, indices = selectedIndices()) { return resolveBounds(layout, indices); },
         update,
         clear() { commit(new Set()); },
         preview(corners) { drag = corners; paint(); },

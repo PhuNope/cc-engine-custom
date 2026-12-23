@@ -80,6 +80,7 @@ try {
     assert.equal(wheel.moveDraws.length, 11);
     assert.equal(wheel.snapDraws.length, 7);
     assert.equal(wheel.axisDraws.length, 7);
+    assert.deepEqual(wheel.groupDraws, [3, 3, 3, 3, 3, 1, 3, 1, 2, 3, 3]);
     assert.equal(wheel.worldDraws.length, 11);
     assert.ok(wheel.worldDraws.every(n => n === 3));
     assert.equal(wheel.numericDraws.length, 9);

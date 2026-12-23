@@ -272,7 +272,7 @@ async function start() {
                     const positions = edited ? renderers.map(r => [r.node.worldPosition.x, r.node.worldPosition.y]) : undefined;
                     result.frames.push({ mode, view, positions, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
-                    selection?.update(submitted);
+                    selection?.update(submitted, frameLayout);
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
@@ -323,13 +323,18 @@ async function start() {
         document.querySelector('#worldPosition'), applyCoordinates);
     function applyCoordinates(values, mode) {
         if (!canEdit() || !canvas.hasAttribute('data-move') || !selection.hasSelection) return false;
-        const move = mode === 'world' ? positionSelection : offsetSelection;
-        const next = move(layout, selection.selectedIndices(), values, canvas.dataset.axis);
+        const indices = selection.selectedIndices();
+        const axis = canvas.dataset.axis;
+        const next = mode === 'world'
+            ? positionSelection(layout, indices, values, axis, selection.bounds(layout, indices))
+            : offsetSelection(layout, indices, values, axis);
         return applyEdit(next);
     }
     function syncPosition() {
         const indices = selection.selectedIndices();
-        numericForm.updatePosition(indices.length === 1 ? layout[indices[0]] : undefined);
+        const group = indices.length > 1;
+        const point = group ? selection.bounds(layout, indices).center : layout[indices[0]];
+        numericForm.updatePosition(point, group);
     }
     function selectAxis(axis) {
         numericForm.setAxis(axis);
@@ -442,7 +447,7 @@ async function start() {
         drag.stop();
         // The model bounds still reflect the preview until the next render on rollback.
         // Keep the fitted bounds for the lifetime of this focus, including resize.
-        focusBounds = selection.bounds;
+        focusBounds = selection.bounds(layout);
         current = 'focus';
         refresh().catch(fail);
     }
