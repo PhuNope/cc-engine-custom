@@ -15,6 +15,7 @@ export function bindDrag(canvas, enabled, move, { pick, preview, selectBox, begi
         active = undefined;
         if (box) preview(null);
         if (translation && moved && !commit) translation.cancel();
+        translation?.finish?.();
         delete canvas.dataset.dragging;
         if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     }

@@ -1,22 +1,34 @@
-// All sample owners share the same parent. Convert absolute pointer deltas
-// to the orthographic XY plane once, without accumulating per-frame error.
-export function beginTranslation(start, indices, extent, cssWidth, publish) {
+// Round ties away from zero in both directions. A zero step means free movement.
+function snap(delta, step) {
+    return step > 0 ? Math.sign(delta) * Math.round(Math.abs(delta) / step) * step : delta;
+}
+
+// All sample owners share the same parent. Quantize the displacement once
+// from the press position so off-grid owners keep their relative offsets.
+export function beginTranslation(start, indices, extent, cssWidth, publish, step = 0) {
     const units = 2 * extent / cssWidth;
-    let lastX = 0, lastY = 0;
+    let delta = { x: 0, y: 0 };
     return {
         update(dx, dy) {
-            if (dx === lastX && dy === lastY) return;
-            lastX = dx;
-            lastY = dy;
-            if (!dx && !dy) return publish(start);
-            const next = start.slice();
-            for (const i of indices) {
-                const { x, y, z } = start[i];
-                next[i] = { x: x + dx * units, y: y - dy * units, z };
+            const x = snap(dx * units, step);
+            const y = snap(-dy * units, step);
+            if (x === delta.x && y === delta.y) return delta;
+            delta = { x, y };
+            if (!x && !y) {
+                publish(start);
+            } else {
+                const next = start.slice();
+                for (const i of indices) {
+                    const point = start[i];
+                    next[i] = { x: point.x + x, y: point.y + y, z: point.z };
+                }
+                publish(next);
             }
-            publish(next);
+            return delta;
         },
-        cancel() { publish(start); },
+        cancel() {
+            if (delta.x || delta.y) publish(start);
+        },
     };
 }
 

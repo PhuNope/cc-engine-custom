@@ -41,3 +41,42 @@ test('edited culling retains clipped owners and avoids ambiguous readback at ove
     assert.deepEqual(overlap.visible, ['Left', 'Center']);
     assert.deepEqual(overlap.expected, []);
 });
+
+test('grid snaps the shared displacement symmetrically from off-grid positions', () => {
+    const start = [{ x: -7.25, y: 0.125, z: 1 }, { x: 0.125, y: -1.75, z: 2 }, { x: 7, y: 0, z: 0 }];
+    const frames = [];
+    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), 1);
+    drag.update(9, -9);
+    assert.equal(frames.length, 0);
+    drag.update(-10, -30);
+    assert.deepEqual(frames[0], [{ x: -8.25, y: 2.125, z: 1 }, { x: -0.875, y: 0.25, z: 2 }, start[2]]);
+    assert.equal(frames[0][2], start[2]);
+    drag.update(-27, -42);
+    assert.equal(frames.length, 1);
+    drag.update(10, 30);
+    assert.deepEqual(frames[1][0], { x: -6.25, y: -1.875, z: 1 });
+    drag.update(4, 4);
+    assert.equal(frames[2], start);
+    drag.cancel();
+    assert.equal(frames.length, 3);
+});
+
+test('fractional steps use world units at different zoom levels and cancellation restores the snapshot', () => {
+    const start = [{ x: 0.25, y: -0.125, z: 3 }];
+    for (const [extent, width, pixels] of [[5, 400, 14], [10, 400, 7], [10, 800, 14]]) {
+        const frames = [];
+        const drag = beginTranslation(start, [0], extent, width, next => frames.push(next), 0.5);
+        drag.update(pixels, -pixels);
+        assert.deepEqual(frames[0][0], { x: 0.75, y: 0.375, z: 3 });
+        drag.cancel();
+        assert.equal(frames[1], start);
+    }
+});
+
+test('a two-unit grid preserves odd spacing and does not accumulate sub-step motion', () => {
+    const start = [{ x: -7, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+    const frames = [];
+    const drag = beginTranslation(start, [0, 1], 10, 400, next => frames.push(next), 2);
+    for (let dx = 1; dx < 60; dx++) drag.update(dx, 0);
+    assert.deepEqual(frames, [[{ x: -5, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }]]);
+});

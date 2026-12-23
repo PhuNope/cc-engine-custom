@@ -1,3 +1,4 @@
+import { withSnapGuide } from './snap-guide.mjs';
 import { beginTranslation, editedPose } from './move-selection.mjs';
 import { focusView, isFocusKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
@@ -9,6 +10,7 @@ const result = globalThis.frustumCheck = { phase: 'loading', frames: [] };
 const status = document.querySelector('#status');
 const buttons = [...document.querySelectorAll('[data-mode]')];
 const target = document.querySelector('#target');
+const snapStep = document.querySelector('#snapStep');
 const moveButton = document.querySelector('#move');
 const focusButton = document.querySelector('#focus');
 const panel = document.querySelector('main');
@@ -358,11 +360,14 @@ async function start() {
             if (!indices.length) return null;
             const start = layout, previous = current;
             compactMove = panel.hasAttribute('data-focused');
-            return beginTranslation(start, indices, extent, canvas.getBoundingClientRect().width, next => {
+            const width = canvas.getBoundingClientRect().width;
+            const step = Number(snapStep.value);
+            const translation = beginTranslation(start, indices, extent, width, next => {
                 layout = next;
                 current = next === start ? previous : 'move';
                 refresh().catch(fail);
-            });
+            }, step);
+            return step ? withSnapGuide(translation, event, step, width / (2 * extent)) : translation;
         },
         pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
         preview: selection.preview,
@@ -412,6 +417,7 @@ async function start() {
     }, { passive: false, capture: true });
     target.onchange = () => {
         resetInput();
+        snapStep.value = '0';
         layout = applied = home;
         selection.clear();
         selectGroup(target.value);
@@ -423,6 +429,7 @@ async function start() {
             resetInput();
             current = button.dataset.mode;
             if (current === 'reset') {
+                snapStep.value = '0';
                 layout = home;
                 selection.clear();
             }

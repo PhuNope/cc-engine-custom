@@ -185,3 +185,7 @@ Shift-drag in the [frustum viewer](SHARED_FRUSTUM.md) to preview a group. Releas
 ## CRP2r · Move selection
 
 Select a group in the [frustum viewer](SHARED_FRUSTUM.md), enable **Di chuyển** and drag a selected member. Release to keep the preview positions or press Escape to restore them. **Khôi phục** resets the viewer.
+
+## CRP2s · Grid snapping
+
+Enable **Di chuyển** in the [frustum viewer](SHARED_FRUSTUM.md) and choose a grid step. Drag from a selected owner to move the group in increments of 0.5, 1 or 2 scene units. Choose **Lưới tắt** for free movement.

@@ -20,7 +20,15 @@
     #focus { padding:5px 8px }
   }
   @media(max-height:400px) {
-    main[data-focused] dl, main[data-focused] #selection { display:none }
+    main[data-focused] dl, main[data-move] dl, main[data-focused] #selection { display:none }
+  }
+  .selectionRow { display:flex; align-items:center; justify-content:center; gap:14px; margin:4px 0 }
+  #snapStep { font-size:13px; padding:4px 6px; font-variant-numeric:tabular-nums }
+  #snapGuide { display:none; position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:4 }
+  #snapGuide text { font:600 13px monospace; fill:#ffdc89; text-anchor:middle; white-space:pre }
+  @media(max-width:520px) {
+    .selectionRow { gap:6px }
+    #selection { max-width:210px }
   }
   #highlight { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:3 }
   #marquee { fill:#76e7cd18; stroke:#76e7cd; stroke-width:2; stroke-dasharray:7 4; vector-effect:non-scaling-stroke }
@@ -57,8 +65,22 @@
   }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g></svg>
+<svg id="snapGuide" aria-hidden="true">
+<defs>
+<pattern id="snapDots" patternUnits="userSpaceOnUse"><circle fill="#b0ecff" opacity=".27"/></pattern>
+</defs>
+<rect width="100%" height="100%" fill="url(#snapDots)"/>
+<line stroke="#ffdc89" stroke-width="2" stroke-dasharray="5 4"/>
+<g id="snapMarker" fill="#ffdc89" stroke="#0e1a2e" stroke-width="2">
+<circle r="6"/><circle r="2" fill="#0e1a2e" stroke="none"/>
+</g>
+<g id="snapBadge">
+<rect x="-74" y="-14" rx="7" width="148" height="28" fill="#0e1a2e" stroke="#ffdc89"/>
+<text y="5"></text>
+</g>
+</svg>
 <main>
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2r &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2s &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp">Kéo tinh thể đã chọn để di chuyển nhóm · Esc để hủy</p></header>
 <footer>
@@ -76,7 +98,15 @@
 <button id="move" type="button" aria-pressed="false" title="Kéo từ tinh thể đã chọn để di chuyển nhóm. Esc để hủy." disabled>Di chuyển</button>
 <button id="focus" type="button" aria-keyshortcuts="F" title="Căn giữa và phóng vừa nhóm đã chọn (F)" disabled>Căn giữa <kbd>F</kbd></button>
 <div id="zoom">
+<div class="selectionRow">
+<select id="snapStep" aria-label="Bước lưới khi di chuyển" title="Bật Di chuyển rồi kéo nhóm theo bước lưới">
+<option value="0">Lưới tắt</option>
+<option value="0.5">Lưới 0,5</option>
+<option value="1">Lưới 1</option>
+<option value="2">Lưới 2</option>
+</select>
 <div id="selection" data-owner="" role="status">Shift + kéo để chọn vùng · Shift + nhấp để thêm hoặc bỏ</div>
+</div>
 <button data-mode="fit" disabled>Toàn cảnh</button>
 <button data-mode="wide" disabled>Thu nhỏ</button>
 <button data-mode="sides" disabled>Sát hai mép</button>
