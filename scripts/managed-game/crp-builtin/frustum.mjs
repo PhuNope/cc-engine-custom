@@ -1,6 +1,7 @@
+import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
-import { beginTranslation, editedPose, nudgeSelection, nudgeStep } from './move-selection.mjs';
+import { beginTranslation, editedPose, nudgeSelection, nudgeStep, offsetSelection } from './move-selection.mjs';
 import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
@@ -318,7 +319,13 @@ async function start() {
         moves.record(next, event);
         syncHistory();
     }
+    const offsetForm = bindNumericMove(document.querySelector('#offsetForm'), delta => {
+        if (!canEdit() || !canvas.hasAttribute('data-move') || !selection.hasSelection) return false;
+        const next = offsetSelection(layout, selection.selectedIndices(), delta, canvas.dataset.axis);
+        return applyEdit(next);
+    });
     function selectAxis(axis) {
+        offsetForm.setAxis(axis);
         canvas.dataset.axis = axis;
         for (const button of axisButtons) {
             button.setAttribute('aria-pressed', String(button.value === axis));
@@ -333,6 +340,7 @@ async function start() {
     }
     snapStep.addEventListener('change', updateStepHint);
     function resetMovement() {
+        offsetForm.clear();
         moves.reset();
         syncHistory();
         selectAxis('xy');
@@ -340,6 +348,7 @@ async function start() {
         updateStepHint();
     }
     function setMove(enabled) {
+        if (!enabled) offsetForm.clear();
         moveButton.setAttribute('aria-pressed', String(enabled));
         canvas.toggleAttribute('data-move', enabled);
         panel.toggleAttribute('data-move', enabled);
@@ -350,6 +359,7 @@ async function start() {
     }
     function applyPick(action) {
         const changed = action();
+        if (changed) offsetForm.clear();
         if (current === 'focus' && changed) {
             current = 'drag';
             panel.removeAttribute('data-focused');
@@ -440,12 +450,19 @@ async function start() {
     function nudge(event) {
         // Accumulate from the requested layout even while a draw is in flight.
         const next = nudgeSelection(layout, selection.selectedIndices(), event.key, movementOptions());
-        if (next === layout) return;
+        applyEdit(next, event);
+    }
+    function canEdit() {
+        return enabled() && !drag.active && !pendingPicks.length;
+    }
+    function applyEdit(next, event) {
+        if (next === layout) return false;
         commitMove(next, event);
         showMove(next);
+        return true;
     }
     function replay(command) {
-        if (!enabled() || drag.active || pendingPicks.length) return;
+        if (!canEdit()) return;
         const next = command === 'undo' ? moves.undo() : moves.redo();
         if (!next) return;
         syncHistory();
@@ -460,7 +477,7 @@ async function start() {
     window.addEventListener('blur', moves.endGroup);
     document.addEventListener('visibilitychange', moves.endGroup);
     window.addEventListener('keydown', event => {
-        if (!enabled() || drag.active || pendingPicks.length) return;
+        if (!canEdit()) return;
         const command = historyCommand(event);
         if (command) {
             event.preventDefault();

@@ -83,6 +83,31 @@
     #move, #focus { padding:7px 6px; font-size:13px; margin:2px }
     #focus kbd { display:none }
   }
+  main:not([data-move]) #offsetForm { display:none }
+  #offsetForm { pointer-events:auto; margin-top:9px; font-size:14px }
+  #offsetForm .fields { display:flex; gap:8px; justify-content:center; align-items:center }
+  #offsetForm label { display:flex; gap:6px; align-items:center; color:#76e7cd; font-weight:600 }
+  #offsetForm label:first-child { color:#ffaba2 }
+  #offsetForm label:has(input:disabled) { opacity:.45 }
+  #offsetForm input { width:clamp(52px,16vw,84px); font:15px monospace; padding:7px 5px;
+    border-radius:7px; border:1px solid #526f95; background:#142742; color:white; text-align:center }
+  #offsetForm input::placeholder { color:#9db4cf }
+  #offsetForm input:focus { outline:2px solid #76e7cd; outline-offset:1px }
+  #offsetForm input[aria-invalid=true] { outline-color:#ff998e; border-color:#ff998e }
+  #offsetForm button { font-size:14px; padding:7px 12px; margin:0; border-radius:7px }
+  #offsetError { color:#ffaba2; font-size:13px }
+  #offsetError:not(:empty) { margin-top:5px }
+  main[data-move][data-focused] dl { top:calc(3vh + 100px) }
+  @media(max-height:540px) {
+    main[data-move] dl { display:none }
+    #offsetForm { margin-top:4px }
+  }
+  @media(max-width:420px) {
+    #offsetForm .fields { gap:6px }
+    #offsetForm label { gap:4px }
+    #offsetForm button { padding:7px }
+    main[data-move] h1 { font-size:21px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g></svg>
 <svg id="snapGuide" aria-hidden="true">
@@ -101,9 +126,17 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2v &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2w &nbsp; · &nbsp; WEBGL2</small>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
-<p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p></header>
+<p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
+<form id="offsetForm" aria-label="Dịch chính xác theo đơn vị thế giới" autocomplete="off">
+<div class="fields">
+<label>ΔX <input name="dx" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
+<label>ΔY <input name="dy" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
+<button type="submit" title="Dịch đúng số đã nhập, không làm tròn theo lưới (Enter)">Áp dụng</button>
+</div>
+<div id="offsetError" role="alert"></div>
+</form></header>
 <footer>
 <dl aria-live="polite">
 <div><dt>Draw calls</dt><dd id="draws">…</dd></div>

@@ -80,6 +80,8 @@ try {
     assert.equal(wheel.moveDraws.length, 11);
     assert.equal(wheel.snapDraws.length, 7);
     assert.equal(wheel.axisDraws.length, 7);
+    assert.equal(wheel.numericDraws.length, 9);
+    assert.ok(wheel.numericDraws.every(n => n === 3));
     assert.equal(wheel.historyDraws.length, 16);
     assert.ok(wheel.historyDraws.every(n => n >= 1 && n <= 3));
     assert.equal(wheel.nudgeDraws.length, 11);
@@ -97,7 +99,7 @@ const output = process.env.COCOS_FRUSTUM_DEMO_DIR;
 if (output) {
     await mkdir(output);
     await cp(assetsPath, join(output, 'assets'), { recursive: true });
-    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'move-selection.mjs', 'move-history.mjs', 'snap-guide.mjs', 'marquee.mjs', 'picking.mjs', 'focus-selection.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
+    for (const name of ['frustum.html', 'wheel-zoom.mjs', 'drag-pan.mjs', 'move-selection.mjs', 'move-history.mjs', 'numeric-move.mjs', 'snap-guide.mjs', 'marquee.mjs', 'picking.mjs', 'focus-selection.mjs', 'frustum.mjs', 'mesh-viewer.mjs', 'trace-draws.mjs', 'serve-frustum.mjs', 'serve.mjs']) {
         await cp(new URL('./crp-builtin/' + name, import.meta.url), join(output, name));
     }
     await cp(new URL('../../LICENSE.md', import.meta.url), join(output, 'LICENSE.md'));

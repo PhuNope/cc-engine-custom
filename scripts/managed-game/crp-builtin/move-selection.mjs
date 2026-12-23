@@ -22,6 +22,11 @@ function translate(start, indices, delta) {
     return next;
 }
 
+// Typed distances are already in world units. Constrain the axis without grid rounding.
+export function offsetSelection(start, indices, { x, y }, axis) {
+    return translate(start, indices, displacement(x, y, { axis }));
+}
+
 export function nudgeStep(step) {
     return step || 0.25;
 }

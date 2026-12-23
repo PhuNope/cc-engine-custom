@@ -208,3 +208,10 @@ The [frustum viewer](SHARED_FRUSTUM.md) retains 100 movement edits.
 Use Ctrl+Z to undo and Ctrl+Y or Ctrl+Shift+Z to redo. A held arrow and a
 committed drag each count as one edit. Reset or switch modes to clear the
 session. Include move-history.mjs when exporting the standalone viewer.
+
+## CRP2w · Numeric XY offsets
+
+In the [frustum viewer](SHARED_FRUSTUM.md), enter signed ΔX and ΔY in
+Move. Press Enter to translate the selection or Esc to clear the fields.
+Numeric input honors axis locks and bypasses grid rounding. Export
+numeric-move.mjs with the viewer and verify the nine numeric observations.
