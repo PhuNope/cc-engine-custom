@@ -208,7 +208,9 @@
     #previewHint:not([hidden]) { margin:0; font-size:12px }
     #cancelGap { padding:1px 6px }
   }
-  #exportLayout { color:#81ffea; border-color:#4cae9d; background:#12383f }
+  #layoutActions { display:inline-flex; gap:3px; vertical-align:middle; align-items:stretch; }
+  #layoutActions button { flex:1; margin:2px; padding:6px 4px; font-size:13px; white-space:nowrap; }
+  #exportLayout, #importLayout { color:#81ffea; border-color:#4cae9d; background:#12383f }
   #exportStatus:not(:empty) { position:fixed; top:10px; left:50%; transform:translateX(-50%);
     background:#12383f; color:#a5fff0; padding:8px 12px; border:1px solid #4cae9d;
     border-radius:10px; width:max-content; max-width:85vw; pointer-events:none; font-size:14px }
@@ -345,7 +347,9 @@
 <button data-mode="sides" disabled>Sát hai mép</button>
 <button data-mode="center" disabled>Chỉ giữa</button>
 <button data-mode="reset" disabled>Khôi phục</button>
-<button type="button" id="exportLayout" title="Tải vị trí đã áp dụng của cả ba vật thể" disabled>Xuất JSON</button>
+<div id="layoutActions" role="group" aria-label="Bố cục JSON"><button type="button" id="exportLayout" title="Tải vị trí đã áp dụng của cả ba vật thể" disabled>Xuất JSON</button>
+<button type="button" id="importLayout" title="Khôi phục tất cả vị trí từ JSON v1" disabled>Nhập JSON</button></div>
+<input id="layoutFile" type="file" accept=".json,application/json" hidden>
 <div id="exportStatus" role="status"></div>
 </div>
 <div id="camera" hidden>

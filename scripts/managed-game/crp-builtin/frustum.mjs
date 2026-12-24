@@ -1,4 +1,4 @@
-import { bindLayoutExport, serializeLayout } from './layout-export.mjs';
+import { bindLayoutExport, bindLayoutImport, serializeLayout, parseLayout } from './layout-export.mjs';
 import { createGapPreview } from './gap-preview.mjs';
 import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
@@ -707,6 +707,14 @@ async function start() {
     const nodes = renderers.map(renderer => renderer.node);
     bindLayoutExport(document.querySelector('#exportLayout'), document.querySelector('#exportStatus'),
         () => serializeLayout(scene, nodes, moves.committed));
+    bindLayoutImport(document.querySelector('#importLayout'), document.querySelector('#layoutFile'),
+        document.querySelector('#exportStatus'), () => canEdit() ? moves.committed : null,
+        (json, committed) => {
+            const next = parseLayout(json, scene, nodes, home, committed);
+            // No-op and invalid files must not disturb a draft or redo history.
+            if (next === committed) return false;
+            return applyEdit(next);
+        });
 }
 
 function fail(error) {

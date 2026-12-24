@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { verifySharedBoot } from './shared-boot.mjs';
 import { frustumFiles } from './crp-builtin/serve-frustum.mjs';
 import { checkWheel } from './crp-builtin/check-wheel.mjs';
+import { checkLayoutImport } from './crp-builtin/check-layout-import.mjs';
 import { inspect } from './crp-probe/inspect.mjs';
 
 assert.equal(process.argv.length, 5);
@@ -64,6 +65,10 @@ try {
     assert.ok(wide.span < fit.span && fit.span < sides.span && sides.span < center.span);
     assert.deepEqual(reset, fit);
     const interactive = await frustumFiles(pathToFileURL(assetsPath + sep));
+    const imported = await inspect(interactive, join(profile, 'layout-import'),
+        'globalThis.frustumCheck ?? null', (send, initial) =>
+            checkLayoutImport(send, initial, performance.now() + 60000));
+    assert.equal(imported.phase, 'verified', imported.error);
     const wheel = await inspect(interactive, join(profile, 'wheel'), 'globalThis.frustumCheck ?? null', checkWheel);
     assert.equal(wheel.phase, 'verified', wheel.error);
     assert.deepEqual(wheel.draws, [
@@ -105,7 +110,7 @@ try {
     assert.ok(wheel.snapDraws.every(n => n >= 1 && n <= 3));
     assert.ok(wheel.moveDraws.every(n => n >= 1 && n <= 3));
     assert.ok(wheel.boxDraws.every(n => n >= 1 && n <= 3));
-    console.log(JSON.stringify({ frames: result.frames, wheel }));
+    console.log(JSON.stringify({ frames: result.frames, wheel, imported }));
 } finally {
     await rm(profile, { recursive: true, force: true });
 }
