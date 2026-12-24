@@ -1,6 +1,8 @@
 // Horizontal half extent in scene units. Match the Center and Wide presets.
-export function boundedExtent(value, fit) {
-    return Math.min(1.5 * fit, Math.max(4, value));
+export function boundedExtent(value, fit, current = 0) {
+    // A wide focus may exceed the normal zoom-out limit. Preserve that scale
+    // on pan and let wheel input zoom back in progressively.
+    return Math.min(Math.max(1.5 * fit, current), Math.max(4, value));
 }
 
 export function wheelExtent(current, fit, event, pageHeight) {
@@ -8,7 +10,7 @@ export function wheelExtent(current, fit, event, pageHeight) {
     const pixels = units * event.deltaY;
     if (!Number.isFinite(pixels) || !pixels || event.ctrlKey || event.metaKey) return current;
     // Exponential steps make equal opposite deltas reversible away from the bounds.
-    return boundedExtent(current * Math.exp(pixels / 600), fit);
+    return boundedExtent(current * Math.exp(pixels / 600), fit, current);
 }
 
 export function sideVisibility(limit) {

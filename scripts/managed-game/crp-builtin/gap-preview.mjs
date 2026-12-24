@@ -7,6 +7,9 @@ export function createGapPreview(cc, camera, renderers, canvas) {
     const guide = document.querySelector('#gapGuide');
     const line = guide.querySelector('line');
     const dot = guide.querySelector('circle');
+    const focus = document.querySelector('#focus');
+    const focusLabel = focus.querySelector('span');
+    const normalTitle = focus.title;
     const hint = document.querySelector('#previewHint');
     const status = hint.querySelector('output');
     const polygons = renderers.map(({ node }) => {
@@ -49,6 +52,8 @@ export function createGapPreview(cc, camera, renderers, canvas) {
         ghosts.replaceChildren();
         guide.style.display = 'none';
         hint.hidden = true;
+        focusLabel.textContent = 'Căn giữa';
+        focus.title = normalTitle;
         status.textContent = '';
     }
 
@@ -59,6 +64,8 @@ export function createGapPreview(cc, camera, renderers, canvas) {
             ghosts.replaceChildren(...indices.map(i => polygons[i]));
             guide.style.display = '';
             hint.hidden = false;
+            focusLabel.textContent = 'Căn cả hai';
+            focus.title = 'Căn vừa vật thể đã chọn và hình xem trước (F)';
             paint();
         },
         paint, clear,

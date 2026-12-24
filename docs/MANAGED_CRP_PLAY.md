@@ -257,3 +257,10 @@ The [frustum viewer](SHARED_FRUSTUM.md) projects dashed outlines and a
 fixed anchor as you edit a custom gap. Escape or Hủy cancels. Enter in
 the field or Áp dụng confirms. The export includes gap-preview.mjs.
 The draft stays local to the viewer and never enters the game receipt.
+
+## CRP2ad · Frame both layouts
+
+The [frustum viewer](SHARED_FRUSTUM.md) fits both the selected meshes and
+the proposed spacing after a brief input pause on overflow. Căn cả hai
+frames immediately. Escape restores the saved view unless the user moved
+the camera. The viewer preserves the managed build inputs and receipt.

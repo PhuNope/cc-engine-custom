@@ -6,7 +6,9 @@ import {
     alignSelection, beginTranslation, canAlign, canDistribute, distributeSelection, editedPose,
     nudgeSelection, nudgeStep, offsetSelection, positionSelection,
 } from './move-selection.mjs';
-import { focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey } from './focus-selection.mjs';
+import {
+    combinedBounds, createPreviewFrame, fitsView, focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey,
+} from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
 import { anchoredPosition, boundedExtent, sideVisibility, wheelExtent } from './wheel-zoom.mjs';
@@ -196,6 +198,12 @@ async function start() {
             message: 'Camera (' + x.toFixed(2) + ', ' + y.toFixed(2) + ') · Zoom ' + (fitted / limit).toFixed(2) + '×' };
     }
 
+    function viewTop() {
+        const header = document.querySelector('header').getBoundingClientRect().bottom;
+        return panel.hasAttribute('data-focused')
+            ? Math.max(header, document.querySelector('dl').getBoundingClientRect().bottom) : header;
+    }
+
     async function observe(mode) {
         const focusing = mode === 'focus';
         panel.toggleAttribute('data-focused', focusing || (mode === 'move' && compactMove));
@@ -213,12 +221,10 @@ async function start() {
             applied = frameLayout;
         }
         const translated = edited || focusing || mode === 'drag' || mode === 'anchor' || mode === 'move';
-        const bounded = boundedExtent(extent ?? fit, fit);
+        const bounded = boundedExtent(extent ?? fit, fit, extent);
         let pose;
         if (focusing) {
-            const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom,
-                document.querySelector('dl').getBoundingClientRect().bottom);
-            const view = focusView(focusBounds, innerWidth, innerHeight, top, bottom);
+            const view = focusView(focusBounds, innerWidth, innerHeight, viewTop(), bottom);
             position = view.position;
             pose = { limit: view.limit };
         } else if (mode === 'move') pose = { limit: extent };
@@ -236,6 +242,18 @@ async function start() {
         }
         extent = limit;
         camera.orthoHeight = limit / aspect;
+        // A tiny crystal's center pixel can cover a different facet or miss it
+        // entirely. Probe a known clear column and still check every submission.
+        if (translated && 5.184 * gl.drawingBufferWidth / (2 * limit) < 8) {
+            const margin = 3.6 + 2 * limit / gl.drawingBufferWidth;
+            const clearColumn = [-0.75, -0.25, 0.25, 0.75].map(u => u * limit)
+                .find(dx => frameLayout.every(p => Math.abs(p.x - position.x - dx) > margin));
+            if (clearColumn !== undefined) {
+                pose.offsets = [clearColumn];
+                pose.rows = [0.5];
+                pose.expected = [clear];
+            }
+        }
         const { visible, offsets, expected, message } = pose;
         const count = visible.length;
         const expectedTransforms = edited ? transforms.map((original, i) => {
@@ -326,13 +344,32 @@ async function start() {
         moves.record(next, event);
         syncHistory();
     }
+    const previewFrame = createPreviewFrame({
+        fits(bounds) {
+            const bottom = document.querySelector('footer').getBoundingClientRect().top;
+            return drag.active || fitsView(bounds, { position: position ?? origin, limit: extent },
+                innerWidth, innerHeight, viewTop(), bottom);
+        },
+        capture: () => ({ position, extent, compactMove: panel.hasAttribute('data-focused') }),
+        focus: frameBounds,
+        restore(view) {
+            // Replaying a fit preset would measure a different toolbar after cancel.
+            ({ position, extent, compactMove } = view);
+            current = 'move';
+            refresh().catch(fail);
+        },
+    });
+    function clearPreview(restore = false) {
+        gapPreview.clear();
+        previewFrame.clear(restore);
+    }
     const numericForm = bindNumericMove(document.querySelector('#offsetForm'),
         document.querySelector('#worldPosition'), applyCoordinates, previewGap);
     function discardGapDraft() {
         if (gapPreview.active) numericForm.clear();
     }
     function cancelGap() {
-        discardGapDraft();
+        numericForm.clear(true);
         panel.focus({ preventScroll: true });
     }
     document.querySelector('#cancelGap').onclick = cancelGap;
@@ -354,18 +391,19 @@ async function start() {
     function spacingResult(indices, axis, spacing) {
         return distributeSelection(layout, indices, selection.bounds, axis, canvas.dataset.axis, spacing);
     }
-    function previewGap(spacing) {
-        if (!spacing || !canvas.hasAttribute('data-move')) return gapPreview.clear();
+    function previewGap(spacing, restore = true) {
+        if (!spacing || !canvas.hasAttribute('data-move')) return clearPreview(restore);
         clearSpacing();
         const indices = selection.selectedIndices();
         const proposal = spacingResult(indices, spacing.axis, spacing);
-        if (proposal.guide) gapPreview.show(proposal, indices);
-        else gapPreview.clear();
+        if (!proposal.guide) return clearPreview(true);
+        gapPreview.show(proposal, indices);
+        previewFrame.update(combinedBounds(selection.bounds(layout, indices), selection.bounds(proposal.layout, indices)));
     }
     function applySpacing(axis, spacing) {
         if (!canEdit() || !canvas.hasAttribute('data-move')) return false;
         const result = spacingResult(selection.selectedIndices(), axis, spacing);
-        if (spacing) gapPreview.clear();
+        if (spacing) clearPreview();
         else discardGapDraft();
         if (result.gap === undefined) return false;
         if (result.gap < 0) {
@@ -494,6 +532,7 @@ async function start() {
     const enabled = () => target.value === 'zoom' && !result.error && !!fitted;
     canvas.toggleAttribute('data-pan', true);
     const drag = bindDrag(canvas, enabled, (dx, dy) => {
+        previewFrame.interrupt();
         position = panBy(position ?? origin, dx, dy, extent, canvas.getBoundingClientRect().width);
         current = 'drag';
         refresh().catch(fail);
@@ -523,14 +562,16 @@ async function start() {
         },
         selectBox: corners => requestPick(() => selection.selectBox(corners)),
     });
+    function frameBounds(bounds) {
+        focusBounds = bounds;
+        current = 'focus';
+        refresh().catch(fail);
+    }
     function focusSelected() {
         if (!enabled() || running || !selection.hasSelection || canvas.dataset.dragging === 'move') return;
         drag.stop();
-        // The model bounds still reflect the preview until the next render on rollback.
-        // Keep the fitted bounds for the lifetime of this focus, including resize.
-        focusBounds = selection.bounds(layout);
-        current = 'focus';
-        refresh().catch(fail);
+        if (gapPreview.active) previewFrame.frame();
+        else frameBounds(selection.bounds(layout));
     }
     moveButton.onclick = () => {
         drag.stop();
@@ -605,6 +646,7 @@ async function start() {
         }
     });
     function resetInput() {
+        previewFrame.interrupt();
         drag.stop();
         position = undefined;
         camera.node.setPosition(origin);
@@ -618,6 +660,7 @@ async function start() {
         const rect = canvas.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         event.preventDefault();
+        previewFrame.interrupt();
         const center = anchoredPosition(position ?? origin, extent, next, event, rect, camera.camera.aspect);
         // Reuse the translated view for off-center input. Only a stationary
         // camera can use the original center-scanline measurement.
@@ -647,7 +690,9 @@ async function start() {
             refresh().catch(fail);
         };
     }
-    addEventListener('resize', () => requestAnimationFrame(() => refresh().catch(fail)));
+    addEventListener('resize', () => requestAnimationFrame(() => {
+        if (!previewFrame.resize()) refresh().catch(fail);
+    }));
     await refresh();
 }
 

@@ -391,3 +391,85 @@ export async function checkGapPreview({ send, evaluate, next, mouse, resize, fit
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
 }
+
+export async function checkPreviewFrame({ send, evaluate, next, mouse, resize, fit, selection }) {
+    const { click, choose, type, key } = numericControls(send, evaluate);
+    const owners = 'Left,Center,Right';
+    const frame = () => evaluate('frustumCheck.frames.at(-1)');
+    const canRedo = () => evaluate('!document.querySelector("#redo").disabled');
+    async function verify(height, gap) {
+        await next('focus', height);
+        assert.equal(await selection(), owners);
+        assert.equal(await evaluate('document.querySelector("[name=gap]").value'), gap);
+        const { left, right, top, bottom, width, height: h, above, below, count } = await evaluate(`(() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const boxes = Array.from(document.querySelectorAll('#outline polygon, #gapGhosts polygon'),
+                e => e.getBoundingClientRect());
+            return {
+                left: Math.min(...boxes.map(b => b.left)), right: Math.max(...boxes.map(b => b.right)),
+                top: Math.min(...boxes.map(b => b.top)), bottom: Math.max(...boxes.map(b => b.bottom)),
+                width: innerWidth, height: innerHeight, count: boxes.length,
+                above: Math.max(rect('header').bottom, rect('dl').bottom), below: rect('footer').top,
+            };
+        })()`);
+        assert.equal(count, 6);
+        assert.ok(left > 0 && right < width && top > above && bottom < below);
+        assert.ok(Math.abs((left + right - width) / 2) < 1);
+        assert.ok(Math.abs((top + bottom - h) / 2) < 1);
+        assert.equal((await frame()).positions, undefined);
+        assert.ok(await canRedo());
+    }
+
+    await resize(480, 760, 2);
+    await next('reset', 1520);
+    await mouse('mousePressed', 10, 350, true);
+    await mouse('mouseMoved', 470, 400, true);
+    await mouse('mouseReleased', 470, 400, true);
+    await click('#move');
+    await choose('coordinates', 'gap');
+    await type('gap', '1,25');
+    await key('Enter', 13);
+    await next('move', 1520);
+    await click('#undo');
+    await next('move', 1520);
+    const original = (await frame()).view;
+    await type('gap', '30');
+    await verify(1520, '30');
+    await choose('anchor', 'end');
+    await verify(1520, '30');
+    assert.ok((await frame()).view.x < -25);
+    await click('#axisControls [value=y]');
+    await verify(1520, '30');
+    assert.ok((await frame()).view.y < -30);
+    await click('#cancelGap');
+    await next('move', 1520);
+    assert.deepEqual((await frame()).view, original);
+    assert.ok(await canRedo());
+
+    await type('gap', '10000');
+    await verify(1520, '10000');
+    await resize(520, 800);
+    await verify(800, '10000');
+    await key('Escape', 27);
+    await next('move', 800);
+    assert.ok(await canRedo());
+    await click('#axisControls [value=x]');
+    await choose('anchor', 'center');
+    await type('gap', '1');
+    await click('[data-mode=center]');
+    await next('center', 800);
+    assert.equal(await evaluate('document.querySelectorAll("#outline polygon").length'), 1);
+    await click('#focus');
+    await verify(800, '1');
+    await click('#offsetForm button');
+    await next('move', 800);
+    assert.equal(await canRedo(), false);
+    assert.equal(await evaluate('document.querySelectorAll("#gapGhosts polygon").length'), 0);
+    await click('#undo');
+    await next('move', 800);
+    assert.equal((await frame()).positions, undefined);
+    await click('[data-mode=reset]');
+    await next('reset', 800);
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+}

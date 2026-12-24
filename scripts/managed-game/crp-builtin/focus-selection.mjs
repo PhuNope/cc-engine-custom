@@ -37,3 +37,68 @@ function acceptsInput(event) {
         !event.altKey &&
         !event.target.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(event.target.tagName);
 }
+
+// Projected hulls exclude culled owners. Combine both world snapshots instead.
+export function combinedBounds(current, proposed) {
+    const center = {}, halfExtents = {};
+    for (const axis of ['x', 'y']) {
+        const min = Math.min(current.center[axis] - current.halfExtents[axis],
+            proposed.center[axis] - proposed.halfExtents[axis]);
+        const max = Math.max(current.center[axis] + current.halfExtents[axis],
+            proposed.center[axis] + proposed.halfExtents[axis]);
+        center[axis] = (min + max) / 2;
+        halfExtents[axis] = (max - min) / 2;
+    }
+    return { center, halfExtents };
+}
+
+export function fitsView({ center, halfExtents }, { position, limit }, width, height, top, bottom) {
+    const scale = width / (2 * limit);
+    const y = height / 2 - (center.y - position.y) * scale;
+    return Math.abs(center.x - position.x) + halfExtents.x <= limit &&
+        y - halfExtents.y * scale >= top && y + halfExtents.y * scale <= bottom;
+}
+
+// Keep one return view across a sequence of edits. Manual navigation takes
+// ownership of the camera, so a later cancellation must not undo that pan.
+export function createPreviewFrame({ fits, capture, focus, restore }) {
+    let bounds, saved, timer;
+    function interrupt() {
+        clearTimeout(timer);
+        saved = undefined;
+    }
+    function frame() {
+        clearTimeout(timer);
+        if (!bounds) return;
+        saved ??= capture();
+        focus(bounds);
+    }
+    function schedule() {
+        clearTimeout(timer);
+        if (!bounds) return;
+        timer = setTimeout(() => {
+            if (saved || !fits(bounds)) frame();
+        }, 200);
+    }
+    return {
+        update(next) {
+            bounds = next;
+            schedule();
+        },
+        frame, interrupt,
+        resize() {
+            if (!saved) {
+                schedule();
+                return false;
+            }
+            frame();
+            return true;
+        },
+        clear(cancel = false) {
+            const view = saved;
+            bounds = undefined;
+            interrupt();
+            if (cancel && view) restore(view);
+        },
+    };
+}

@@ -54,8 +54,8 @@ export function bindNumericMove(form, readout, apply, previewGap) {
     gap.addEventListener('input', updatePreview);
     gapAxis.addEventListener('change', updatePreview);
     anchor.addEventListener('change', updatePreview);
-    function clear() {
-        previewGap();
+    function clear(restoreView = false) {
+        previewGap(undefined, restoreView);
         for (const input of inputs) input.value = '';
         clearError();
     }
@@ -112,7 +112,7 @@ export function bindNumericMove(form, readout, apply, previewGap) {
         syncFields();
     }
     mode.addEventListener('change', () => {
-        clear();
+        clear(true);
         syncFields();
         const first = fields.x.disabled ? fields.y : fields.x;
         (mode.value === 'gap' ? gap : first).focus();
@@ -132,7 +132,7 @@ export function bindNumericMove(form, readout, apply, previewGap) {
         if (event.isComposing) return;
         if (event.key === 'Escape') {
             event.preventDefault();
-            clear();
+            clear(true);
             form.closest('main').focus({ preventScroll: true });
         }
     });

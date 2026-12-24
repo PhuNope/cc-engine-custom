@@ -53,3 +53,9 @@ test('successive zooms preserve the requested point in portrait and landscape', 
         }
     }
 });
+
+test('a focus wider than the usual cap stays stable on pan and zooms in gradually', () => {
+    assert.equal(boundedExtent(150, 12, 150), 150);
+    assert.equal(step(150, 120), 150);
+    assert.ok(step(150, -60) > 130 && step(150, -60) < 150);
+});
