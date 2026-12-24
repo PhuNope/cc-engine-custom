@@ -473,3 +473,82 @@ export async function checkPreviewFrame({ send, evaluate, next, mouse, resize, f
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
 }
+
+export async function checkFramePreference({ send, evaluate, next, mouse, resize, fit, selection }) {
+    const { click, choose, type, key, status } = numericControls(send, evaluate);
+    const automatic = () => evaluate('document.querySelector("#autoFrame").getAttribute("aria-checked")');
+    const view = () => evaluate('frustumCheck.frames.at(-1).view');
+    async function verifyDraft(gap) {
+        assert.equal(await selection(), 'Left,Center,Right');
+        assert.equal(await evaluate('document.querySelector("[name=gap]").value'), gap);
+        assert.equal(await evaluate('document.querySelectorAll("#gapGhosts polygon").length'), 3);
+        assert.equal(await evaluate('document.querySelector("#redo").disabled'), false);
+    }
+    async function unchanged(before) {
+        // Wait beyond the automatic framing delay, including when a timer was pending.
+        await evaluate('new Promise(resolve => setTimeout(resolve, 300))');
+        assert.deepEqual(await status(), before);
+    }
+
+    await resize(480, 760, 2);
+    await next('reset', 1520);
+    await mouse('mousePressed', 10, 350, true);
+    await mouse('mouseMoved', 470, 400, true);
+    await mouse('mouseReleased', 470, 400, true);
+    await click('#move');
+    assert.equal(await evaluate('document.querySelector("#autoFrame").getClientRects().length'), 0);
+    await choose('coordinates', 'gap');
+    assert.equal(await automatic(), 'true');
+    await type('gap', '1');
+    await key('Enter', 13);
+    await next('move', 1520);
+    await click('#undo');
+    await next('move', 1520);
+    const original = await view();
+    const before = await status();
+    await type('gap', '35');
+    await click('#autoFrame');
+    assert.equal(await automatic(), 'false');
+    await unchanged(before);
+    await verifyDraft('35');
+    await click('#focus');
+    await next('focus', 1520);
+    assert.ok((await view()).limit > 35);
+    const manual = await status();
+    await choose('anchor', 'start');
+    await type('gap', '60');
+    await unchanged(manual);
+    await verifyDraft('60');
+    const frozen = await view();
+    await resize(820, 440);
+    await next('move', 440);
+    assert.deepEqual(await view(), { ...frozen, bufferHeight: 440 });
+    await verifyDraft('60');
+    await resize(480, 760, 2);
+    await next('move', 1520);
+    assert.deepEqual(await view(), frozen);
+    await evaluate('document.querySelector("main").focus()');
+    await key('f', 70);
+    await next('focus', 1520);
+    assert.ok((await view()).x > 50);
+    await verifyDraft('60');
+    await choose('gapAxis', 'y');
+    await click('#autoFrame');
+    assert.equal(await automatic(), 'true');
+    await next('focus', 1520);
+    assert.ok((await view()).y > 60);
+    await verifyDraft('60');
+    await click('#autoFrame');
+    await click('#cancelGap');
+    await next('move', 1520);
+    assert.deepEqual(await view(), original);
+    assert.equal(await automatic(), 'false');
+    await click('#redo');
+    await next('move', 1520);
+    assert.ok(await evaluate('document.querySelector("#undo").disabled === false'));
+    await click('[data-mode=reset]');
+    await next('reset', 1520);
+    assert.equal(await automatic(), 'false');
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+}

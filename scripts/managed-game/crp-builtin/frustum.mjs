@@ -7,7 +7,8 @@ import {
     nudgeSelection, nudgeStep, offsetSelection, positionSelection,
 } from './move-selection.mjs';
 import {
-    combinedBounds, createPreviewFrame, fitsView, focusView, historyCommand, isFocusKey, isNudgeKey, isViewerKey,
+    bindPreviewPreference, combinedBounds, createPreviewFrame, fitsView, focusView,
+    historyCommand, isFocusKey, isNudgeKey, isViewerKey,
 } from './focus-selection.mjs';
 import { createSelection } from './picking.mjs';
 import { bindDrag, panBy } from './drag-pan.mjs';
@@ -359,6 +360,7 @@ async function start() {
             refresh().catch(fail);
         },
     });
+    bindPreviewPreference(document.querySelector('#autoFrame'), previewFrame);
     function clearPreview(restore = false) {
         gapPreview.clear();
         previewFrame.clear(restore);
@@ -691,7 +693,14 @@ async function start() {
         };
     }
     addEventListener('resize', () => requestAnimationFrame(() => {
-        if (!previewFrame.resize()) refresh().catch(fail);
+        if (previewFrame.resize()) return;
+        if (gapPreview.active && !previewFrame.automatic) {
+            // Repaint at the current horizontal extent. Replaying a previous
+            // focus or fit preset would move a manually positioned camera.
+            compactMove = panel.hasAttribute('data-focused');
+            current = 'move';
+        }
+        refresh().catch(fail);
     }));
     await refresh();
 }

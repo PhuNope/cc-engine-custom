@@ -119,3 +119,61 @@ test('preview framing debounces edits, restores once and respects manual navigat
     camera.clear(true);
     assert.deepEqual(log, ['capture', 3]);
 });
+
+test('manual framing cancels the pending timer but keeps the latest draft for explicit framing', context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const log = [];
+    const camera = createPreviewFrame({
+        fits: () => false, capture: () => 'initial',
+        focus: span => log.push(span), restore: view => log.push(view),
+    });
+    assert.equal(camera.automatic, true);
+    camera.update(25);
+    context.mock.timers.tick(150);
+    camera.setAutomatic(false);
+    context.mock.timers.tick(250);
+    assert.deepEqual(log, []);
+    camera.frame();
+    camera.update(45);
+    assert.equal(camera.resize(), false);
+    context.mock.timers.tick(250);
+    assert.deepEqual(log, [25]);
+    camera.frame();
+    camera.clear(true);
+    assert.deepEqual(log, [25, 45, 'initial']);
+    camera.update(60);
+    context.mock.timers.tick(250);
+    assert.equal(camera.automatic, false);
+    assert.equal(log.length, 3);
+    camera.setAutomatic(true);
+    context.mock.timers.tick(199);
+    assert.equal(log.length, 3);
+    context.mock.timers.tick(1);
+    assert.deepEqual(log, [25, 45, 'initial', 60]);
+});
+
+test('disabling after auto-fit keeps the view, return snapshot and manual navigation independent', context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const log = [];
+    const camera = createPreviewFrame({
+        fits: span => span < 10, capture: () => 'saved',
+        focus: span => log.push(span), restore: view => log.push(view),
+    });
+    camera.update(20);
+    context.mock.timers.tick(200);
+    camera.setAutomatic(false);
+    camera.update(55);
+    context.mock.timers.tick(250);
+    assert.deepEqual(log, [20]);
+    camera.clear(true);
+    assert.deepEqual(log, [20, 'saved']);
+    camera.update(3);
+    camera.setAutomatic(true);
+    context.mock.timers.tick(250);
+    assert.deepEqual(log, [20, 'saved']);
+    camera.setAutomatic(false);
+    camera.frame();
+    camera.interrupt();
+    camera.clear(true);
+    assert.deepEqual(log, [20, 'saved', 3]);
+});

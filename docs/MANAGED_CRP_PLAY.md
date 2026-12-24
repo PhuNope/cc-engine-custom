@@ -264,3 +264,10 @@ The [frustum viewer](SHARED_FRUSTUM.md) fits both the selected meshes and
 the proposed spacing after a brief input pause on overflow. Căn cả hai
 frames immediately. Escape restores the saved view unless the user moved
 the camera. The viewer preserves the managed build inputs and receipt.
+
+## CRP2ae · Preview framing preference
+
+In the [frustum viewer](SHARED_FRUSTUM.md), choose Khoảng cách and
+toggle Tự căn to control automatic framing for this tab. Căn cả hai
+and F remain available. The preference stays in the browser session
+and leaves the managed game receipt unchanged.

@@ -1,6 +1,9 @@
 import { checkDistribution } from './check-distribution.mjs';
 import { checkAlignment } from './check-alignment.mjs';
-import { checkNumericMove, checkWorldPosition, checkGroupCenter, checkCustomGap, checkGapPreview, checkPreviewFrame } from './check-numeric-move.mjs';
+import {
+    checkNumericMove, checkWorldPosition, checkGroupCenter, checkCustomGap, checkGapPreview,
+    checkPreviewFrame, checkFramePreference,
+} from './check-numeric-move.mjs';
 import { checkHistory } from './check-history.mjs';
 import { checkNudge } from './check-nudge.mjs';
 import { checkAxis } from './check-axis.mjs';
@@ -202,5 +205,7 @@ export async function checkWheel(send, initial, deadline) {
     const previewDraws = draws.splice(startFocus);
     await checkPreviewFrame({ send, evaluate, next, mouse, resize, fit, selection });
     const framingDraws = draws.splice(startFocus);
-    return { framingDraws, previewDraws, gapDraws, distributionDraws, alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkFramePreference({ send, evaluate, next, mouse, resize, fit, selection });
+    const preferenceDraws = draws.splice(startFocus);
+    return { preferenceDraws, framingDraws, previewDraws, gapDraws, distributionDraws, alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

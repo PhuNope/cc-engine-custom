@@ -63,6 +63,7 @@ export function fitsView({ center, halfExtents }, { position, limit }, width, he
 // ownership of the camera, so a later cancellation must not undo that pan.
 export function createPreviewFrame({ fits, capture, focus, restore }) {
     let bounds, saved, timer;
+    let automatic = true;
     function interrupt() {
         clearTimeout(timer);
         saved = undefined;
@@ -75,18 +76,27 @@ export function createPreviewFrame({ fits, capture, focus, restore }) {
     }
     function schedule() {
         clearTimeout(timer);
-        if (!bounds) return;
+        if (!automatic || !bounds) return;
         timer = setTimeout(() => {
             if (saved || !fits(bounds)) frame();
         }, 200);
     }
     return {
+        get automatic() { return automatic; },
+        setAutomatic(enabled) {
+            if (automatic === enabled) return;
+            automatic = enabled;
+            // Cancel only the pending fit. Escape still needs the return view
+            // and an explicit frame command still needs the latest bounds.
+            schedule();
+        },
         update(next) {
             bounds = next;
             schedule();
         },
         frame, interrupt,
         resize() {
+            if (!automatic) return false;
             if (!saved) {
                 schedule();
                 return false;
@@ -101,4 +111,32 @@ export function createPreviewFrame({ fits, capture, focus, restore }) {
             if (cancel && view) restore(view);
         },
     };
+}
+
+// The controller remains usable when the browser denies storage access.
+export function bindPreviewPreference(toggle, camera) {
+    const key = 'cocos.frustum.autoFrame';
+    function sync() {
+        toggle.setAttribute('aria-checked', String(camera.automatic));
+        toggle.title = camera.automatic
+            ? 'Camera tự căn sau 200 ms nếu bố cục vượt khung'
+            : 'Giữ góc nhìn khi chỉnh khoảng cách. Dùng Căn cả hai để căn thủ công';
+    }
+    let enabled = true;
+    try {
+        enabled = sessionStorage.getItem(key) !== 'off';
+    } catch {
+        // Keep the default for this page.
+    }
+    camera.setAutomatic(enabled);
+    sync();
+    toggle.addEventListener('click', () => {
+        camera.setAutomatic(!camera.automatic);
+        sync();
+        try {
+            sessionStorage.setItem(key, camera.automatic ? 'on' : 'off');
+        } catch {
+            // The in-memory choice lasts until the page is reloaded.
+        }
+    });
 }
