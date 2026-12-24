@@ -8,6 +8,11 @@ function decimal(text, empty) {
     if (Math.abs(number) <= limit) return number;
 }
 
+export function readGap(text) {
+    const gap = decimal(text);
+    if (gap >= 0) return gap;
+}
+
 export function readCoordinates(horizontal, vertical, mode = 'offset') {
     const empty = mode === 'world' ? null : 0;
     const x = decimal(horizontal, empty), y = decimal(vertical, empty);
@@ -23,6 +28,12 @@ export function bindNumericMove(form, readout, apply) {
     const mode = form.elements.namedItem('coordinates');
     const submit = form.querySelector('button[type=submit]');
     const fields = { x: form.elements.namedItem('dx'), y: form.elements.namedItem('dy') };
+    const gapMode = mode.querySelector('[value=gap]');
+    const gapFields = form.querySelector('#gapFields');
+    const gap = form.elements.namedItem('gap');
+    const gapAxis = form.elements.namedItem('gapAxis');
+    const anchor = form.elements.namedItem('anchor');
+    const inputs = [...Object.values(fields), gap];
     const message = form.querySelector('[role=alert]');
     let position, isGroup = false;
     function label(name) {
@@ -30,13 +41,26 @@ export function bindNumericMove(form, readout, apply) {
     }
     function clearError() {
         message.textContent = '';
-        for (const input of Object.values(fields)) input.removeAttribute('aria-invalid');
+        for (const input of inputs) input.removeAttribute('aria-invalid');
     }
     function clear() {
-        for (const input of Object.values(fields)) input.value = '';
+        for (const input of inputs) input.value = '';
         clearError();
     }
+    function syncAnchors() {
+        const vertical = gapAxis.value === 'y';
+        anchor.options[0].textContent = vertical ? 'Neo dưới' : 'Neo trái';
+        anchor.options[2].textContent = vertical ? 'Neo trên' : 'Neo phải';
+    }
+    gapAxis.addEventListener('change', syncAnchors);
     function syncFields() {
+        const spacing = mode.value === 'gap';
+        gapFields.hidden = !spacing;
+        form.toggleAttribute('data-gap', spacing);
+        if (spacing) {
+            submit.title = 'Đặt khoảng cách giữa các mép, giữ nguyên điểm neo (Enter)';
+            return;
+        }
         const world = mode.value === 'world';
         for (const [name, field] of Object.entries(fields)) {
             field.labels[0].querySelector('span').textContent = label(name);
@@ -48,6 +72,9 @@ export function bindNumericMove(form, readout, apply) {
     }
     function reset() {
         mode.value = 'offset';
+        anchor.value = 'center';
+        if (!gapAxis.disabled) gapAxis.value = 'x';
+        syncAnchors();
         clear();
         syncFields();
     }
@@ -55,6 +82,8 @@ export function bindNumericMove(form, readout, apply) {
         if (position === next && group === isGroup) return;
         if (group !== isGroup) {
             isGroup = group;
+            gapMode.disabled = gapMode.hidden = !group;
+            if (!group && mode.value === 'gap') reset();
             mode.querySelector('[value=world]').textContent = group ? 'Tâm' : 'Vị trí';
             readout.setAttribute('aria-label', group ? 'Tâm khung bao của nhóm' : 'Vị trí thế giới');
         }
@@ -73,9 +102,13 @@ export function bindNumericMove(form, readout, apply) {
     mode.addEventListener('change', () => {
         clear();
         syncFields();
-        (fields.x.disabled ? fields.y : fields.x).focus();
+        const first = fields.x.disabled ? fields.y : fields.x;
+        (mode.value === 'gap' ? gap : first).focus();
     });
     function setAxis(axis) {
+        gapAxis.disabled = axis !== 'xy';
+        if (gapAxis.disabled) gapAxis.value = axis;
+        syncAnchors();
         clearError();
         for (const [name, input] of Object.entries(fields)) {
             input.disabled = axis !== 'xy' && axis !== name;
@@ -94,6 +127,19 @@ export function bindNumericMove(form, readout, apply) {
     form.addEventListener('submit', event => {
         event.preventDefault();
         clearError();
+        if (mode.value === 'gap') {
+            const distance = readGap(gap.value);
+            if (distance === undefined) {
+                gap.setAttribute('aria-invalid', 'true');
+                message.textContent = 'Nhập khoảng cách từ 0 đến ' + limit + '.';
+                gap.focus();
+                return;
+            }
+            if (apply({ gap: distance, anchor: anchor.value, axis: gapAxis.value }, 'gap')) {
+                form.closest('main').focus({ preventScroll: true });
+            }
+            return;
+        }
         const values = readCoordinates(fields.x.disabled ? '' : fields.x.value,
             fields.y.disabled ? '' : fields.y.value, mode.value);
         if (values.invalid) {

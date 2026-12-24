@@ -80,6 +80,8 @@ try {
     assert.equal(wheel.moveDraws.length, 11);
     assert.equal(wheel.snapDraws.length, 7);
     assert.equal(wheel.axisDraws.length, 7);
+    assert.equal(wheel.gapDraws.length, 12);
+    assert.ok(wheel.gapDraws.every(n => n === 3));
     assert.equal(wheel.distributionDraws.length, 12);
     assert.ok(wheel.distributionDraws.every(n => n === 3));
     assert.equal(wheel.alignmentDraws.length, 17);

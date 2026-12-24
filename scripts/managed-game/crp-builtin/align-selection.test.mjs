@@ -87,3 +87,33 @@ test('zero gaps are valid and decimal spacing stays idempotent far from the orig
     const { layout } = distributeSelection(far, [0, 1, 2, 3], bounds, 'x');
     assert.equal(distributeSelection(layout, [2, 3, 1, 0], bounds, 'x').layout, layout);
 });
+
+for (const [anchor, left] of [['start', -8], ['center', -9.75], ['end', -11.5]]) {
+    test('custom gap expands overlapping objects around the ' + anchor + ' anchor', () => {
+        const options = { anchor, gap: 1.25 };
+        const result = distributeSelection(start, [2, 1, 0], bounds, 'x', 'xy', options);
+        assert.equal(result.gap, 1.25);
+        assert.deepEqual(result.layout.map(p => p.x), [left + 1, left + 8.25, left + 16.5, 90]);
+        assert.equal(result.layout[3], start[3]);
+        assert.deepEqual(result.layout.map(p => [p.y, p.z]), start.map(p => [p.y, p.z]));
+        assert.equal(distributeSelection(result.layout, indices, bounds, 'x', 'x', options).layout, result.layout);
+    });
+}
+
+test('custom gap can shrink a pair to touching edges along Y and preserve its top', () => {
+    const pair = [0, 1];
+    const result = distributeSelection(start, pair, bounds, 'y', 'y', { gap: 0, anchor: 'end' });
+    assert.equal(result.gap, 0);
+    assert.deepEqual(result.layout, [start[0], { ...start[1], y: 0 }, start[2], start[3]]);
+});
+
+test('invalid spacing, locks and single selections preserve the input reference', () => {
+    const options = { gap: 2, anchor: 'start' };
+    for (const invalid of [-1, Infinity, NaN, null, '1', undefined]) {
+        assert.equal(distributeSelection(start, indices, bounds, 'x', 'xy', { ...options, gap: invalid }).layout, start);
+    }
+    for (const [owners, axis, lock, anchor] of [[indices, 'x', 'y', 'start'], [[0], 'x', 'xy', 'end'],
+        [indices, 'z', 'xy', 'start'], [indices, 'x', 'xy', 'unknown']]) {
+        assert.equal(distributeSelection(start, owners, bounds, axis, lock, { ...options, anchor }).layout, start);
+    }
+});

@@ -243,3 +243,10 @@ Select at least three owners in the [frustum viewer](SHARED_FRUSTUM.md)
 and enable Move. Use the last X or Y button to equalize gaps within the
 original bounds. The status reports the gap in world units or warns when
 there is too little space. One undo restores the entire layout.
+
+## CRP2ab · Custom spacing
+
+In the [frustum viewer](SHARED_FRUSTUM.md), select at least two owners,
+enable Move and choose Khoảng cách. Set the axis, gap and fixed anchor,
+then press Enter. The group may expand beyond the view. Press F to frame
+it or Ctrl+Z to undo. The native scene and managed build inputs stay unchanged.

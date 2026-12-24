@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 function numericControls(send, evaluate) {
     const click = selector => evaluate('document.querySelector("' + selector + '").click()');
     const submit = () => click('#offsetForm button');
-    const fields = () => evaluate('Array.from(document.querySelectorAll("#offsetForm input"), e => [e.value, e.disabled])');
+    const fields = () => evaluate('Array.from(document.querySelectorAll("#offsetForm label input"), e => [e.value, e.disabled])');
     const status = () => evaluate('[frustumCheck.frames.at(-1).frame, document.querySelector("#redo").disabled]');
     async function type(name, text) {
         await evaluate('document.querySelector("[name=' + name + ']").select()');
@@ -227,6 +227,81 @@ export async function checkGroupCenter({ send, evaluate, next, mouse, resize, fi
     await next('reset', 1520);
     assert.equal(await readout(), '');
     assert.equal(await evaluate('document.querySelector("#groupCenter").style.display'), 'none');
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+}
+
+export async function checkCustomGap({ send, evaluate, next, mouse, resize, fit, selection }) {
+    const { click, type, key, status } = numericControls(send, evaluate);
+    const choose = (name, value) => evaluate('(() => { const field = document.querySelector("[name=' + name +
+        ']"); field.value = "' + value + '"; field.dispatchEvent(new Event("change")); })()');
+    const initial = [[-7, 0], [0, 0], [7, 0]];
+    let camera;
+    async function verify(points) {
+        await next('move', 1520);
+        const frame = await evaluate('frustumCheck.frames.at(-1)');
+        camera ??= frame.view;
+        assert.deepEqual(frame.view, camera);
+        const positions = frame.positions ?? initial;
+        assert.deepEqual(positions.map(pair => pair.map(v => Number(v.toFixed(4)))), points);
+    }
+    async function enter(text) {
+        await type('gap', text);
+        await key('Enter', 13);
+    }
+    async function pick(x, shift) {
+        await mouse('mousePressed', x, 380, shift);
+        await mouse('mouseReleased', x, 380, shift);
+    }
+    await resize(480, 760, 2);
+    await next('reset', 1520);
+    await pick(240, false);
+    await click('#move');
+    assert.ok(await evaluate('document.querySelector("[value=gap]").disabled'));
+    const scale = await evaluate('380 / frustumCheck.frames.at(-1).zoom.height');
+    await pick(240 - 7 * scale, true);
+    assert.equal(await selection(), 'Left,Center');
+    await choose('coordinates', 'gap');
+    await choose('anchor', 'start');
+    await choose('snapStep', '2');
+    await enter('1,25');
+    await verify([[-7, 0], [0.442, 0], [7, 0]]);
+    await click('#undo');
+    await verify(initial);
+    const before = await status();
+    assert.equal(before[1], false);
+    await enter('-1');
+    assert.equal(await evaluate('document.querySelector("[name=gap]").getAttribute("aria-invalid")'), 'true');
+    assert.deepEqual(await status(), before);
+    await click('#redo');
+    await verify([[-7, 0], [0.442, 0], [7, 0]]);
+    await click('#undo');
+    await verify(initial);
+    await pick(240 + 7 * scale, true);
+    assert.equal(await selection(), 'Left,Center,Right');
+    assert.equal(await evaluate('document.querySelector("#coordinates").value'), 'offset');
+    await choose('coordinates', 'gap');
+    await choose('anchor', 'end');
+    await enter('2');
+    const right = [[-9.384, 0], [-1.192, 0], [7, 0]];
+    await verify(right);
+    await enter('2');
+    assert.match(await evaluate('document.querySelector("#spacingStatus").textContent'), /Đã đều sẵn/);
+    await click('#undo');
+    await verify(initial);
+    await click('#redo');
+    await verify(right);
+    await click('#axisControls [value=y]');
+    assert.ok(await evaluate('document.querySelector("[name=gapAxis]:disabled").value === "y"'));
+    assert.equal(await evaluate('document.querySelector("[name=anchor]").selectedOptions[0].textContent'), 'Neo trên');
+    await choose('anchor', 'center');
+    await enter('0');
+    await verify([[-9.384, -10.32], [-1.192, 0], [7, 10.32]]);
+    await click('#undo');
+    await verify(right);
+    await click('[data-mode=reset]');
+    await next('reset', 1520);
+    assert.equal(await evaluate('document.querySelector("#offsetForm").hasAttribute("data-gap")'), false);
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
 }

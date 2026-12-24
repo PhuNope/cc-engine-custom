@@ -166,6 +166,22 @@
   @media(max-height:540px) {
     #spacingStatus:not(:empty) { margin:0; font-size:12px }
   }
+  #offsetForm:not([data-gap]) #coordinates { width:5em }
+  #offsetForm[data-gap] label { display:none }
+  #gapFields:not([hidden]) { display:flex; align-items:center; gap:inherit }
+  #gapFields select { height:34px; padding:5px }
+  #gapFields select:disabled { opacity:.75 }
+  #gapFields input { border-color:#76e7cd }
+  @media(max-width:480px) {
+    #offsetForm:not([data-gap]) #coordinates { width:4.3em }
+    #offsetForm[data-gap] .fields { display:grid; grid-template-columns:auto auto }
+    #offsetForm[data-gap] #coordinates { grid-column:1 / -1; justify-self:center }
+    #gapFields select { padding:3px; font-size:13px }
+  }
+  @media(min-width:620px) and (max-width:820px) and (max-height:540px) {
+    main[data-move] header:has(#offsetForm[data-gap]) { display:block }
+    #offsetForm[data-gap] + #alignment { margin-top:5px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
 <g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
@@ -189,7 +205,7 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2aa &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2ab &nbsp; · &nbsp; WEBGL2</small>
 <output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
@@ -199,9 +215,19 @@
 <select id="coordinates" name="coordinates" aria-label="Cách nhập tọa độ" hidden>
 <option value="offset">Dịch</option>
 <option value="world">Vị trí</option>
+<option value="gap" disabled hidden>Khoảng cách</option>
 </select>
 <label><span>ΔX</span><input name="dx" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
 <label><span>ΔY</span><input name="dy" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false"></label>
+<div id="gapFields" hidden>
+<select name="gapAxis" aria-label="Trục chia khoảng cách">
+<option value="x">X</option><option value="y">Y</option>
+</select>
+<input name="gap" aria-label="Khoảng cách giữa các mép" inputmode="decimal" placeholder="0" aria-describedby="offsetError" spellcheck="false">
+<select name="anchor" aria-label="Điểm neo cố định">
+<option value="start">Neo trái</option><option value="center" selected>Neo tâm</option><option value="end">Neo phải</option>
+</select>
+</div>
 <button type="submit" title="Dịch đúng số đã nhập, không làm tròn theo lưới (Enter)">Áp dụng</button>
 </div>
 <div id="offsetError" role="alert"></div>

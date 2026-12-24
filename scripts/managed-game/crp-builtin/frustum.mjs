@@ -339,22 +339,24 @@ async function start() {
         }
     }
     document.querySelector('#offsetForm').addEventListener('input', clearSpacing);
+    function applySpacing(axis, spacing) {
+        if (!canEdit() || !canvas.hasAttribute('data-move')) return false;
+        const result = distributeSelection(layout, selection.selectedIndices(), selection.bounds,
+            axis, canvas.dataset.axis, spacing);
+        if (result.gap === undefined) return false;
+        if (result.gap < 0) {
+            spacingStatus.textContent = 'Thiếu chỗ theo ' + axis.toUpperCase() + '. Hãy kéo hai mép ra xa hơn.';
+            return false;
+        }
+        const changed = applyEdit(result.layout);
+        if (changed && !spacing) numericForm.clear();
+        const gap = result.gap.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+        spacingStatus.textContent = (changed ? 'Đã chia đều ' : 'Đã đều sẵn theo ') +
+            axis.toUpperCase() + ' · Khoảng cách ' + gap;
+        return true;
+    }
     for (const button of spacingButtons) {
-        button.onclick = () => {
-            if (!canEdit() || !canvas.hasAttribute('data-move')) return;
-            const axis = button.dataset.distribute;
-            const result = distributeSelection(layout, selection.selectedIndices(), selection.bounds, axis, canvas.dataset.axis);
-            if (result.gap === undefined) return;
-            if (result.gap < 0) {
-                spacingStatus.textContent = 'Thiếu chỗ theo ' + axis.toUpperCase() + '. Hãy kéo hai mép ra xa hơn.';
-                return;
-            }
-            const changed = applyEdit(result.layout);
-            if (changed) numericForm.clear();
-            const gap = result.gap.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
-            spacingStatus.textContent = (changed ? 'Đã chia đều ' : 'Đã đều sẵn theo ') +
-                axis.toUpperCase() + ' · Khoảng cách ' + gap;
-        };
+        button.onclick = () => applySpacing(button.dataset.distribute);
     }
     for (const button of alignButtons) {
         button.onclick = () => {
@@ -366,6 +368,7 @@ async function start() {
         };
     }
     function applyCoordinates(values, mode) {
+        if (mode === 'gap') return applySpacing(values.axis, values);
         if (!canEdit() || !canvas.hasAttribute('data-move') || !selection.hasSelection) return false;
         const indices = selection.selectedIndices();
         const axis = canvas.dataset.axis;

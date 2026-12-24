@@ -64,12 +64,17 @@ export function alignSelection(start, indices, bounds, command, lock = 'xy') {
     return next;
 }
 
-export function canDistribute(count, axis, lock = 'xy') {
-    return count >= 3 && (axis === 'x' || axis === 'y') && (lock === 'xy' || lock === axis);
+const anchors = new Map([['start', 0], ['center', 0.5], ['end', 1]]);
+
+export function canDistribute(count, axis, lock = 'xy', custom = false) {
+    return count >= (custom ? 2 : 3) && (axis === 'x' || axis === 'y') && (lock === 'xy' || lock === axis);
 }
 
-export function distributeSelection(start, indices, bounds, axis, lock = 'xy') {
-    if (!canDistribute(indices.length, axis, lock)) return { layout: start };
+export function distributeSelection(start, indices, bounds, axis, lock = 'xy', spacing) {
+    if (!canDistribute(indices.length, axis, lock, spacing !== undefined)) return { layout: start };
+    if (spacing !== undefined && (!Number.isFinite(spacing?.gap) || spacing.gap < 0 || !anchors.has(spacing.anchor))) {
+        return { layout: start };
+    }
     const group = bounds(start, indices);
     const radius = group.halfExtents[axis];
     const items = indices.map(index => {
@@ -79,12 +84,16 @@ export function distributeSelection(start, indices, bounds, axis, lock = 'xy') {
     items.sort((a, b) => a.center - b.center || a.index - b.index);
     const occupied = items.reduce((sum, item) => sum + item.size, 0);
     const free = alignmentDelta(2 * radius, occupied, Math.abs(group.center[axis]));
-    const gap = free / (items.length - 1);
+    const gap = spacing?.gap ?? free / (items.length - 1);
     if (gap < 0) return { layout: start, gap };
 
     // An off-center pivot or overlapping bounds can put the extreme edge on a
     // different owner. Anchor the run to the union, then place each box in order.
-    const edge = group.center[axis] - radius;
+    // A fixed gap changes the span. Shift the start by the anchored fraction of that change.
+    const span = occupied + gap * (items.length - 1);
+    if (!Number.isFinite(span)) return { layout: start };
+    const shift = spacing ? (2 * radius - span) * anchors.get(spacing.anchor) : 0;
+    const edge = group.center[axis] - radius + shift;
     let layout = start, used = 0;
     for (const [order, { index, center, size }] of items.entries()) {
         const target = edge + used + order * gap + size / 2;

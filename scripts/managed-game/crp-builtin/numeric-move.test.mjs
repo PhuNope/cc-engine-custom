@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readCoordinates } from './numeric-move.mjs';
+import { readCoordinates, readGap } from './numeric-move.mjs';
 import { offsetSelection, positionSelection } from './move-selection.mjs';
 
 test('decimal fields accept either separator, signed fractions and a missing component', () => {
@@ -79,4 +79,14 @@ test('round-off in a recomputed center does not create a second history entry', 
     const bounds = { center: { x: 0.1 + 0.2, y: 2 }, halfExtents: { x: 7, y: 6 } };
     assert.equal(positionSelection(start, [0, 1], { x: 0.3, y: 2 }, 'xy', bounds), start);
     assert.notEqual(positionSelection(start, [0, 1], { x: 0.30001, y: 2 }, 'xy', bounds), start);
+});
+
+test('custom spacing requires an explicit nonnegative decimal in the supported range', () => {
+    assert.equal(readGap('0'), 0);
+    assert.equal(readGap(' 1,25 '), 1.25);
+    assert.equal(readGap('.75'), 0.75);
+    assert.equal(readGap('10000'), 10000);
+    for (const text of ['', ' ', '-0.1', '10000.01', '2,', '3px', '1e3', 'Infinity']) {
+        assert.equal(readGap(text), undefined);
+    }
 });
