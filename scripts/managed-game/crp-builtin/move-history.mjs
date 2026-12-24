@@ -13,6 +13,7 @@ export function createMoveHistory(home, limit = 100) {
         return layouts[cursor];
     }
     return {
+        get committed() { return layouts[cursor]; },
         get canUndo() { return cursor > 0; },
         get canRedo() { return cursor < layouts.length - 1; },
         endGroup,

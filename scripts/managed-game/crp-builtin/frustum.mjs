@@ -1,3 +1,4 @@
+import { bindLayoutExport, serializeLayout } from './layout-export.mjs';
 import { createGapPreview } from './gap-preview.mjs';
 import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
@@ -703,6 +704,9 @@ async function start() {
         refresh().catch(fail);
     }));
     await refresh();
+    const nodes = renderers.map(renderer => renderer.node);
+    bindLayoutExport(document.querySelector('#exportLayout'), document.querySelector('#exportStatus'),
+        () => serializeLayout(scene, nodes, moves.committed));
 }
 
 function fail(error) {

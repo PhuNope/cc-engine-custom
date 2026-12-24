@@ -271,3 +271,10 @@ In the [frustum viewer](SHARED_FRUSTUM.md), choose Khoảng cách and
 toggle Tự căn to control automatic framing for this tab. Căn cả hai
 and F remain available. The preference stays in the browser session
 and leaves the managed game receipt unchanged.
+
+## CRP2af · Layout export
+
+In the [frustum viewer](SHARED_FRUSTUM.md), use Pan và Zoom → Xuất JSON
+to download all three committed world positions as JSON v1. The viewer
+reads the current history cursor even during a drag. The download leaves
+the managed game, source scene and preview state untouched.

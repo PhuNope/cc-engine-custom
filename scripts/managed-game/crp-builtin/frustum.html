@@ -208,6 +208,18 @@
     #previewHint:not([hidden]) { margin:0; font-size:12px }
     #cancelGap { padding:1px 6px }
   }
+  #exportLayout { color:#81ffea; border-color:#4cae9d; background:#12383f }
+  #exportStatus:not(:empty) { position:fixed; top:10px; left:50%; transform:translateX(-50%);
+    background:#12383f; color:#a5fff0; padding:8px 12px; border:1px solid #4cae9d;
+    border-radius:10px; width:max-content; max-width:85vw; pointer-events:none; font-size:14px }
+  @media(max-width:810px) {
+    #zoom > button { font-size:14px; padding:8px; margin:2px }
+  }
+  @media(max-width:610px) {
+    #zoom:not([hidden]) { display:grid; grid-template-columns:repeat(3,1fr) }
+    #zoom .selectionRow { grid-column:1/-1 }
+    #zoom > button { padding:6px 2px; font-size:13px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
 <g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
@@ -333,6 +345,8 @@
 <button data-mode="sides" disabled>Sát hai mép</button>
 <button data-mode="center" disabled>Chỉ giữa</button>
 <button data-mode="reset" disabled>Khôi phục</button>
+<button type="button" id="exportLayout" title="Tải vị trí đã áp dụng của cả ba vật thể" disabled>Xuất JSON</button>
+<div id="exportStatus" role="status"></div>
 </div>
 <div id="camera" hidden>
 <button data-mode="origin" disabled>Toàn cảnh</button>

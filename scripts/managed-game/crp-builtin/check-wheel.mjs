@@ -1,3 +1,4 @@
+import { checkLayoutExport } from './check-layout-export.mjs';
 import { checkDistribution } from './check-distribution.mjs';
 import { checkAlignment } from './check-alignment.mjs';
 import {
@@ -207,5 +208,7 @@ export async function checkWheel(send, initial, deadline) {
     const framingDraws = draws.splice(startFocus);
     await checkFramePreference({ send, evaluate, next, mouse, resize, fit, selection });
     const preferenceDraws = draws.splice(startFocus);
-    return { preferenceDraws, framingDraws, previewDraws, gapDraws, distributionDraws, alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
+    await checkLayoutExport({ send, evaluate, next, mouse, resize, fit, selection });
+    const exportDraws = draws.splice(startFocus);
+    return { exportDraws, preferenceDraws, framingDraws, previewDraws, gapDraws, distributionDraws, alignmentDraws, groupDraws, worldDraws, numericDraws, historyDraws, nudgeDraws, axisDraws, snapDraws, moveDraws, boxes, boxDraws, picks, focusDraws, phase: 'verified', draws, close, portrait, wide };
 }

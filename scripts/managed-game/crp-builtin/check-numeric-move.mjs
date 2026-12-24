@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-function numericControls(send, evaluate) {
+export function numericControls(send, evaluate) {
     const click = selector => evaluate('document.querySelector("' + selector + '").click()');
     const choose = (name, value) => evaluate('(() => { const field = document.querySelector("[name=' + name +
         ']"); field.value = "' + value + '"; field.dispatchEvent(new Event("change")); })()');
