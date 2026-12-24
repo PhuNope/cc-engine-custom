@@ -1,3 +1,4 @@
+import { createGapPreview } from './gap-preview.mjs';
 import { bindNumericMove } from './numeric-move.mjs';
 import { createMoveHistory } from './move-history.mjs';
 import { withSnapGuide } from './snap-guide.mjs';
@@ -105,6 +106,8 @@ async function start() {
         return { x, y, z };
     });
     let layout = home, applied = home;
+    const canvas = document.querySelector('#GameCanvas');
+    const gapPreview = createGapPreview(cc, camera.camera, renderers, canvas);
     const transforms = renderers.map(r => r.node.worldMatrix.clone());
     const cameraTransform = camera.node.worldMatrix.clone();
     const origin = camera.node.position.clone();
@@ -276,6 +279,7 @@ async function start() {
                     result.frames.push({ mode, view, positions, frame: director.getTotalFrames(), submitted, draws, triangles, pixels, zoom });
                     if (result.frames.length > buttons.length) result.frames.shift();
                     selection?.update(submitted, frameLayout);
+                    gapPreview.paint();
                     document.querySelector('#draws').textContent = draws;
                     document.querySelector('#triangles').textContent = triangles;
                     document.querySelector('#resources').textContent = 'Giữ nguyên';
@@ -323,7 +327,15 @@ async function start() {
         syncHistory();
     }
     const numericForm = bindNumericMove(document.querySelector('#offsetForm'),
-        document.querySelector('#worldPosition'), applyCoordinates);
+        document.querySelector('#worldPosition'), applyCoordinates, previewGap);
+    function discardGapDraft() {
+        if (gapPreview.active) numericForm.clear();
+    }
+    function cancelGap() {
+        discardGapDraft();
+        panel.focus({ preventScroll: true });
+    }
+    document.querySelector('#cancelGap').onclick = cancelGap;
     const alignment = document.querySelector('#alignment');
     const alignButtons = [...alignment.querySelectorAll('[data-align]')];
     const spacingButtons = [...alignment.querySelectorAll('[data-distribute]')];
@@ -339,10 +351,22 @@ async function start() {
         }
     }
     document.querySelector('#offsetForm').addEventListener('input', clearSpacing);
+    function spacingResult(indices, axis, spacing) {
+        return distributeSelection(layout, indices, selection.bounds, axis, canvas.dataset.axis, spacing);
+    }
+    function previewGap(spacing) {
+        if (!spacing || !canvas.hasAttribute('data-move')) return gapPreview.clear();
+        clearSpacing();
+        const indices = selection.selectedIndices();
+        const proposal = spacingResult(indices, spacing.axis, spacing);
+        if (proposal.guide) gapPreview.show(proposal, indices);
+        else gapPreview.clear();
+    }
     function applySpacing(axis, spacing) {
         if (!canEdit() || !canvas.hasAttribute('data-move')) return false;
-        const result = distributeSelection(layout, selection.selectedIndices(), selection.bounds,
-            axis, canvas.dataset.axis, spacing);
+        const result = spacingResult(selection.selectedIndices(), axis, spacing);
+        if (spacing) gapPreview.clear();
+        else discardGapDraft();
         if (result.gap === undefined) return false;
         if (result.gap < 0) {
             spacingStatus.textContent = 'Thiếu chỗ theo ' + axis.toUpperCase() + '. Hãy kéo hai mép ra xa hơn.';
@@ -362,6 +386,7 @@ async function start() {
         button.onclick = () => {
             if (!canEdit() || !canvas.hasAttribute('data-move')) return;
             clearSpacing();
+            discardGapDraft();
             const next = alignSelection(layout, selection.selectedIndices(), selection.bounds,
                 button.dataset.align, canvas.dataset.axis);
             if (applyEdit(next)) numericForm.clear();
@@ -390,6 +415,7 @@ async function start() {
         syncDistribution(selection?.selectedIndices().length ?? 0, axis);
         for (const button of alignButtons) button.disabled = !canAlign(button.dataset.align, axis);
         canvas.dataset.axis = axis;
+        if (gapPreview.active) numericForm.updatePreview();
         for (const button of axisButtons) {
             button.setAttribute('aria-pressed', String(button.value === axis));
         }
@@ -456,7 +482,6 @@ async function start() {
         running = false;
         result.phase = 'verified';
     }
-    const canvas = document.querySelector('#GameCanvas');
     // Return shortcuts to the viewer after using a selector. The game canvas consumes keydown.
     canvas.addEventListener('pointerdown', event => {
         if (event.isPrimary && event.button === 0) panel.focus({ preventScroll: true });
@@ -477,6 +502,7 @@ async function start() {
             if (!canvas.hasAttribute('data-move')) return null;
             const indices = selection.moveIndices(event, result.frames.at(-1).submitted);
             if (!indices.length) return null;
+            discardGapDraft();
             const start = layout, previous = current;
             compactMove = panel.hasAttribute('data-focused');
             const width = canvas.getBoundingClientRect().width;
@@ -491,7 +517,10 @@ async function start() {
             return { ...preview, commit: () => commitMove(layout) };
         },
         pick: event => requestPick(() => selection.pick(event, result.frames.at(-1).submitted)),
-        preview: selection.preview,
+        preview(corners) {
+            if (corners) discardGapDraft();
+            selection.preview(corners);
+        },
         selectBox: corners => requestPick(() => selection.selectBox(corners)),
     });
     function focusSelected() {
@@ -509,6 +538,7 @@ async function start() {
     };
     focusButton.onclick = focusSelected;
     function showMove(next) {
+        discardGapDraft();
         compactMove = panel.hasAttribute('data-focused');
         layout = next;
         current = 'move';
@@ -544,6 +574,11 @@ async function start() {
     window.addEventListener('blur', moves.endGroup);
     document.addEventListener('visibilitychange', moves.endGroup);
     window.addEventListener('keydown', event => {
+        if (gapPreview.active && event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+            event.preventDefault();
+            cancelGap();
+            return;
+        }
         if (!canEdit()) return;
         const command = historyCommand(event);
         if (command) {

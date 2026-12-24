@@ -36,7 +36,11 @@ function halfHull(points) {
     return hull.slice(0, -1);
 }
 
-function outline(cc, camera, renderer) {
+export function outline(cc, camera, renderer, target) {
+    // For this translation-only fixture a proposed world position shifts every
+    // vertex by the same amount, even when its current owner is culled.
+    const dx = target ? target.x - renderer.node.worldPosition.x : 0;
+    const dy = target ? target.y - renderer.node.worldPosition.y : 0;
     const points = [];
     const world = new cc.Vec3();
     for (const model of renderer.model.subModels) {
@@ -44,6 +48,8 @@ function outline(cc, camera, renderer) {
         for (let i = 0; i < positions.length; i += 3) {
             world.set(positions[i], positions[i + 1], positions[i + 2]);
             cc.Vec3.transformMat4(world, world, renderer.node.worldMatrix);
+            world.x += dx;
+            world.y += dy;
             const { x, y } = camera.worldToScreen(new cc.Vec3(), world);
             points.push({ x, y: camera.height - y });
         }

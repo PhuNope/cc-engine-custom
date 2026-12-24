@@ -250,3 +250,10 @@ In the [frustum viewer](SHARED_FRUSTUM.md), select at least two owners,
 enable Move and choose Khoảng cách. Set the axis, gap and fixed anchor,
 then press Enter. The group may expand beyond the view. Press F to frame
 it or Ctrl+Z to undo. The native scene and managed build inputs stay unchanged.
+
+## CRP2ac · Spacing preview
+
+The [frustum viewer](SHARED_FRUSTUM.md) projects dashed outlines and a
+fixed anchor as you edit a custom gap. Escape or Hủy cancels. Enter in
+the field or Áp dụng confirms. The export includes gap-preview.mjs.
+The draft stays local to the viewer and never enters the game receipt.

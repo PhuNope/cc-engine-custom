@@ -103,7 +103,11 @@ export function distributeSelection(start, indices, bounds, axis, lock = 'xy', s
         if (layout === start) layout = start.slice();
         layout[index] = { ...start[index], [axis]: start[index][axis] + delta };
     }
-    return { layout, gap };
+    if (!spacing) return { layout, gap };
+    // The guide and the proposed layout share the same pre-edit world bounds.
+    const point = { ...group.center };
+    point[axis] += (2 * anchors.get(spacing.anchor) - 1) * radius;
+    return { layout, gap, guide: { axis, point } };
 }
 
 // These owners are direct children of the scene. Assign single targets directly

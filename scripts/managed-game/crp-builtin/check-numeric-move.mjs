@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 function numericControls(send, evaluate) {
     const click = selector => evaluate('document.querySelector("' + selector + '").click()');
+    const choose = (name, value) => evaluate('(() => { const field = document.querySelector("[name=' + name +
+        ']"); field.value = "' + value + '"; field.dispatchEvent(new Event("change")); })()');
     const submit = () => click('#offsetForm button');
     const fields = () => evaluate('Array.from(document.querySelectorAll("#offsetForm label input"), e => [e.value, e.disabled])');
     const status = () => evaluate('[frustumCheck.frames.at(-1).frame, document.querySelector("#redo").disabled]');
@@ -15,7 +17,7 @@ function numericControls(send, evaluate) {
                 ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
         }
     }
-    return { click, submit, fields, status, type, key };
+    return { click, choose, submit, fields, status, type, key };
 }
 
 export async function checkNumericMove({ send, evaluate, next, mouse, resize, fit, selection }) {
@@ -232,9 +234,7 @@ export async function checkGroupCenter({ send, evaluate, next, mouse, resize, fi
 }
 
 export async function checkCustomGap({ send, evaluate, next, mouse, resize, fit, selection }) {
-    const { click, type, key, status } = numericControls(send, evaluate);
-    const choose = (name, value) => evaluate('(() => { const field = document.querySelector("[name=' + name +
-        ']"); field.value = "' + value + '"; field.dispatchEvent(new Event("change")); })()');
+    const { click, choose, type, key, status } = numericControls(send, evaluate);
     const initial = [[-7, 0], [0, 0], [7, 0]];
     let camera;
     async function verify(points) {
@@ -302,6 +302,92 @@ export async function checkCustomGap({ send, evaluate, next, mouse, resize, fit,
     await click('[data-mode=reset]');
     await next('reset', 1520);
     assert.equal(await evaluate('document.querySelector("#offsetForm").hasAttribute("data-gap")'), false);
+    await send('Emulation.clearDeviceMetricsOverride', {});
+    assert.deepEqual(await next('reset', fit.bufferHeight), fit);
+}
+
+export async function checkGapPreview({ send, evaluate, next, mouse, resize, fit, selection }) {
+    const { click, choose, type, key, status } = numericControls(send, evaluate);
+    const shapes = group => evaluate('Array.from(document.querySelectorAll("#' + group +
+        ' polygon"), p => { const b = p.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })');
+    const anchor = () => evaluate('(() => { const b = document.querySelector("#gapGuide circle")' +
+        '.getBoundingClientRect(); return [b.x + b.width/2, b.y + b.height/2]; })()');
+    const close = (a, b) => assert.ok(Math.abs(a - b) < 0.1, a + ' != ' + b);
+    async function cleared() {
+        assert.deepEqual(await shapes('gapGhosts'), []);
+        assert.ok(await evaluate('document.querySelector("#previewHint").hidden'));
+        assert.ok(await evaluate('!document.querySelector("#gapGuide").getClientRects().length'));
+    }
+    async function matchesPreview(expected) {
+        await next('move', 800);
+        const actual = await shapes('outline');
+        assert.equal(actual.length, 3);
+        actual.forEach((box, i) => box.forEach((v, j) => close(v, expected[i][j])));
+        await cleared();
+    }
+
+    await resize(480, 760, 2);
+    await next('reset', 1520);
+    await mouse('mousePressed', 10, 350, true);
+    await mouse('mouseMoved', 470, 400, true);
+    await mouse('mouseReleased', 470, 400, true);
+    assert.equal(await selection(), 'Left,Center,Right');
+    await click('#move');
+    await choose('coordinates', 'gap');
+    const original = await shapes('outline');
+    const before = await status();
+    await type('gap', '1,25');
+    const proposed = await shapes('gapGhosts');
+    assert.equal(proposed.length, 3);
+    assert.ok(proposed[0][0] < original[0][0]);
+    close((await anchor())[0], 240);
+    await choose('anchor', 'start');
+    close((await anchor())[0], original[0][0]);
+    close((await shapes('gapGhosts'))[0][0], original[0][0]);
+    await choose('anchor', 'end');
+    close((await anchor())[0], original[2][0] + original[2][2]);
+    assert.deepEqual(await shapes('outline'), original);
+    assert.deepEqual(await status(), before);
+    assert.ok(await evaluate('document.querySelector("#undo").disabled'));
+    await key('Escape', 27);
+    await cleared();
+    assert.deepEqual(await status(), before);
+
+    await type('gap', '1.25');
+    await resize(520, 800);
+    await next('reset', 800);
+    const resized = await shapes('gapGhosts');
+    const right = (await shapes('outline'))[2];
+    close((await anchor())[0], right[0] + right[2]);
+    await key('Enter', 13);
+    await matchesPreview(resized);
+    await click('#undo');
+    await next('move', 800);
+    const undone = await status();
+    assert.equal(undone[1], false);
+    await type('gap', '4');
+    await click('#cancelGap');
+    await cleared();
+    assert.deepEqual(await status(), undone);
+    await type('gap', '1');
+    await type('gap', '-1');
+    await cleared();
+    assert.deepEqual(await status(), undone);
+    await click('#redo');
+    await matchesPreview(resized);
+    await choose('anchor', 'center');
+    await type('gap', '0');
+    await click('#axisControls [value=y]');
+    const vertical = await shapes('gapGhosts');
+    assert.ok(vertical[0][1] > vertical[2][1]);
+    close((await anchor())[1], 400);
+    await click('#offsetForm button');
+    await matchesPreview(vertical);
+    await type('gap', '100');
+    assert.match(await evaluate('document.querySelector("#previewHint").textContent'), /vượt khung/);
+    await click('[data-mode=reset]');
+    await next('reset', 800);
+    await cleared();
     await send('Emulation.clearDeviceMetricsOverride', {});
     assert.deepEqual(await next('reset', fit.bufferHeight), fit);
 }

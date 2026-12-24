@@ -174,6 +174,7 @@
   #gapFields input { border-color:#76e7cd }
   @media(max-width:480px) {
     #offsetForm:not([data-gap]) #coordinates { width:4.3em }
+    main[data-move]:has(#offsetForm[data-gap]) dl { display:none }
     #offsetForm[data-gap] .fields { display:grid; grid-template-columns:auto auto }
     #offsetForm[data-gap] #coordinates { grid-column:1 / -1; justify-self:center }
     #gapFields select { padding:3px; font-size:13px }
@@ -182,12 +183,30 @@
     main[data-move] header:has(#offsetForm[data-gap]) { display:block }
     #offsetForm[data-gap] + #alignment { margin-top:5px }
   }
+  #gapGhosts polygon { fill:#60ffe733; stroke:#81ffea; stroke-width:2.5; stroke-dasharray:7 4;
+    stroke-linejoin:round; vector-effect:non-scaling-stroke }
+  #gapGuide line { stroke:#ffda75; stroke-width:2; stroke-dasharray:5 4; vector-effect:non-scaling-stroke }
+  #highlight:has(#gapGhosts:not(:empty)) #groupCenter,
+  header:has(#previewHint:not([hidden])) #moveHelp { display:none }
+  #previewHint:not([hidden]) { display:flex; align-items:center; justify-content:center; gap:10px;
+    color:#81ffea; font-size:14px; grid-column:1 / -1; margin-top:4px }
+  #cancelGap { pointer-events:auto; padding:3px 8px; font-size:13px; margin:0; border-radius:6px }
+  @media(max-height:540px) {
+    main[data-move]:has(#offsetForm[data-gap]) #zoom > button { padding:4px 8px; margin:2px }
+    #previewHint:not([hidden]) { margin:0; font-size:12px }
+    #cancelGap { padding:1px 6px }
+  }
 </style>
 <svg id="highlight" aria-hidden="true" preserveAspectRatio="none"><rect id="marquee"/><g id="outline"></g>
 <g id="groupCenter" style="display:none" stroke="#ffdc89" stroke-width="2">
 <circle r="7" fill="#0e1a2e"/>
 <path d="M-12 0h7M5 0h7M0-12v7M0 5v7"/>
 <circle r="2" fill="#ffdc89" stroke="none"/>
+</g>
+<g id="gapGhosts"></g>
+<g id="gapGuide" style="display:none">
+<line/>
+<circle r="5" fill="#ffda75" stroke="#0e1a2e" stroke-width="2" vector-effect="non-scaling-stroke"/>
 </g></svg>
 <svg id="snapGuide" aria-hidden="true">
 <defs>
@@ -205,10 +224,14 @@
 </g>
 </svg>
 <main tabindex="-1">
-<header><small>COCOS RUST &nbsp; / &nbsp; CRP2ab &nbsp; · &nbsp; WEBGL2</small>
+<header><small>COCOS RUST &nbsp; / &nbsp; CRP2ac &nbsp; · &nbsp; WEBGL2</small>
 <output id="worldPosition" aria-label="Vị trí thế giới" aria-live="off" hidden></output>
 <h1>Vùng nhìn của Camera</h1><p id="status" role="status">Đang nạp Camera…</p>
 <p id="moveHelp"><kbd>← ↑ ↓ →</kbd> dịch <span id="keyStep"></span> đơn vị · X / Y khóa trục · Esc hủy kéo</p>
+<div id="previewHint" hidden>
+<output aria-live="polite"></output>
+<button id="cancelGap" type="button" aria-keyshortcuts="Escape">Hủy · Esc</button>
+</div>
 <output id="spacingStatus" aria-live="polite"></output>
 <form id="offsetForm" aria-label="Nhập tọa độ theo đơn vị thế giới" autocomplete="off">
 <div class="fields">

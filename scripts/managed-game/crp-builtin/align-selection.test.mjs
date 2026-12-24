@@ -117,3 +117,36 @@ test('invalid spacing, locks and single selections preserve the input reference'
         assert.equal(distributeSelection(start, owners, bounds, axis, lock, { ...options, anchor }).layout, start);
     }
 });
+
+for (const [axis, fixed] of [['x', [-8, 0.5, 9]], ['y', [-7, -0.5, 6]]]) {
+    test('preview on ' + axis + ' fixes the original anchor through expansion and contraction', () => {
+        const other = axis === 'x' ? 'y' : 'x';
+        const original = bounds(start, indices);
+        const snapshot = structuredClone(start);
+        for (const [i, anchor] of ['start', 'center', 'end'].entries()) {
+            const expanded = distributeSelection(start, indices, bounds, axis, 'xy', { anchor, gap: 25 });
+            const packed = distributeSelection(expanded.layout, indices, bounds, axis, 'xy', { anchor, gap: 0 });
+            for (const { guide, layout } of [expanded, packed]) {
+                assert.equal(guide.axis, axis);
+                assert.equal(guide.point[axis], fixed[i]);
+                assert.equal(guide.point[other], original.center[other]);
+                assert.equal(guide.point.z, original.center.z);
+                const next = bounds(layout, indices);
+                assert.equal(guide.point[axis], next.center[axis] + (i - 1) * next.halfExtents[axis]);
+            }
+        }
+        assert.deepEqual(start, snapshot);
+    });
+}
+
+test('only valid custom spacing exposes an anchor, including a repeated layout', () => {
+    const spacing = { anchor: 'end', gap: 1 };
+    const { layout, guide } = distributeSelection(start, [0, 1], bounds, 'x', 'x', spacing);
+    assert.ok(guide);
+    const repeated = distributeSelection(layout, [1, 0], bounds, 'x', 'x', spacing);
+    assert.equal(repeated.layout, layout);
+    assert.deepEqual(repeated.guide, guide);
+    assert.equal(distributeSelection(start, indices, bounds, 'x', 'y', spacing).guide, undefined);
+    assert.equal(distributeSelection(start, indices, bounds, 'x', 'x', { ...spacing, gap: -2 }).guide, undefined);
+    assert.equal(distributeSelection(layout, indices, bounds, 'x').guide, undefined);
+});

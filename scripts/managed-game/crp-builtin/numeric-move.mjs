@@ -24,7 +24,7 @@ export function readCoordinates(horizontal, vertical, mode = 'offset') {
 const format = new Intl.NumberFormat('vi-VN', { useGrouping: false, maximumFractionDigits: 4 });
 const display = value => format.format(value).replace(/^-0$/, '0');
 
-export function bindNumericMove(form, readout, apply) {
+export function bindNumericMove(form, readout, apply, previewGap) {
     const mode = form.elements.namedItem('coordinates');
     const submit = form.querySelector('button[type=submit]');
     const fields = { x: form.elements.namedItem('dx'), y: form.elements.namedItem('dy') };
@@ -43,7 +43,19 @@ export function bindNumericMove(form, readout, apply) {
         message.textContent = '';
         for (const input of inputs) input.removeAttribute('aria-invalid');
     }
+    function spacing() {
+        const distance = readGap(gap.value);
+        if (mode.value !== 'gap' || distance === undefined) return;
+        return { gap: distance, anchor: anchor.value, axis: gapAxis.value };
+    }
+    function updatePreview() {
+        previewGap(spacing());
+    }
+    gap.addEventListener('input', updatePreview);
+    gapAxis.addEventListener('change', updatePreview);
+    anchor.addEventListener('change', updatePreview);
     function clear() {
+        previewGap();
         for (const input of inputs) input.value = '';
         clearError();
     }
@@ -128,16 +140,15 @@ export function bindNumericMove(form, readout, apply) {
         event.preventDefault();
         clearError();
         if (mode.value === 'gap') {
-            const distance = readGap(gap.value);
-            if (distance === undefined) {
+            const draft = spacing();
+            if (!draft) {
+                previewGap();
                 gap.setAttribute('aria-invalid', 'true');
                 message.textContent = 'Nhập khoảng cách từ 0 đến ' + limit + '.';
                 gap.focus();
                 return;
             }
-            if (apply({ gap: distance, anchor: anchor.value, axis: gapAxis.value }, 'gap')) {
-                form.closest('main').focus({ preventScroll: true });
-            }
+            if (apply(draft, 'gap')) form.closest('main').focus({ preventScroll: true });
             return;
         }
         const values = readCoordinates(fields.x.disabled ? '' : fields.x.value,
@@ -154,5 +165,5 @@ export function bindNumericMove(form, readout, apply) {
             form.closest('main').focus({ preventScroll: true });
         }
     });
-    return { clear, setAxis, reset, updatePosition };
+    return { clear, setAxis, reset, updatePosition, updatePreview };
 }
