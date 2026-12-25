@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-25 · CRP2ao · Direct scene startup
+
+CRP2an Editor G0 and native Windows ZIP passed with 399 workspace tests;
+paired Windows saved-layout Play/Stop passed run 51720979570. CRP2ao adds
+Editor-local --scene and packaged Shared Mesh launcher. Pin the new Editor
+for the actual cold reopen/Play/Stop test through the startup route.
+No runtime or rendering changes, no other Editor host qualification.
+Await new Windows CI.
+
 ## 2026-12-25 · CRP2an · Windows Job qualification
 
 CRP2am passed the exact Windows cold reopen, managed frame and EditorApp
