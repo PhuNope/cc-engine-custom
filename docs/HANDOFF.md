@@ -1,5 +1,15 @@
 # Handoff
 
+## 2026-12-25 · CRP2ap · Native selection layout
+
+CRP2ao G0, portable Windows EXE startup/ZIP and paired Camera V2 passed
+(runs 51745379729, 51745379716, 51745479496). Editor adds pivot alignment
+and distribution for selected direct static mesh owners, read-only ghost,
+Frame Layout and one undoable command. Pair the exact Editor revision and
+run the additional real Windows saved Align Y cold-reopen Game View pixel
+and Play/Stop test alongside the unchanged original layout acceptance.
+No Engine runtime change, other Editor host qualification or release.
+
 ## 2026-12-25 · CRP2ao · Direct scene startup
 
 CRP2an Editor G0 and native Windows ZIP passed with 399 workspace tests;

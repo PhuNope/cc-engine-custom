@@ -46,7 +46,8 @@
 - [x] CRP2al — [disk-backed Save Scene, cold reopen and managed artifact pixel qualification](SHARED_FRUSTUM.md); OS-contained Play/Stop regression added (2026-12-25).
 - [x] CRP2am — Windows-only Editor and saved-layout Play/Stop; preview packaging qualified by CRP2an (2026-12-25).
 - [x] CRP2an — exact Windows Job descendant readiness, native Windows ZIP/G0/Camera V2 passed (2026-12-25).
-- [~] CRP2ao — Editor direct authored-scene startup; paired Windows saved-layout test uses launch route, CI pending (2026-12-25).
+- [x] CRP2ao — Editor direct scene launch; actual Windows EXE/ZIP, G0 and Camera V2 passed (2026-12-25).
+- [~] CRP2ap — native Scene View pivot Align/Distribute, paired Windows saved native Align Y pixel/Play/Stop qualification pending (2026-12-25).
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 

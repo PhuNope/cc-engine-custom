@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ef15d052255f7ba93ca20f250d2a62b968e2059a
+          ref: ee533e0bbce6e5703081a738b9227b78530c7986
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle negative controls
@@ -71,3 +71,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_saved_layout'
+      - name: Native selection Align Y saved scene and actual Game View (Windows Job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_selection_layout'
