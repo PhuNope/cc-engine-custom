@@ -1,0 +1,115 @@
+name: Verify saved layout Camera V2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/saved-layout-qualification.yml'
+      - 'scripts/managed-game/**'
+      - 'cocos/rendering/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  saved-layout:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Install locked Engine dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Generate Engine debug info
+        run: npm run build:debug-infos
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: PhuNope/cocos-editor-rust
+          ref: 0d5d6b8bf147ecf8991f997e2be75bacf85f839d
+          path: .game-editor
+          persist-credentials: false
+      - name: Pixel oracle negative controls
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs
+      - name: Setup Linux host
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          rustup toolchain install 1.100.1 --profile minimal
+          echo "COCOS_TEST_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "COCOS_MANAGED_GAME_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "COCOS_MANAGED_GAME_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "COCOS_MANAGED_GAME_ENGINE=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "COCOS_CHROMIUM_NO_SANDBOX=1" >> "$GITHUB_ENV"
+      - name: Setup Windows host
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $node = node -p "process.execPath"
+          $chrome = @(
+            (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe')
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (!$chrome -or !(Test-Path -LiteralPath $node -PathType Leaf)) { throw 'Missing trusted host tools' }
+          "COCOS_TEST_CHROME=$chrome" >> $env:GITHUB_ENV
+          "COCOS_MANAGED_GAME_CHROME=$chrome" >> $env:GITHUB_ENV
+          "COCOS_MANAGED_GAME_NODE=$node" >> $env:GITHUB_ENV
+          "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
+          "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
+      - name: Cold reopen and actual staged game (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=.game-editor/Cargo.toml
+          cargo +1.100.1 test --locked --manifest-path "$manifest" --lib --features eframe/x11 infrastructure::game_runtime_stage::tests::saved_layout_cold_reopen_preserves_complete_managed_packet -- --exact
+          name=infrastructure::game_runtime_stage::tests::actual_saved_layout_managed_artifact
+          cargo +1.100.1 test --locked --manifest-path "$manifest" --lib --features eframe/x11 "$name" -- --ignored --exact --list | grep -Fx "$name: test"
+          cargo +1.100.1 test --locked --manifest-path "$manifest" --lib --features eframe/x11 "$name" -- --ignored --exact --nocapture
+      - name: Actual EditorApp Play/Stop (Linux delegated cgroup)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifacts="$(mktemp)"
+          trap 'rm -f "$artifacts"' EXIT
+          cargo +1.100.1 test --locked --manifest-path .game-editor/Cargo.toml --lib --features eframe/x11 --no-run --message-format=json > "$artifacts"
+          test_bin="$(python3 - "$artifacts" <<'PY'
+          import json,sys
+          from pathlib import Path
+          found=set()
+          for line in Path(sys.argv[1]).read_text().splitlines():
+              item=json.loads(line)
+              if item.get("reason")=="compiler-artifact" and item.get("profile",{}).get("test") and "lib" in item.get("target",{}).get("kind",[]) and item.get("executable"):
+                  found.add(str(Path(item["executable"]).resolve(strict=True)))
+          if len(found)!=1: raise SystemExit("Expected one library test executable")
+          print(found.pop())
+          PY
+          )"
+          bash scripts/managed-game/run-delegated-rust-test.sh "$test_bin" presentation::app::managed_game::tests::editor_camera::actual_editor_camera_saved_layout
+      - name: Cold reopen and actual staged game (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::game_runtime_stage::tests::saved_layout_cold_reopen_preserves_complete_managed_packet -- --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_saved_layout_managed_artifact'
+      - name: Actual EditorApp Play/Stop (Windows Job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_saved_layout'
