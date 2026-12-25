@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-25 · CRP2at · Mesh silhouette and distribution qualification
+
+CRP2as run 51764214293: original, Align, Gap, Bounds passed; Edge Gap
+reported 0px using all non-clear pixels. Editor 050eb3e6c917b67742ff91610df0b4e8c34d6cf8 uses distinct
+authored triangle/material colors and absolute projected edge checks,
+logs non-clear split diagnostics, adds native Distribute Edges X/Y with
+fixed aggregate bounds and a three-visible-owner saved test. Add exact
+Windows dispatch; no Engine runtime changes. CI pending.
+
 ## 2026-12-25 · CRP2as · Native edge gap qualification
 
 CRP2ar Windows actual saved layout/AlignY/GapY/BoundsY all passed (run

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: cc857936093a58e2c679b2680c780e890a3af077
+          ref: 050eb3e6c917b67742ff91610df0b4e8c34d6cf8
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -87,3 +87,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_edge_gap'
+      - name: Native mesh Distribute Edges X saved three visible silhouettes and equal gaps (Windows Job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_distribute_edges'
