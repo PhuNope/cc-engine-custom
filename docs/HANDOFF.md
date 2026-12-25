@@ -1,5 +1,15 @@
 # Handoff
 
+## 2026-12-25 · CRP2an · Windows Job qualification
+
+CRP2am passed the exact Windows cold reopen, managed frame and EditorApp
+Play/Stop gates (run 51711522341). Editor Windows ZIP/G0 were blocked
+by a count-based host-death test. The paired Editor now waits for a
+specific ready descendant, confirms its Job membership and verifies
+it survives direct host exit and terminates during explicit Job cleanup.
+Pin the new Editor commit for Windows saved-layout CI. No Engine runtime
+change or Linux Editor qualification. Await actual Windows artifact.
+
 ## 2026-12-25 · CRP2am · Windows Editor host only
 
 The owner postponed other Editor host platforms until Windows completion.

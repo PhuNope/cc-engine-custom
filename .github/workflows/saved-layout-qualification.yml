@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 871ea5bc16a8e98c42d4013579e9221de1ba1c88
+          ref: b25ec1facfa7b501254fa1595fa3f6dd76eea775
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle negative controls

@@ -44,7 +44,8 @@
 - [x] CRP2aj — [read-only Scene View layout ghost and explicit Frame Preview](SHARED_FRUSTUM.md) (2026-12-24).
 - [x] CRP2ak — [native Editor export of current authored layout JSON v1](SHARED_FRUSTUM.md) with exclusive new-file output (2026-12-24).
 - [x] CRP2al — [disk-backed Save Scene, cold reopen and managed artifact pixel qualification](SHARED_FRUSTUM.md); OS-contained Play/Stop regression added (2026-12-25).
-- [~] CRP2am — Windows-only Editor qualification and verified native preview delivery; Engine target support unchanged (2026-12-25).
+- [~] CRP2am — Windows-only Editor; saved-layout Play/Stop passed, native ZIP blocked by Job test; Engine target support unchanged (2026-12-25).
+- [~] CRP2an — exact Windows Job descendant readiness and cleanup; repin paired Camera qualification, native Windows ZIP awaiting CI (2026-12-25).
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 
