@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ee533e0bbce6e5703081a738b9227b78530c7986
+          ref: 6742893fc66ab9197d0af3570f6b91a2e0a55119
           path: .game-editor
           persist-credentials: false
-      - name: Pixel oracle negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs
+      - name: Pixel oracle and exact Windows dispatch negative controls
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs
       - name: Setup Windows host
         if: runner.os == 'Windows'
         shell: pwsh
@@ -75,3 +75,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_selection_layout'
+      - name: Native explicit pivot Gap Y End saved scene and actual Game View (Windows Job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_pivot_gap'

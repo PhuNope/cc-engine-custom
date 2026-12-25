@@ -1,5 +1,16 @@
 # Handoff
 
+## 2026-12-25 · CRP2aq · Pivot gap and test dispatch
+
+CRP2ap native Windows ZIP/G0 passed 406 workspace tests; original saved
+layout actual Camera V2 passed, but new Align Y step never ran because
+the exact runner allowlist lacked the test name (run 51753348024).
+Add only native selection Align Y and Gap Y exact ignored names; static
+workflow dispatch check red on old config, green with negative controls.
+Paired Editor implements native pivot Gap X/Y and Start/Center/End.
+Run original, native Align Y, and Gap Y 1.5 End saved scene actual Windows
+Game View and clean Stop tests. No Engine runtime changes or release.
+
 ## 2026-12-25 · CRP2ap · Native selection layout
 
 CRP2ao G0, portable Windows EXE startup/ZIP and paired Camera V2 passed
