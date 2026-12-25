@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-25 · CRP2as · Native edge gap qualification
+
+CRP2ar Windows actual saved layout/AlignY/GapY/BoundsY all passed (run
+51760513852). CRP2as pairs Editor cc857936093a58e2c679b2680c780e890a3af077 for native real indexed
+mesh Edge Gap X/Y, group anchor Start/Center/End; no Engine runtime
+change. Adds exact Windows ignored-test dispatch and actual cold-reopened
+silhouette gap 1.5 world units at End anchor; retain all older cases.
+CI pending.
+
 ## 2026-12-25 · CRP2ar · Mesh bounds qualification
 
 CRP2aq Windows G0/ZIP (409 workspace tests), original saved layout,
