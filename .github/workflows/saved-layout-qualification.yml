@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 6742893fc66ab9197d0af3570f6b91a2e0a55119
+          ref: 5b513782bc5a51dbdc09458ae399df675d8bf24f
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -79,3 +79,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_pivot_gap'
+      - name: Native mesh Bounds Y Start saved scene and actual silhouette edges (Windows Job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_bounds'

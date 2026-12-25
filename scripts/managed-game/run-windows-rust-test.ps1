@@ -19,6 +19,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_saved_layout',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_selection_layout',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_pivot_gap',
+    'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_bounds',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',

@@ -1,5 +1,15 @@
 # Handoff
 
+## 2026-12-25 · CRP2ar · Mesh bounds qualification
+
+CRP2aq Windows G0/ZIP (409 workspace tests), original saved layout,
+native Align Y and Gap Y 1.5 End all passed (run 51757091150). CRP2ar
+Editor reuses Camera V2 indexed mesh validation for XY bounds alignment,
+checks exact geometry before Apply, and adds a real saved Bounds Y Start
+silhouette edge pixel/Play/Stop test. Add only its exact ignored test
+name to strict Windows dispatch and keep previous cases. No Engine
+runtime behavior/schema changes; Windows CI pending.
+
 ## 2026-12-25 · CRP2aq · Pivot gap and test dispatch
 
 CRP2ap native Windows ZIP/G0 passed 406 workspace tests; original saved

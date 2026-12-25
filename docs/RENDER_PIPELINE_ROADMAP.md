@@ -42,8 +42,9 @@
 - [x] CRP2am — Windows-only Editor and saved-layout Play/Stop; preview packaging qualified by CRP2an (2026-12-25).
 - [x] CRP2an — exact Windows Job descendant readiness, native Windows ZIP/G0/Camera V2 passed (2026-12-25).
 - [x] CRP2ao — Editor direct scene launch; actual Windows EXE/ZIP, G0 and Camera V2 passed (2026-12-25).
-- [~] CRP2ap — native pivot Align/Distribute; Windows ZIP/G0 passed, native Align Y not dispatched until allowlist repair (2026-12-25).
-- [~] CRP2aq — explicit native Gap X/Y and exact dispatch repair; Windows saved Align Y / Gap Y qualification pending (2026-12-25).
+- [x] CRP2ap — native pivot Align/Distribute; Windows ZIP/G0 passed; native Align Y after CRP2aq dispatch repair passed (2026-12-25).
+- [x] CRP2aq — explicit Gap X/Y, fixed anchors; Windows ZIP/G0 and real Align/Gap Save/Play/Stop passed (2026-12-25).
+- [~] CRP2ar — native indexed mesh Bounds X/Y; paired Windows saved min Y silhouette-edge qualification pending (2026-12-25).
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 
