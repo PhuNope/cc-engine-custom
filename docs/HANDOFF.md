@@ -1,5 +1,15 @@
 # Handoff
 
+## 2026-12-25 · CRP2am · Windows Editor host only
+
+The owner postponed other Editor host platforms until Windows completion.
+The independent saved layout qualification now runs only on Windows
+2025 against the fixed exact Editor commit. Prior Windows detached game
+and cold reopen passed; the new Editor test now supplies mouse/W and
+focus-loss release required by the existing input CI host before Stop.
+Await the new Windows result. No Engine game target or production
+runtime changes; the older Linux wheel issue is outside active Editor work.
+
 ## 2026-12-25 · CRP2al · Authored layout Save / cold reopen / Camera qualification
 
 The disk-backed fixture verifies Preview/Cancel and Apply/Undo/Redo leave

@@ -1,4 +1,4 @@
-# CRP2h–CRP2al · Shared Mesh culling and re-entry
+# CRP2h–CRP2am · Shared Mesh culling and re-entry
 
 Open `sample-project/assets/scenes/runtime-shared-mesh.scene`. The three
 renderers reference one Mesh. Left and Right also share a blue Material.
@@ -23,6 +23,19 @@ The export directory must be new. Omit COCOS_FRUSTUM_DEMO_DIR for a test-only ru
 Open the printed loopback URL. The default **Pan và Zoom** mode changes orthoHeight. **Di chuyển Camera**
 moves the orthographic Camera along X. Select **Di chuyển vật thể** to
 exercise the previous object movement cases in the same viewer.
+
+## CRP2am · Windows-first Editor host
+
+The active Editor host target is Windows x64 MSVC until the Windows
+Editor is complete. The paired saved-layout Camera workflow now runs
+only Windows and pins the matching Editor revision. The previous
+CRP2al Windows cold-reopen and detached actual game checks passed; its
+EditorApp Stop check failed because the input CI test contract required
+mouse/W press and focus-loss release evidence. CRP2am reuses the existing
+EditorApp input exercise before Stop; no runtime cleanup requirement,
+device target, or Engine rendering behavior is weakened. Windows test
+results for the new revision are pending. Existing Engine-specific Linux,
+WASM and other game-target matrices remain independent.
 
 ## CRP2al · Save Scene, cold reopen and managed Camera
 
