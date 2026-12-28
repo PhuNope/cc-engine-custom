@@ -1,5 +1,20 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-28 · Godot-inspired Editor authoring support (planned)
+
+The Editor [GD0–GD18 roadmap](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/GODOT_EDITOR_ROADMAP.md)
+extends its existing authoring plan. Engine stays Cocos V2 TypeScript, not
+Godot. Editor-only palette, tabs, layout, history and search require no Engine
+rewrite. Pair GD4/5 with E7/E8 stable asset identity and serialization;
+GD6/7 with real 2D/3D Scene View and CRP/RO; GD8/9 with session-scoped remote
+inspection, true pause/step, telemetry and TypeScript debugging; GD10–14
+with existing animation/Canvas/rendering/input/physics/audio capability
+contracts; GD15 with existing build targets and export pipeline. New
+runtime contracts versioned, bounded, capability-checked and qualified
+through actual saved/reopened artifacts, explicit Stop/Join, supported
+game targets. Windows-only Editor host policy does not remove Engine
+runtime targets. Planning only; no runtime changes. GD0/CRP2av then GD1a.
+
 ## 2026-12-20 · RO3g / CRP1–2
 
 - [x] CRP1a — inventory and Builtin script registration in the isolated WebGL2 host.
@@ -50,9 +65,9 @@
 - [x] CRP2ap — native pivot Align/Distribute; Windows ZIP/G0 passed; native Align Y after CRP2aq dispatch repair passed (2026-12-25).
 - [x] CRP2aq — explicit Gap X/Y, fixed anchors; Windows ZIP/G0 and real Align/Gap Save/Play/Stop passed (2026-12-25).
 - [x] CRP2ar — native indexed mesh Bounds X/Y; paired Windows min-Y silhouette-edge qualification passed (2026-12-25).
-- [~] CRP2as — native indexed mesh Edge Gap X/Y; paired Windows old non-clear oracle failed 0px (2026-12-25).
-- [~] CRP2at — 37px actual gap vs 35.8px estimate; absolute edge offset 3.08px, Distribute skipped (2026-12-25).
-- [~] CRP2au — measured render Camera projection and fixture evidence, independent Windows mesh gate (2026-12-28).
+- [x] CRP2as — native indexed mesh Edge Gap X/Y; actual Windows silhouette gate passed in CRP2au (2026-12-28).
+- [x] CRP2at — native Distribute Edges X/Y; asymmetric three-owner actual Windows silhouette gate passed in CRP2au (2026-12-28).
+- [x] CRP2au — measured Camera viewport/crop projection, palette XY and asymmetric three-owner fixture; Windows ZIP (420 tests), G0 and six actual saved-layout replay cases passed (2026-12-28).
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 

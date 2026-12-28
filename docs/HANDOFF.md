@@ -1,5 +1,18 @@
 # Handoff
 
+## 2026-12-28 · Godot-inspired roadmap and CRP2au qualification confirmed
+
+[Editor GD roadmap](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/GODOT_EDITOR_ROADMAP.md)
+is planning only. Preserve TypeScript V2 and current platform contracts;
+introduce paired runtime capability contracts only when each GD task needs
+them. CRP2au Engine 00e86e17aca5bfb6a777d8f9196acd25fa2fa13e:
+[actual Windows qualification](https://github.com/PhuNope/cc-engine-custom/actions/runs/52312126058)
+passed all six saved-layout cases, including prior Bounds Y (298/298px),
+Edge Gap X (37px vs 36.38px), Distribute Edges X (63/62px vs 61.93px),
+initial and live frames and Stop/Join. Corrected render/crop coordinate
+basis 764x485 vs 756x477 without relaxing tolerance. Older pending
+notes below are historical. No runtime code changed in this plan update.
+
 ## 2026-12-28 · CRP2au · Camera projection replay qualification
 
 CRP2at run 51775963999 initial CDP frame palette gap 37px vs PNG-based
