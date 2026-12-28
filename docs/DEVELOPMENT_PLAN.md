@@ -1,12 +1,19 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-28 · GD1a · Editor Command Palette / Quick Open
+
+Editor 5de8691796a5820ee1ade597e69b3cddffad0373 adds registered menu search and
+typed asset Quick Open using existing message/asset/scene APIs. Editor-only;
+no Engine API/format changes. Update saved-layout workflow pin to this
+Editor for all seven actual Windows regression cases; CI pending.
+
 ## 2026-12-28 · GD0 / CRP2av native Group Center
 
-- [~] CRP2av — native Editor group placement along X/Y from union of
+- [x] CRP2av — native Editor group placement along X/Y from union of
   indexed mesh bounds. Exact Editor 34ebbbbe7fbb0ff47eb72d42b2e7c16f12c12b78.
   Windows saved layout Group Center Y target +1 with unchanged spacing,
   independent visual qualification, verified projection and Stop/Join
-  required. No Engine runtime changes; Windows qualification pending.
+  required. No Engine runtime changes; all seven Windows Game View cases passed.
 
 ## 2026-12-28 · Godot-inspired Editor authoring support (planned)
 

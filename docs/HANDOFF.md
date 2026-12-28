@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-28 · GD1a · Editor-only action/resource finder
+
+Editor 5de8691796a5820ee1ade597e69b3cddffad0373 implements Command Palette / Quick
+Open. Engine unchanged except documentation and paired Windows qualification
+pin, retain all seven actual scene replay cases. CRP2av verified in
+[actual Game View run 52327992519](https://github.com/PhuNope/cc-engine-custom/actions/runs/52327992519),
+including actual union midpoint Y=1 and Stop/Join; Editor G0 and ZIP passed.
+GD1a paired qualification pending. No runtime or platform changes.
+
 ## 2026-12-28 · GD0 / CRP2av · Group center qualification
 
 Editor 34ebbbbe7fbb0ff47eb72d42b2e7c16f12c12b78 adds native Group Center X/Y.
