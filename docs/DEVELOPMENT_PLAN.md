@@ -1,5 +1,15 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-28 · GD1c.1 · Workspace presets and Scene Focus
+
+Editor 1266ec856ef4adb7980fc770a2e43b1958250c4c: named dock presets and temporary Scene Focus,
+custom layout backup in user settings; no runtime, scene format or gameplay changes.
+Pin existing seven Windows Game View cases and separate cold-reopen gate.
+GD1b ZIP/G0 and seven Game View cases passed; cold-reopen create-target
+command deadline (8s) in run 52334437012; exact Windows job retry requested.
+No timeout relaxation. GD1c.1 qualification pending.
+
+
 ## 2026-12-28 · GD1b · Editor creation and recent assets
 
 Editor d108949fede4d81fa8e89ff3a4f469a292dd1729 adds typed Node template search,
