@@ -1,5 +1,18 @@
 # Handoff
 
+## 2026-12-28 · CRP2au · Camera projection replay qualification
+
+CRP2at run 51775963999 initial CDP frame palette gap 37px vs PNG-based
+35.8px estimate, absolute offset 3.08px, foreign bottom strip; Distribute
+skipped. Pair Editor f3ecbf5e18f942c68e096b51f253d2af48d243d3. Measure camera worldToScreen
+basis and CSS crop/backing/window/DPR; CDP stable before/after and live
+readback same render tick. Fixture-only sidecar preceding each frame
+slot and consumed before ACK; no production frame wire change. Retain
+three decoded fixture frames and metrics in failure-only upload,
+independently dispatch visual cases after host setup without masking
+failure; preserve input/Stop. Bounds Y palette and unequal outer X
+scale Distribute fixture. Windows actual results pending.
+
 ## 2026-12-25 · CRP2at · Mesh silhouette and distribution qualification
 
 CRP2as run 51764214293: original, Align, Gap, Bounds passed; Edge Gap

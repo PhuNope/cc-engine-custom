@@ -99,7 +99,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(artifactIdentity(assets).receiptSha256, authored.receiptSha256, 'Detached artifact receipt mismatch');
             }
         }
-        const features = projectFeatures(JSON.parse(assets.get('/scene.json'))[0]);
+        const sceneMetadata=JSON.parse(assets.get('/scene.json'))[0];
+        const features = projectFeatures(sceneMetadata);
+        const measureProjection = inputCI && Boolean(sceneMetadata.meshV2);
         verifyMaterial(assets, features);
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
         if (await stopRequested()) return;
@@ -317,16 +319,36 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         + 'cc.input.on(t.KEY_UP,e=>{if(r.wDown&&e.keyCode===87)r.wUp=true;});return true;})()';
                     assert.equal(await evaluate(observe, true), true);
                 }
-                const frame = await captureEditorFrame(pipe, sessionId, await bounds());
-                // Use the exact initial Chromium crop dimensions for this fixed viewport.
+                const sampleProjection = () => evaluate('(async()=>{if(!(' + onPage + '))return null;'
+                    + 'const {cameraProjection}=await import("/camera-readback.mjs");'
+                    + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
+                    + 'return cameraProjection(cc);})()', true);
+                const clip = await bounds();
+                const initial = measureProjection ? await sampleProjection() : undefined;
+                const frame = await captureEditorFrame(pipe, sessionId, clip);
                 const width = frame.readUInt32BE(16), height = frame.readUInt32BE(20);
+                let initialEvidence;
+                if (initial) {
+                    // Static geometry; reject a resize between measurement and
+                    // screenshot rather than calibrating against mesh pixels.
+                    const after = await sampleProjection();
+                    const stable = ({director,...rest}) => rest;
+                    assert.deepEqual(stable(initial),stable(after),'Camera projection changed during initial capture');
+                    assert.deepEqual(initial.clip,[clip.x,clip.y,clip.width,clip.height]);
+                    initialEvidence={source:'cdp',output:[width,height],...initial,
+                        scale:Math.min(1,960/Math.max(clip.width,clip.height)),directorAfter:after.director};
+                }
                 const readback = '(async()=>{if(!(' + onPage + '))return null;'
                     + 'const {readCamera}=await import("/camera-readback.mjs");'
                     + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
-                    + 'return readCamera(cc,' + width + ',' + height + ');})()';
-                capture = async () => validateCameraPng(await evaluate(readback, true));
+                    + 'return readCamera(cc,' + width + ',' + height + ',' + measureProjection + ');})()';
+                capture = async () => {
+                    const reply=await evaluate(readback,true);
+                    if (!measureProjection) return validateCameraPng(reply);
+                    return {png:validateCameraPng(reply.png),projection:{source:'readback',output:[width,height],...reply.projection}};
+                };
                 if (await stopRequested()) return;
-                await editorFrame(frame);
+                await editorFrame(frame,initialEvidence);
             }
             await whileLive(async () => {
                 assert.ok(!pipe.closed && child.exitCode === null && child.signalCode === null, 'Browser not live');

@@ -49,3 +49,16 @@ test('Stop during capture discards the image and failures leave no partial frame
     await assert.rejects(stream.offer(92, async () => { throw Error('browser closed'); }, async () => false));
     assert.deepEqual(await readdir(dir), []);
 });
+
+test('fixture projection is published with the exact live packet and waits for ACK', async t => {
+    const { dir, stream, file }=await fixture(t);
+    const capture=async()=>({png:Buffer.from([8]),projection:{source:'readback',director:101}});
+    await stream.offer(100,capture,async()=>false);
+    const metric=file+'.projection.json';
+    assert.deepEqual(JSON.parse(await readFile(metric,'utf8')),{source:'readback',director:101,packet:100});
+    await stream.offer(102,capture,async()=>false);
+    assert.equal((await readFile(file)).readBigUInt64BE(8),100n);
+    await unlink(metric);await unlink(file);
+    await stream.offer(103,capture,async()=>false);
+    assert.equal(JSON.parse(await readFile(metric,'utf8')).packet,103);
+});

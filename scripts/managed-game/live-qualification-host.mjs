@@ -177,7 +177,10 @@ async function main() {
         throw new Error('Qualification host stop deadline');
     }, earlyStop, {
         linuxScope, editorCI, inputCI,
-        editorFrame: editor ? png => writeFile(join(control, 'editor-frame.png'), png, { flag: 'wx' }) : undefined,
+        editorFrame: editor ? async (png, projection) => {
+            if (projection) await writeFile(join(control,'editor-frame.projection.json'),JSON.stringify(projection),{flag:'wx'});
+            await writeFile(join(control,'editor-frame.png'),png,{flag:'wx'});
+        } : undefined,
         onFailure: state => { failureState = state; },
     }).finally(() => pacing?.close()).catch(async error => {
         // Private fixed-token evidence, written only on actual boot/host

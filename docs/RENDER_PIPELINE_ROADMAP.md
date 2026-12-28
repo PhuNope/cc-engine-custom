@@ -46,7 +46,8 @@
 - [x] CRP2aq — explicit Gap X/Y, fixed anchors; Windows ZIP/G0 and real Align/Gap Save/Play/Stop passed (2026-12-25).
 - [x] CRP2ar — native indexed mesh Bounds X/Y; paired Windows min-Y silhouette-edge qualification passed (2026-12-25).
 - [~] CRP2as — native indexed mesh Edge Gap X/Y; paired Windows old non-clear oracle failed 0px (2026-12-25).
-- [~] CRP2at — material-palette edge oracle and native automatic edge distribution; paired Windows qualification pending (2026-12-25).
+- [~] CRP2at — 37px actual gap vs 35.8px estimate; absolute edge offset 3.08px, Distribute skipped (2026-12-25).
+- [~] CRP2au — measured render Camera projection and fixture evidence, independent Windows mesh gate (2026-12-28).
 
 ## CURRENT POLICY — 2026-12-05: new runtime only
 

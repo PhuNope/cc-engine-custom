@@ -34,8 +34,15 @@ export class EditorStream {
             this.#initial = undefined;
         }
         if (await pending(this.#slot)) return;
-        const png = await capture();
+        const captured = await capture();
         if (await stopped()) return;
+        const png = Buffer.isBuffer(captured) ? captured : captured.png;
+        const projection = Buffer.isBuffer(captured) ? undefined : captured.projection;
+        if (projection) {
+            // The same single slot/ACK guarantees metadata belongs to the
+            // next packet. No production flags or wire format change.
+            await writeFile(this.#slot+'.projection.json',JSON.stringify({...projection,packet:frames}),{flag:'wx'});
+        }
         const header = Buffer.alloc(16);
         header.writeBigUInt64BE(this.#session);
         header.writeBigUInt64BE(BigInt(frames), 8);

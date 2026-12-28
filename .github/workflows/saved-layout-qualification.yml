@@ -36,12 +36,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 050eb3e6c917b67742ff91610df0b4e8c34d6cf8
+          ref: f3ecbf5e18f942c68e096b51f253d2af48d243d3
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs
       - name: Setup Windows host
+        id: host_setup
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -59,6 +60,7 @@ jobs:
           "COCOS_MANAGED_GAME_NODE=$node" >> $env:GITHUB_ENV
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
+          "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
       - name: Cold reopen and actual staged game (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -68,26 +70,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_saved_layout_managed_artifact'
       - name: Actual EditorApp Play/Stop (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_saved_layout'
       - name: Native selection Align Y saved scene and actual Game View (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_selection_layout'
       - name: Native explicit pivot Gap Y End saved scene and actual Game View (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_pivot_gap'
       - name: Native mesh Bounds Y Start saved scene and actual silhouette edges (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_bounds'
       - name: Native mesh Edge Gap X 1.5 End saved scene and actual silhouette gap (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_edge_gap'
       - name: Native mesh Distribute Edges X saved three visible silhouettes and equal gaps (Windows Job)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_distribute_edges'
+      - name: Upload bounded fixture evidence on failure
+        if: ${{ failure() && steps.host_setup.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-saved-layout-replay
+          path: |
+            layout-evidence/*.png
+            layout-evidence/*.json
+          if-no-files-found: warn
+          retention-days: 14
