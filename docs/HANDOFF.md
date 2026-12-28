@@ -1,5 +1,12 @@
 # Handoff
 
+## 2026-12-28 · GD1b · Creation palette and recent assets
+
+Editor d108949fede4d81fa8e89ff3a4f469a292dd1729; no Engine runtime changes.
+Retain seven actual Windows scene replay cases; GD1a passed all three
+Windows gates including [paired run 52330205127](https://github.com/PhuNope/cc-engine-custom/actions/runs/52330205127).
+GD1b qualification pending. GD1c next.
+
 ## 2026-12-28 · GD1a · Editor-only action/resource finder
 
 Editor 5de8691796a5820ee1ade597e69b3cddffad0373 implements Command Palette / Quick

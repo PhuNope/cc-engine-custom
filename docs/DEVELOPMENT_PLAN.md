@@ -1,5 +1,13 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-28 · GD1b · Editor creation and recent assets
+
+Editor d108949fede4d81fa8e89ff3a4f469a292dd1729 adds typed Node template search,
+multi-node Add Component with requirements and one Batch, and recent
+asset identities per user/project. Editor-only; no Engine API/format
+changes. Pin Windows seven actual Game View regressions to this Editor.
+GD1a confirmed G0/ZIP and paired run 52330205127 all pass; GD1b pending.
+
 ## 2026-12-28 · GD1a · Editor Command Palette / Quick Open
 
 Editor 5de8691796a5820ee1ade597e69b3cddffad0373 adds registered menu search and
