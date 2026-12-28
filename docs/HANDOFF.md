@@ -1,5 +1,16 @@
 # Handoff
 
+## 2026-12-28 · GD0 / CRP2av · Group center qualification
+
+Editor 34ebbbbe7fbb0ff47eb72d42b2e7c16f12c12b78 adds native Group Center X/Y.
+Independent Windows saved-layout step selects two unequal visible
+meshes, uses absolute union midpoint Y=1 (delta 1.84), confirms Undo/Redo,
+saved disk scene and cold reopen, verifies both silhouettes' extrema
+and aggregate midpoint against measured Camera projection on initial
+and live frames, keeps culled owner unchanged and verifies Stop/Join.
+No runtime transport or game rendering changes. Dispatch tests passed;
+actual Windows qualification pending. GD1a next in Editor roadmap.
+
 ## 2026-12-28 · Godot-inspired roadmap and CRP2au qualification confirmed
 
 [Editor GD roadmap](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/GODOT_EDITOR_ROADMAP.md)

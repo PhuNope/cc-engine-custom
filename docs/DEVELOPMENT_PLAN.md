@@ -1,5 +1,13 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-28 · GD0 / CRP2av native Group Center
+
+- [~] CRP2av — native Editor group placement along X/Y from union of
+  indexed mesh bounds. Exact Editor 34ebbbbe7fbb0ff47eb72d42b2e7c16f12c12b78.
+  Windows saved layout Group Center Y target +1 with unchanged spacing,
+  independent visual qualification, verified projection and Stop/Join
+  required. No Engine runtime changes; Windows qualification pending.
+
 ## 2026-12-28 · Godot-inspired Editor authoring support (planned)
 
 The Editor [GD0–GD18 roadmap](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/GODOT_EDITOR_ROADMAP.md)

@@ -14,3 +14,9 @@ test('reject missing and duplicate exact entries rather than accepting a broad d
     assert.throws(()=>assertDispatch(workflow, runner.replace("    '"+name+"',", "    '"+name+"',\n    '"+name+"',")), /Duplicate/);
     assert.throws(()=>assertDispatch(workflow.replace("-TestName '"+name+"'", "-TestName $arbitrary"), runner), /literal exact/);
 });
+
+test('native group-center replay has its own exact Windows step and dispatch entry', () => {
+    const name = 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_group_center';
+    assert.equal(workflow.split("-TestName '"+name+"'").length, 2, 'Expected one group center replay step');
+    assert.equal(runner.split("'"+name+"'").length, 2, 'Expected exact allowlist entry');
+});
