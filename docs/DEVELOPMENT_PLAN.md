@@ -1,5 +1,15 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD2a.1 · Scene document ownership
+
+Editor 3bb35a62ec10dc85d1ddd3f6239ae22dc35a70b5 adds explicit scene workspace with move-only
+session document state, independent history/selection/view and close/save guards.
+No Engine runtime or format changes; retain all seven Windows actual Game View
+regressions plus cold reopen, pin exact Editor. GD1c.2 corrected ZIP 433 tests
+passed including injected DPI; G0/paired checks continue independently.
+GD2a.1 qualification pending.
+
+
 ## 2026-12-29 · GD1c.2 · Relative DPI and keyboard navigation
 
 Editor 9a858e8a03117f803ba8017f86d46a7a10c2f92b: user UI scaling preference, responsive palette and
