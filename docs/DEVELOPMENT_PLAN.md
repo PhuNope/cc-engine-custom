@@ -1,5 +1,9 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD5b · Typed resource reference management
+
+Editor 1459dd644c02db0a87225c30721d75f1f3f22879 adds exact typed resource picker, stale/missing reference repair, create typed data/material/renderer and unique supported resource copy, checked data source edit. Reference undo retains explicitly created files. GD5a folding test corrected to observe settled egui animation without weakening assertion. Runtime export schema/Engine behavior unchanged; paired Windows qualification repinned. GD4e ZIP 490 tests and paired runtime passed; old G0 Windows cancelled when newer commit pushed. GD5b CI pending. No release/tag.
+
 ## 2026-12-29 · GD5a · Inspector typed common multi-selection
 
 Editor 4b940c5272e1b760370bfb1bb1ca844669cceaab implements query/fold, mixed state, explicit Use First and Reset Default, changed-axis vector edits, typed/visibility/stale/lock checks, atomic undoable common component batches and precise missing/Null undo. Normal custom single Inspector remains. Runtime export schema unchanged; paired Windows qualification re-pinned. GD4e Windows ZIP and 490 workspace tests passed; GD5a CI pending. No tag/release.
