@@ -2,7 +2,7 @@
 
 ## 2026-12-29 · GD3c · Reusable content and inherited prefab authoring
 
-Editor 584c811b1d304c632beaea931af57f1b06ad10a3 adds identity Group/Ungroup, reusable scene/prefab browser, detached scene copy, canonical base/nested prefab dependency cycle checks and prospective write guards, typed prefab file/instance reference remap, inherited variant draft overrides/revert; no Engine runtime schema/packet change or live scene additive load. Keep exact Windows saved-layout oracles. GD3b ZIP 451 tests and G0 passed, six Game View cases and cold reopen passed; imported Play/Stop host Cleanup failed after frame checks, exact rerun 52448151739 requested. GD3c full-phase Windows CI pending; next GD3d typed Serialized Events/Signals.
+Editor 14f8cae50a4e6359b9c01345e17eb18390729b9e adds identity Group/Ungroup, reusable scene/prefab browser, detached scene copy, canonical base/nested prefab dependency cycle checks and prospective write guards, typed prefab file/instance reference remap, inherited variant draft overrides/revert; no Engine runtime schema/packet change or live scene additive load. Keep exact Windows saved-layout oracles. GD3b ZIP 451 tests and G0 passed, six Game View cases and cold reopen passed; imported Play/Stop host Cleanup failed after frame checks, exact rerun 52448151739 requested. GD3c first Windows ZIP run caught a pre-existing duplicate node/component identity in the Enemy prefab; the corrected sample has a distinct UITransform ID and explicit drop coverage. Full-phase Windows rerun pending; next GD3d typed Serialized Events/Signals.
 
 ## 2026-12-29 · GD3b · Batch hierarchy authoring and reference remap
 
