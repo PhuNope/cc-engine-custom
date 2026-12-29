@@ -1,5 +1,10 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD5d · Authored schema diagnostics and migration
+
+Editor 3e1af77769890a65b3abf576274e48c8a88e61d5 adds explicit per-property diagnostic preview and checked lossless schema migrations for Component/Prefab/ScriptableObject, with one history transaction and preservation of unknown authored data. No Engine runtime wire or serializer changes. Re-pin existing paired Windows gates unchanged. GD5c corrected Editor workspace 503 tests and portable ZIP passed; exact paired runtime 52490071288 passed all gates. GD5d Windows qualification pending. No tag/release.
+
+
 ## 2026-12-29 · GD5c · Color drawer qualification repair
 
 Editor 26a5396fc7426c87516d37b8f8c4ea324824484e fixes reentrant egui RwLock acquisition in ColorDrawer: evaluate focus before writing temp UI state. Initial GD5c Windows ZIP/G0 failed two existing palette and prefab stage UI tests with the same deadlock. Retain both tests, add focused/unfocused exact RGBA idle regression; re-pin Windows pair. No runtime/schema change or release.
