@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD3a · Editor node authoring flags
+
+Paired Editor 86bd081b0b4061e38d3be70e0b8879a09bb3b1fa keeps hide/lock/isolate and component selection filters in editor stage memory only; no Engine format, packet, runtime or draw changes. The existing exact imported saved-layout Game View qualification now sets editor-only hide, lock and isolate before Play, and requires both authored mesh colors to render, clean Stop and unchanged scene bytes. Remaining saved-layout cases retain their existing oracles. GD2d Windows ZIP 442 tests, G0 52441979754 and paired 52442041273 passed. GD3a Windows full-phase CI pending. Next GD3b hierarchy batch editing.
+
 ## 2026-12-29 · GD2d · Isolated prefab/scene authoring stage
 
 Paired Editor 0cef900b5f98a1cde4fc9b1d000a02fc9a43d19f implements explicit isolated prefab owner/activation, protected dirty close and quit, atomic source-checked prefab save/variant preservation, and optional live read-only parked-scene reference outlines. Only the active scene can enter a build; no runtime additive scene loading, no engine packet/schema/draw changes. Pin the exact Windows Editor in saved-layout qualification. GD2c passed 438 workspace tests, ZIP, G0 (52439497691) and paired cold reopen + seven actual Windows Game View regressions (52439568645). GD2d Windows qualification pending; next GD3a hierarchy visibility/lock/isolate.
