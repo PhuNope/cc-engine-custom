@@ -1,8 +1,12 @@
 # Handoff
 
+## 2026-12-29 · GD4b · FileSystem navigation and direct dependency owners
+
+Editor 7ea9591b22af282a27499a50c891f7e569797297 adds per-user/project Favorites and stable Recent, path/name/type/UUID Search, explicit saved typed dependency audit and Locate. Engine runtime and packet schema unchanged; paired Windows qualification re-pinned to retain seven previous Game View gates, cold reopen, stable moved mesh, and Signals. GD4b CI pending. No tag/release.
+
 ## 2026-12-29 · GD4a · Stable asset UUID / metadata migration
 
-Editor 59842d8a8f5fff356796ca95b431956ccc44e980 introduces versioned project metadata, explicit migration preserving URL-derived IDs, source/adjacent Cocos .meta move and rollback, inherited descendant ID remap, collision survivor and missing path reattach/retire with tombstones. Runtime mesh/sprite/material/renderer and native prefab/build asset maps bind stable IDs without changing Engine packets or Cocos Effect native UUID. New exact Windows gate migrates and moves Crystal mesh, cold reopens unchanged scene references, stages and renders saved layout in actual Chromium. Preserve previous seven Game View and GD3d native Signal gate. Windows CI pending; GD3d corrected ZIP/host-tools passed, actual signal rerun pending. No tag/release.
+Editor 59842d8a8f5fff356796ca95b431956ccc44e980 introduces versioned project metadata, explicit migration preserving URL-derived IDs, source/adjacent Cocos .meta move and rollback, inherited descendant ID remap, collision survivor and missing path reattach/retire with tombstones. Runtime mesh/sprite/material/renderer and native prefab/build asset maps bind stable IDs without changing Engine packets or Cocos Effect native UUID. New exact Windows gate migrates and moves Crystal mesh, cold reopens unchanged scene references, stages and renders saved layout in actual Chromium. Preserve previous seven Game View and GD3d native Signal gate. Windows ZIP/G0 and paired runtime passed (Editor 52458384210/52458384189; Engine 52458523169); actual GD3d Signal and moved mesh passed. No tag/release.
 
 ## 2026-12-29 · GD3d · Typed Button Click Signals
 
