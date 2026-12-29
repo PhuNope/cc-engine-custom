@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD4e · Asset bundle planning and saved dependency reports
+
+Editor f51b8d77b756d5bb43cc1355a013a032cca2b602 adds project versioned bundle definitions with stable folder UUID, declared acyclic dependencies, saved typed graph, missing/ambiguous/truncated refs, editor-only leakage, cross-bundle access and cycle diagnostics, transitive asset closure and JSON export. Runtime bundle packing intentionally deferred to GD15b; packet schema and existing Engine behavior unchanged. Windows paired qualification re-pinned. GD4d Windows ZIP 483 tests and G0 passed; GD4e CI pending. No tag/release.
+
 ## 2026-12-29 · GD4d · Multi-format source and subasset preview
 
 Editor 07689255d1e7385182872fdd16ddf785917cffc6 adds cache v2 catalog and actual texture/WAV/mesh/material previews; font SFNT, glTF/GLB and native AnimationClip descriptors, safe local dependency hashes and stable source/slot IDs. No runtime conversion or packet/schema changes; paired Windows qualification repinned for regressions. GD4c Windows ZIP 478 tests, G0 and all actual paired runtime passed (52476968886/52476968919/52477047634); GD4d pending. No release/tag.
