@@ -1,5 +1,9 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD3c · Reusable content and inherited prefab authoring
+
+Editor 584c811b1d304c632beaea931af57f1b06ad10a3 adds identity Group/Ungroup, reusable scene/prefab browser, detached scene copy, canonical base/nested prefab dependency cycle checks and prospective write guards, typed prefab file/instance reference remap, inherited variant draft overrides/revert; no Engine runtime schema/packet change or live scene additive load. Keep exact Windows saved-layout oracles. GD3b ZIP 451 tests and G0 passed, six Game View cases and cold reopen passed; imported Play/Stop host Cleanup failed after frame checks, exact rerun 52448151739 requested. GD3c full-phase Windows CI pending; next GD3d typed Serialized Events/Signals.
+
 ## 2026-12-29 · GD3b · Batch hierarchy authoring and reference remap
 
 Paired Editor 765091a6726b8f26fcd0919f894f0bb5baaa24d5 adds detached batch Rename/Duplicate/Reparent plans, fresh forest-wide node/component identities, recursive typed same-stage reference remap, stable sibling ordering and one-step Undo/Redo. Native scene-export tests verify remapped node and component refs after duplicate/reparent. Existing Engine runtime schema and render behavior unchanged; retain all Windows saved-layout Game View oracles including GD3a hidden/locked flags. GD3a Windows ZIP 446 tests, G0 52445453713 and all paired checks 52445540649 passed, including actual hidden/locked/isolated-out meshes rendering. GD3b full-phase Windows CI pending; next GD3c groups/prefab browser/dependency/inheritance.
