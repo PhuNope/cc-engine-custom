@@ -1,5 +1,8 @@
 # Handoff
 
+GD6c CI fixture repair: Editor 14bff09220bf88bb96163095805577c2146d8ca3 uses 133×133 atlas for four 32px tiles, three 1px inter-tile gaps and both 1px margins. 132×132 intentionally yields 3×3 and cannot admit 16 terrain rules. Added negative control; production atlas math unchanged. Initial Windows ZIP 52501102988 failed three fixture tests, 396 lib tests passed. Re-pin paired qualification.
+
+
 ## 2026-12-29 · GD6c · Editor-only TileSet/TileMap authoring
 
 Editor d7c5c2981311bc86714b2f8948488db8032cada4: actual atlas texture UV preview, reusable editor-only files, layer management and orthogonal grid Brush/Erase/Fill/Pattern/4-neighbor Terrain, detached stroke and one checked asset history entry, exact source and terrain rule validation, no synthetic Game View. Upstream cocos/tiledmap exists but no V2 native scene/export or runtime qualification; no Engine runtime change, no TMX claim. Re-pin existing paired Windows gates. GD6b corrected ZIP 52499748646 artifact 18135942490, 522 workspace Rust tests passed, G0/paired pending. GD6c 30 Node tests and scene format passed; Windows Rust/ZIP pending. No tag/release.
