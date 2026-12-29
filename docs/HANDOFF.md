@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD5a · Inspector typed common multi-selection
+
+Editor 4b940c5272e1b760370bfb1bb1ca844669cceaab implements query/fold, mixed state, explicit Use First and Reset Default, changed-axis vector edits, typed/visibility/stale/lock checks, atomic undoable common component batches and precise missing/Null undo. Normal custom single Inspector remains. Runtime export schema unchanged; paired Windows qualification re-pinned. GD4e Windows ZIP and 490 workspace tests passed; GD5a CI pending. No tag/release.
+
 ## 2026-12-29 · GD4e · Asset bundle planning and saved dependency reports
 
 Editor f51b8d77b756d5bb43cc1355a013a032cca2b602 adds project versioned bundle definitions with stable folder UUID, declared acyclic dependencies, saved typed graph, missing/ambiguous/truncated refs, editor-only leakage, cross-bundle access and cycle diagnostics, transitive asset closure and JSON export. Runtime bundle packing intentionally deferred to GD15b; packet schema and existing Engine behavior unchanged. Windows paired qualification re-pinned. GD4d Windows ZIP 483 tests and G0 passed; GD4e CI pending. No tag/release.
