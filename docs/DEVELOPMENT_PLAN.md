@@ -1,5 +1,8 @@
 # Development plan — cc-engine-custom
 
+GD6d CI drag-test repair: Editor dfdfdf5980d6262b20215adb298cb829b10986c2 records live Scene canvas geometry and drives three existing prefab drag assertions to its actual center, not hard-coded (720,330) after toolbar wrapping. Initial ZIP 52503856323 passed new helper tests but failed three prefab drop integrations. Rerun unchanged placement assertions and paired qualification; no Engine behavior change.
+
+
 ## 2026-12-29 · GD6d · 2D Camera / Sprite authoring helpers
 
 Editor 24c8f799df9a77258125a9640786c975997773e0: Camera orthographic reference frame uses existing native orthoHeight half vertical extent × reference aspect, rotated fit target UITransform corners, view-only frame, 90% safe and thirds, pixel density/snap; Sprite SIMPLE/full PNG/JPEG native size/CUSTOM sizeMode, aspect resize, geometry-preserving leaf pivot, leaf flip and pixel grid snap. Ordinary checked native properties and history, no Engine wire/renderer/runtime viewport override. New helper-specific native structural export, geometry and egui menu tests; no new paired pixel oracle for helper. Re-pin existing Windows pair. GD6c 133px atlas fixture repair, ZIP 52502719380 artifact 18136753353, 530 workspace Rust tests passed; GD6b corrected paired 52499830470 passed. GD6d 30 Node tests/scene format passed; Windows Rust/ZIP pending. Next GD7a actual 3D Scene View session with separate Editor camera V2 bridge. No tag/release.
