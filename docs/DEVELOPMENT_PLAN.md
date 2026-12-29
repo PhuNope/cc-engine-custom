@@ -1,5 +1,14 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD2c · Scene save safety and recovery
+
+Editor 3a89ff23c70f0501c6d82d411e3623e946b3dff4 implements checked atomic named saves,
+external revision detection, reviewed reload/Save As Copy, project-local-user
+recovery snapshots. No Engine runtime or scene format change. Pin exact Editor
+for cold reopen and seven actual Game View regressions. GD2b all three gates
+passed, including 435 workspace tests; GD2c Windows full-phase CI pending.
+
+
 ## 2026-12-29 · GD2b · Complete scene tab workflow
 
 Editor 096028f92e3350f0895be6dfb6dce0434934de37 adds scene tabs, New, direct Save All, exclusive
