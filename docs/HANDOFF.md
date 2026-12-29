@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD4c · Offline versioned import queue
+
+Editor c6e5260fcb59b4549a881e42bb967e8d65ea666f adds explicit worker cache for PNG/JPEG thumbnail and renderer document artifacts. Source/settings/direct dependency SHA256 fingerprints, stable UUID, atomic record, cancellation and forced reimport; Engine runtime, existing build inputs and packet schema unchanged. Windows paired qualification re-pinned. GD4b Windows ZIP and 471 workspace tests passed; GD4c CI pending. No release/tag.
+
 ## 2026-12-29 · GD4b · FileSystem navigation and direct dependency owners
 
 Editor 7ea9591b22af282a27499a50c891f7e569797297 adds per-user/project Favorites and stable Recent, path/name/type/UUID Search, explicit saved typed dependency audit and Locate. Engine runtime and packet schema unchanged; paired Windows qualification re-pinned to retain seven previous Game View gates, cold reopen, stable moved mesh, and Signals. GD4b CI pending. No tag/release.
