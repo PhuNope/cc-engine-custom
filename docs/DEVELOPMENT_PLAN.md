@@ -1,5 +1,9 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD4d · Multi-format source and subasset preview
+
+Editor 07689255d1e7385182872fdd16ddf785917cffc6 adds cache v2 catalog and actual texture/WAV/mesh/material previews; font SFNT, glTF/GLB and native AnimationClip descriptors, safe local dependency hashes and stable source/slot IDs. No runtime conversion or packet/schema changes; paired Windows qualification repinned for regressions. GD4c Windows ZIP 478 tests, G0 and all actual paired runtime passed (52476968886/52476968919/52477047634); GD4d pending. No release/tag.
+
 ## 2026-12-29 · GD4c · Offline versioned import queue
 
 Editor c6e5260fcb59b4549a881e42bb967e8d65ea666f adds explicit worker cache for PNG/JPEG thumbnail and renderer document artifacts. Source/settings/direct dependency SHA256 fingerprints, stable UUID, atomic record, cancellation and forced reimport; Engine runtime, existing build inputs and packet schema unchanged. Windows paired qualification re-pinned. GD4b Windows ZIP and 471 workspace tests passed; GD4c CI pending. No release/tag.
