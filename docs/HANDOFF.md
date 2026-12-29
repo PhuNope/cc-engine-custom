@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD5c · Color drawer qualification repair
+
+Editor 26a5396fc7426c87516d37b8f8c4ea324824484e fixes reentrant egui RwLock acquisition in ColorDrawer: evaluate focus before writing temp UI state. Initial GD5c Windows ZIP/G0 failed two existing palette and prefab stage UI tests with the same deadlock. Retain both tests, add focused/unfocused exact RGBA idle regression; re-pin Windows pair. No runtime/schema change or release.
+
 ## 2026-12-29 · GD5c · Complex typed property drafts and preview drawers
 
 Editor dc4269795b5b5fa48950d4c9dbf70977ab27e859 adds checked detached arrays/records, typed recursive changed-value validation and unknown-field preservation, draft Apply/Cancel for components and ScriptableObject, ordered curve/gradient editor previews and exact RGBA8/HEX. Existing Value wire format retained; Engine runtime schema unchanged. GD5b missing-UUID ResourceDialog E0308 corrected in GD5c. Preserve GD5a settled-fold, Resource Picker and all paired runtime gates. Windows qualification re-pinned; CI pending. No tag/release.
