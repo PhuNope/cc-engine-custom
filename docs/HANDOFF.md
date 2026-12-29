@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-29 · GD6c · Editor-only TileSet/TileMap authoring
+
+Editor d7c5c2981311bc86714b2f8948488db8032cada4: actual atlas texture UV preview, reusable editor-only files, layer management and orthogonal grid Brush/Erase/Fill/Pattern/4-neighbor Terrain, detached stroke and one checked asset history entry, exact source and terrain rule validation, no synthetic Game View. Upstream cocos/tiledmap exists but no V2 native scene/export or runtime qualification; no Engine runtime change, no TMX claim. Re-pin existing paired Windows gates. GD6b corrected ZIP 52499748646 artifact 18135942490, 522 workspace Rust tests passed, G0/paired pending. GD6c 30 Node tests and scene format passed; Windows Rust/ZIP pending. No tag/release.
+
+
 GD6b CI compile repair: Editor 65a2e87b8f03bb6265fb125ed820f19fd2de0eb1 replaces removed RawInput.modifiers field (egui 0.37) with explicit Event::ModifiersChanged in pointer test harness; all test assertions retained. Initial runs 52498384706/52498384605/52498484909 failed E0560. Re-pin paired qualification; no runtime change.
 
 
