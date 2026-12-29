@@ -1,5 +1,11 @@
 # Handoff
 
+GD1c.2 test-only follow-up Editor 054b378e2a9862c4c87b2f55fb77367b5e745505: headless DPI
+harness acknowledges font texture deltas, matching all other egui fixtures.
+Initial ZIP job failed in epaint on unhandled TexturesDelta; exact new
+Windows workflow pin, all assertions retained. No Engine runtime change.
+
+
 ## 2026-12-29 · GD1c.2 · Relative DPI and keyboard navigation
 
 Editor 9a858e8a03117f803ba8017f86d46a7a10c2f92b: user UI scaling preference, responsive palette and
