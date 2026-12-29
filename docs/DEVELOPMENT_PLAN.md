@@ -1,5 +1,9 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD5c · Complex typed property drafts and preview drawers
+
+Editor dc4269795b5b5fa48950d4c9dbf70977ab27e859 adds checked detached arrays/records, typed recursive changed-value validation and unknown-field preservation, draft Apply/Cancel for components and ScriptableObject, ordered curve/gradient editor previews and exact RGBA8/HEX. Existing Value wire format retained; Engine runtime schema unchanged. GD5b missing-UUID ResourceDialog E0308 corrected in GD5c. Preserve GD5a settled-fold, Resource Picker and all paired runtime gates. Windows qualification re-pinned; CI pending. No tag/release.
+
 ## 2026-12-29 · GD5b · Typed resource reference management
 
 Editor 1459dd644c02db0a87225c30721d75f1f3f22879 adds exact typed resource picker, stale/missing reference repair, create typed data/material/renderer and unique supported resource copy, checked data source edit. Reference undo retains explicitly created files. GD5a folding test corrected to observe settled egui animation without weakening assertion. Runtime export schema/Engine behavior unchanged; paired Windows qualification repinned. GD4e ZIP 490 tests and paired runtime passed; old G0 Windows cancelled when newer commit pushed. GD5b CI pending. No release/tag.
