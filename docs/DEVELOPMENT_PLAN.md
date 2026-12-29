@@ -1,5 +1,10 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD6a · 2D Scene View authoring
+
+Editor 7169b4b016b576c5dcca10543218e5d5e7f38978 adds session-local rulers/guides, grid/vertex/edge/guide/smart snapping, bounds dimensions, opposite-corner rectangle resizing and detached transform preview with one release history transaction. Editor-only; no new Engine wire or renderer. Preserve all existing paired Windows regression gates, re-pin to exact editor. GD5d portable Windows ZIP 507 workspace tests passed. GD6a Windows qualification pending. No release/tag.
+
+
 ## 2026-12-29 · GD5d · Authored schema diagnostics and migration
 
 Editor 3e1af77769890a65b3abf576274e48c8a88e61d5 adds explicit per-property diagnostic preview and checked lossless schema migrations for Component/Prefab/ScriptableObject, with one history transaction and preservation of unknown authored data. No Engine runtime wire or serializer changes. Re-pin existing paired Windows gates unchanged. GD5c corrected Editor workspace 503 tests and portable ZIP passed; exact paired runtime 52490071288 passed all gates. GD5d Windows qualification pending. No tag/release.
