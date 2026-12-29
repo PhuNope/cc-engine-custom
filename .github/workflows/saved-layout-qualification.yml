@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 0de641954bbbcad04dd75756de9316f32341d28e
+          ref: 88c2ae4705c27866e42eeb76ebbbe5265ea22e70
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs
       - name: Setup Windows host
         id: host_setup
         if: runner.os == 'Windows'
@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_group_center'
-      - name: GD7a actual separate Editor Scene 3D Perspective and Orthographic (Windows Job)
+      - name: GD7a/b actual Scene 3D both projections and live pose revision (Windows Job)
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_separate_camera_both_projections'

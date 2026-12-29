@@ -21,6 +21,16 @@ function valid(event) {
     }
 }
 
+export function validScenePose(event) {
+    const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
+    return !!event&&typeof event==='object'&&Object.keys(event).length===8&&event.type==='scenepose'
+        &&Number.isSafeInteger(event.revision)&&event.revision>0
+        &&vec(event.position,1e6)&&vec(event.euler,180)&&Math.abs(event.euler[0])<=90&&event.euler[2]===0
+        &&(event.projection===0||event.projection===1)
+        &&Number.isFinite(event.ortho_height)&&event.ortho_height>=0.001&&event.ortho_height<=1e6
+        &&Number.isFinite(event.near)&&event.near>0&&Number.isFinite(event.far)&&event.far>event.near&&event.far<=2e6;
+}
+
 // The transport is bound to one private browser target. The file never
 // selects a method, target, script, text payload or operating-system shortcut.
 export class EditorInput {
@@ -31,14 +41,17 @@ export class EditorInput {
     #held = new Set();
     #pressed = false;
     #point;
+    #scene;
+    #revision=0;
 
-    constructor(control, session, transport) {
+    constructor(control, session, transport, scene=false) {
         this.#slot = join(control, 'editor-input.json');
         this.#session = session.toString();
-        this.#transport = transport;
+        this.#transport = transport;this.#scene=scene;
     }
 
     get held() { return this.#pressed || this.#held.size > 0; }
+    get revision(){return this.#revision;}
 
     async poll(stopped) {
         let info;
@@ -49,7 +62,9 @@ export class EditorInput {
         assert.ok(packet && Object.keys(packet).length === 3 && packet.session === this.#session
             && Number.isSafeInteger(packet.sequence) && packet.sequence === this.#sequence + 1
             && Array.isArray(packet.events) && packet.events.length > 0 && packet.events.length <= 16
-            && packet.events.every(valid), 'Invalid Camera input batch');
+            && (this.#scene
+                ? packet.events.length===1&&validScenePose(packet.events[0])&&packet.events[0].revision>this.#revision
+                : packet.events.every(valid)), 'Invalid Camera input batch');
         let bounds;
         if (packet.events.some(event => event.type === 'move' || event.type === 'button')) {
             bounds = await this.#transport.bounds();
@@ -59,7 +74,10 @@ export class EditorInput {
         }
         for (const event of packet.events) {
             if (await stopped()) return;
-            if (event.type === 'reset') await this.release();
+            if (this.#scene){
+                await this.#transport.scenePose(event);
+                this.#revision=event.revision;
+            } else if (event.type === 'reset') await this.release();
             else if (event.type === 'pilot') {
                 await this.release();
                 await this.#transport.pilot(event.enabled);

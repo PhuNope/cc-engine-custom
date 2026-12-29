@@ -63,8 +63,9 @@ async function main() {
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
     const inputCI = flags[3] === '--editor-input-ci';
-    const editorCI = inputCI || flags[3] === '--editor-camera-ci';
-    const editor = editorCI || flags[3] === '--editor-camera';
+    const sceneCamera = flags[3] === '--scene-camera' || flags[3] === '--scene-camera-ci';
+    const editorCI = inputCI || flags[3] === '--editor-camera-ci' || flags[3] === '--scene-camera-ci';
+    const editor = editorCI || flags[3] === '--editor-camera' || sceneCamera;
     if (editor) {
         check(persistent && (process.platform === 'linux' || process.platform === 'win32'),
             'Editor Camera requires a contained persistent session');
@@ -124,8 +125,8 @@ async function main() {
         // response is equivalent to cleanup confirmation.
         const deadline = persistent ? Infinity : performance.now() + 20000;
         const lease = persistent ? new RuntimeLease() : null;
-        const input = editor ? new EditorInput(control, challenge.readBigUInt64BE(4), transport) : null;
-        const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline) : null;
+        const input = editor ? new EditorInput(control, challenge.readBigUInt64BE(4), transport,sceneCamera) : null;
+        const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline,sceneCamera) : null;
         if (editor) pacing = new EditorPacing(control);
         let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
@@ -156,7 +157,7 @@ async function main() {
             if (stream) {
                 const received = await input.poll(earlyStop);
                 if (pacing.captureDue(received || input.held) && !await earlyStop()) {
-                    await stream.offer(current, capture, earlyStop);
+                    await stream.offer(sceneCamera&&received?await checkLive():current,capture,earlyStop,input.revision);
                 }
             }
             if (crashProbe && frames >= baseline + 3 && await stopRequested(join(control, 'crash'))) {
@@ -176,7 +177,7 @@ async function main() {
         }
         throw new Error('Qualification host stop deadline');
     }, earlyStop, {
-        linuxScope, editorCI, inputCI,
+        linuxScope, editorCI, inputCI, sceneCamera,
         editorFrame: editor ? async (png, projection) => {
             if (projection) await writeFile(join(control,'editor-frame.projection.json'),JSON.stringify(projection),{flag:'wx'});
             await writeFile(join(control,'editor-frame.png'),png,{flag:'wx'});

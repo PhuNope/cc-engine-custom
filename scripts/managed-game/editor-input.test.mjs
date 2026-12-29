@@ -78,3 +78,25 @@ test('only pointer batches query bounds and held state ends at reset', async t =
     assert.equal(input.held, false);
     assert.equal(reads(), 1);
 });
+
+test('scene-only absolute poses are bounded, coalescing revisions monotonic, no Game input',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'scene-input-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const applied=[];
+    const input=new EditorInput(dir,15n,{scenePose:async p=>applied.push(p),mouse:()=>assert.fail(),key:()=>assert.fail(),pilot:()=>assert.fail()},true);
+    const pose={type:'scenepose',revision:1,position:[10,20,30],euler:[-25,35,0],projection:1,ortho_height:20,near:0.1,far:1000};
+    const send=async(events,sequence=1,session='15')=>{
+        await writeFile(join(dir,'editor-input.json'),JSON.stringify({session,sequence,events}));
+        return input.poll(async()=>false);
+    };
+    for(const bad of [press,key,{type:'pilot',enabled:true},{type:'reset'},{...pose,near:0},{...pose,position:[1e9,0,0]},{...pose,euler:[91,0,0]},{...pose,projection:2},{...pose,revision:0},{...pose,unknown:1}]){
+        await assert.rejects(send([bad]));
+    }
+    await assert.rejects(send([pose,pose]));await assert.rejects(send([pose],1,'16'));assert.equal(applied.length,0);
+    await send([pose]);assert.equal(input.revision,1);
+    await assert.rejects(send([pose],2));
+    await send([{...pose,revision:25}],2);assert.equal(input.revision,25);assert.equal(applied.length,2);
+    const game=new EditorInput(dir,15n,{scenePose:()=>assert.fail()});
+    await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'15',sequence:1,events:[pose]}));
+    await assert.rejects(game.poll(async()=>false));
+});

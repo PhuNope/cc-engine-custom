@@ -62,3 +62,18 @@ test('fixture projection is published with the exact live packet and waits for A
     await stream.offer(103,capture,async()=>false);
     assert.equal(JSON.parse(await readFile(metric,'utf8')).packet,103);
 });
+
+test('scene mode carries monotonic applied pose revision in a separate 24-byte header',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'scene-stream-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const stream=new EditorStream(dir,15n,10,true);
+    const slot=join(dir,'editor-live.frame');
+    await stream.offer(11,async()=>Buffer.from([7]),async()=>false,8);
+    const first=await readFile(slot);assert.equal(first.length,25);assert.equal(first.readBigUInt64BE(0),15n);assert.equal(first.readBigUInt64BE(8),11n);assert.equal(first.readBigUInt64BE(16),8n);assert.equal(first[24],7);
+    await unlink(slot);
+    await assert.rejects(stream.offer(12,async()=>Buffer.from([9]),async()=>false,7),/pose acknowledgement/);
+    await stream.offer(12,async()=>Buffer.from([9]),async()=>false,8);
+    assert.equal((await readFile(slot)).readBigUInt64BE(16),8n);
+    const ordinary=new EditorStream(dir,15n,12);
+    await assert.rejects(ordinary.offer(13,async()=>Buffer.from([9]),async()=>false,1),/pose acknowledgement/);
+});

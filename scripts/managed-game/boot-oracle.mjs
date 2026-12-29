@@ -52,7 +52,7 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false } = {}) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false, sceneCamera = false } = {}) {
     const chrome = editorFrame ? process.env.COCOS_MANAGED_GAME_CHROME : process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -104,6 +104,9 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const measureProjection = inputCI && Boolean(sceneMetadata.meshV2);
         verifyMaterial(assets, features);
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
+        if(sceneCamera)assert.ok(generic&&editorFrame&&!inputCI&&expected.owner==='__EditorSceneCamera'&&expected.path.length===1,'Scene navigation requires the generated Editor Camera root child');
+        let scenePosition=expected?.position;
+
         if (await stopRequested()) return;
         const locate = generic
             ? 'const node=' + JSON.stringify(expected?.path) + '.reduce((parent,index)=>parent?.children[index],scene);'
@@ -194,7 +197,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 assert.equal(value.nodeName, expected.owner);
                 assert.ok(Array.isArray(value.position) && value.position.length === 3 &&
                     value.position.every((v, i) => Number.isFinite(v) &&
-                        Math.abs(v - expected.position[i]) <= 1e-5 * Math.max(1, Math.abs(expected.position[i]))),
+                        Math.abs(v - (sceneCamera?scenePosition:expected.position)[i]) <= 1e-5 * Math.max(1, Math.abs((sceneCamera?scenePosition:expected.position)[i]))),
                     'Camera local position mismatch');
             } else assert.deepEqual(value.position, [42, 7, 0]);
             assert.ok(value.pipeline && value.swapchain && value.webgl);
@@ -298,6 +301,24 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
                         + 'module.setPilotDemo(cc,' + (enabled ? 'true' : 'false') + ');return true;})()';
                     assert.equal(await evaluate(toggle, true), true, 'Camera pilot target mismatch');
+                },
+                scenePose: async pose=>{
+                    assert.ok(sceneCamera,'Scene pose forbidden on Game target');
+                    // Only allowlisted finite numbers from the validated private
+                    // scene-only input packet enter this fixed expression.
+                    const command='(async()=>{if(!('+onPage+'))return false;const cc=await import('+
+                        JSON.stringify(config.entry)+');const scene=cc.director.getScene();'+cameraLocate+
+                        'if(!camera?.enabledInHierarchy||camera.node.name!=="__EditorSceneCamera"||camera.node.parent!==scene)return false;'+
+                        'const p='+JSON.stringify(pose)+';camera.node.setPosition(...p.position);camera.node.setRotationFromEuler(...p.euler);'+
+                        'camera.projection=p.projection;camera.orthoHeight=p.ortho_height;camera.near=p.near;camera.far=p.far;'+
+                        'await new Promise(resolve=>cc.director.once(cc.Director.EVENT_AFTER_RENDER,resolve));'+
+                        'const q=cc.Quat.fromEuler(new cc.Quat(),...p.euler),actual=camera.node.rotation;'+
+                        'const close=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=1e-5*Math.max(1,Math.abs(b));'+
+                        'const pos=camera.node.position;return close(pos.x,p.position[0])&&close(pos.y,p.position[1])&&close(pos.z,p.position[2])&&'+
+                        'Math.abs(actual.x*q.x+actual.y*q.y+actual.z*q.z+actual.w*q.w)>0.99999&&camera.projection===p.projection&&'+
+                        'close(camera.orthoHeight,p.ortho_height)&&close(camera.near,p.near)&&close(camera.far,p.far);})()';
+                    assert.equal(await evaluate(command,true),true,'Scene Editor camera pose mismatch');
+                    scenePosition=pose.position.slice();
                 },
                 verify: async () => {
                     const observed = await evaluate('globalThis.__cameraInputTest');

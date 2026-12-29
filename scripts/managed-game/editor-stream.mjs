@@ -19,15 +19,18 @@ export class EditorStream {
     #slot;
     #session;
     #last;
-    constructor(control, session, baseline) {
+    #scene;
+    #pose=0;
+    constructor(control, session, baseline, scene=false) {
         this.#initial = join(control, 'editor-frame.png');
         this.#slot = join(control, 'editor-live.frame');
         this.#session = session;
-        this.#last = baseline;
+        this.#last = baseline;this.#scene=scene;
     }
 
-    async offer(frames, capture, stopped) {
+    async offer(frames, capture, stopped, pose=0) {
         assert.ok(Number.isSafeInteger(frames) && frames >= this.#last, 'Invalid Director progress');
+        assert.ok(Number.isSafeInteger(pose)&&pose>=this.#pose&&(this.#scene||pose===0),'Invalid scene pose acknowledgement');
         if (frames === this.#last) return;
         if (this.#initial) {
             if (await pending(this.#initial)) return;
@@ -43,12 +46,13 @@ export class EditorStream {
             // next packet. No production flags or wire format change.
             await writeFile(this.#slot+'.projection.json',JSON.stringify({...projection,packet:frames}),{flag:'wx'});
         }
-        const header = Buffer.alloc(16);
+        const header = Buffer.alloc(this.#scene?24:16);
         header.writeBigUInt64BE(this.#session);
         header.writeBigUInt64BE(BigInt(frames), 8);
+        if(this.#scene)header.writeBigUInt64BE(BigInt(pose),16);
         const temp = this.#slot + '.tmp';
         await writeFile(temp, Buffer.concat([header, png]), { flag: 'wx' });
         await rename(temp, this.#slot);
-        this.#last = frames;
+        this.#last = frames;this.#pose=pose;
     }
 }
