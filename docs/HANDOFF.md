@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD2d · Isolated prefab/scene authoring stage
+
+Paired Editor 0cef900b5f98a1cde4fc9b1d000a02fc9a43d19f implements explicit isolated prefab owner/activation, protected dirty close and quit, atomic source-checked prefab save/variant preservation, and optional live read-only parked-scene reference outlines. Only the active scene can enter a build; no runtime additive scene loading, no engine packet/schema/draw changes. Pin the exact Windows Editor in saved-layout qualification. GD2c passed 438 workspace tests, ZIP, G0 (52439497691) and paired cold reopen + seven actual Windows Game View regressions (52439568645). GD2d Windows qualification pending; next GD3a hierarchy visibility/lock/isolate.
+
 ## 2026-12-29 · GD2c · Scene save safety and recovery
 
 Editor 3a89ff23c70f0501c6d82d411e3623e946b3dff4 implements checked atomic named saves,
