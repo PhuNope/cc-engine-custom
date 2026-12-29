@@ -1,5 +1,10 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD6d · 2D Camera / Sprite authoring helpers
+
+Editor 24c8f799df9a77258125a9640786c975997773e0: Camera orthographic reference frame uses existing native orthoHeight half vertical extent × reference aspect, rotated fit target UITransform corners, view-only frame, 90% safe and thirds, pixel density/snap; Sprite SIMPLE/full PNG/JPEG native size/CUSTOM sizeMode, aspect resize, geometry-preserving leaf pivot, leaf flip and pixel grid snap. Ordinary checked native properties and history, no Engine wire/renderer/runtime viewport override. New helper-specific native structural export, geometry and egui menu tests; no new paired pixel oracle for helper. Re-pin existing Windows pair. GD6c 133px atlas fixture repair, ZIP 52502719380 artifact 18136753353, 530 workspace Rust tests passed; GD6b corrected paired 52499830470 passed. GD6d 30 Node tests/scene format passed; Windows Rust/ZIP pending. Next GD7a actual 3D Scene View session with separate Editor camera V2 bridge. No tag/release.
+
+
 GD6c CI fixture repair: Editor 14bff09220bf88bb96163095805577c2146d8ca3 uses 133×133 atlas for four 32px tiles, three 1px inter-tile gaps and both 1px margins. 132×132 intentionally yields 3×3 and cannot admit 16 terrain rules. Added negative control; production atlas math unchanged. Initial Windows ZIP 52501102988 failed three fixture tests, 396 lib tests passed. Re-pin paired qualification.
 
 
