@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-29 · GD2b · Complete scene tab workflow
+
+Editor 096028f92e3350f0895be6dfb6dce0434934de37 adds scene tabs, New, direct Save All, exclusive
+new file/Save As, close decisions and Reopen. Engine camera/staging and formats
+unchanged. Pin exact Editor for cold reopen and all seven Windows Game View
+regressions. GD2a.1 ZIP 434, G0 52435257769, paired 52435333769 all passed.
+GD2b Windows-only qualification pending after implementing the entire phase.
+
+
 ## 2026-12-29 · GD2a.1 · Scene document ownership
 
 Editor 3bb35a62ec10dc85d1ddd3f6239ae22dc35a70b5 adds explicit scene workspace with move-only
