@@ -1,5 +1,15 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD1c.2 · Relative DPI and keyboard navigation
+
+Editor 9a858e8a03117f803ba8017f86d46a7a10c2f92b: user UI scaling preference, responsive palette and
+existing dock tab keyboard navigation. No Engine runtime, camera or scene
+format changes; retain all seven Windows Game View regressions plus cold reopen.
+GD1c.1 exact run 52339002850 passed all cases, ZIP/G0 also passed.
+GD1b exact retry cold reopen passed; Edge Gap pilot host exited after correct gap
+pixels, latest GD1c.1 passed. GD1c.2 qualification pending.
+
+
 ## 2026-12-28 · GD1c.1 · Workspace presets and Scene Focus
 
 Editor 1266ec856ef4adb7980fc770a2e43b1958250c4c: named dock presets and temporary Scene Focus,
