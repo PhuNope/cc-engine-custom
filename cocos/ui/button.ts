@@ -40,6 +40,7 @@ import { TransformBit } from '../scene-graph/node-enum';
 import { NodeEventType } from '../scene-graph/node-event';
 import { XrUIPressEventType } from '../xr/event/xr-event-handle';
 import { warn } from '../core';
+import { SerializedSignalBinding, emitSerializedButtonSignals } from './serialized-signal';
 
 const _tempColor = new Color();
 
@@ -544,6 +545,11 @@ export class Button extends Component {
     @displayOrder(20)
     @tooltip('i18n:button.click_events')
     public clickEvents: ComponentEventHandler[] = [];
+    /** Persistent typed Button Click connections authored by the Rust Editor. */
+    @type([SerializedSignalBinding])
+    @serializable
+    public serializedClickSignals: SerializedSignalBinding[] = [];
+
     @serializable
     protected _interactable = true;
     @serializable
@@ -892,6 +898,7 @@ export class Button extends Component {
 
         if (this._pressed) {
             ComponentEventHandler.emitEvents(this.clickEvents, event);
+            if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;
@@ -1082,6 +1089,7 @@ export class Button extends Component {
 
         if (this._pressed) {
             ComponentEventHandler.emitEvents(this.clickEvents, this);
+            if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;

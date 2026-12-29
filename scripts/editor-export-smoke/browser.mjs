@@ -74,6 +74,38 @@ function prefab(cc,table,name,caption,scale){
     const a=cc.instantiate(value), b=cc.instantiate(value);
     check(a!==b&&a!==root&&a.children[0]!==b.children[0],name+': independent instances');
     check(a.getComponent(cc.Button).target===a.children[0]&&b.getComponent(cc.Button).target===b.children[0],name+': cloned internal reference');
+    // Actual compiled native deserialization and Button handler boundary. The
+    // fixture deliberately controls active-in-hierarchy without starting an
+    // unrelated renderer. This is not a physical pointer/GUI test.
+    const aButton=a.getComponent(cc.Button), bButton=b.getComponent(cc.Button);
+    const aLabel=a.children[0].getComponent(cc.Label), bLabel=b.children[0].getComponent(cc.Label);
+    check(aButton.serializedClickSignals.length===6 && aButton.serializedClickSignals[0].target===aLabel
+        && bButton.serializedClickSignals[0].target===bLabel
+        && aButton.serializedClickSignals[5].target===aButton, name+': native signal component refs and clone remap');
+    check(aLabel.string===caption && bLabel.string===caption && aLabel.fontSize===24, name+': no dispatch on deserialize/instantiate');
+    // One deliberately wrong runtime target; it must not execute or stop the
+    // remaining valid listeners. Keep the serialized fixture itself valid.
+    aButton.serializedClickSignals.splice(1,0,Object.assign(new (aButton.serializedClickSignals[0].constructor)(),{
+        id:'wrong-target',enabled:true,action:'cc.Label.SetText.v1',target:aButton,textValue:'WRONG',
+    }));
+    aButton.transition=0;
+    aButton.interactable=true;
+    a._activeInHierarchy=true;
+    let clicks=0;
+    a.on('click',()=>{clicks++;});
+    aButton._onTouchBegan();
+    aButton._onTouchEnded();
+    check(aLabel.string==='Signal last' && aLabel.fontSize===32 && !aButton.interactable && clicks===1,
+        name+': actual Button end dispatch order, typed string/number/bool and Node click exactly once');
+    check(bLabel.string===caption && bLabel.fontSize===24 && root.children[0].getComponent(cc.Label).string===caption,
+        name+': isolated prefabs and disabled/missing/wrong binding does not execute');
+    // No second dispatch: disabled Button cannot press/release.
+    aLabel.string='after';
+    aButton._onTouchBegan();
+    aButton._onTouchEnded();
+    check(aLabel.string==='after' && clicks===1,name+': disabled Button suppresses second dispatch');
+    a._activeInHierarchy=false;
+
     a.children[0].getComponent(cc.Label).string='changed';
     check(b.children[0].getComponent(cc.Label).string===caption&&root.children[0].getComponent(cc.Label).string===caption,name+': clone isolation');
     return value;

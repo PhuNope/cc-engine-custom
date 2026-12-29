@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD3d · Typed Button Click Signals
+
+Editor 7897bb84e07dcf2af761034b4e59cf1495db6de1 authoring/export. Native cc.SerializedSignalBinding carries exact resolved component reference; five typed constant adapters for Label, Sprite and Button, ordered snapshot, disabled/invalid skip, no arbitrary reflection or edit-preview invocation. Button touch and XR unclick emit once alongside existing legacy migration baseline and Node CLICK. Shared SerializedSignals.ts byte parity with Editor; Node contract tests and actual compiled Chromium prefab decode/clone/Button handler checks required on pinned Windows workflow. This is a bounded first vertical slice, not complete EV0–EV9; generic script/static/dynamic argument bindings and legacy migration remain separate. GD3c corrected ZIP 452 tests and G0 passed; six actual Game View passed, Group Center triggered host cleanup failure (52451873914). Retain all oracles; GD3d CI pending.
+
 ## 2026-12-29 · GD3c · Reusable content and inherited prefab authoring
 
 Editor 14f8cae50a4e6359b9c01345e17eb18390729b9e adds identity Group/Ungroup, reusable scene/prefab browser, detached scene copy, canonical base/nested prefab dependency cycle checks and prospective write guards, typed prefab file/instance reference remap, inherited variant draft overrides/revert; no Engine runtime schema/packet change or live scene additive load. Keep exact Windows saved-layout oracles. GD3b ZIP 451 tests and G0 passed, six Game View cases and cold reopen passed; imported Play/Stop host Cleanup failed after frame checks, exact rerun 52448151739 requested. GD3c first Windows ZIP run caught a pre-existing duplicate node/component identity in the Enemy prefab; the corrected sample has a distinct UITransform ID and explicit drop coverage. Full-phase Windows rerun pending; next GD3d typed Serialized Events/Signals.
