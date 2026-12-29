@@ -1,5 +1,10 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-29 · GD6b · Typed shape authoring
+
+Editor 172155422cf662e5ab8457d89f7ad69926f06526 introduces detached Scene View XY point editing, open/closed typed arrays, polygon vertex/offset projection and Line positions/worldSpace authoring, insert/append/remove/initialize, validated geometry and one history step. Native cc.Line and cc.PolygonCollider2D remain explicitly unsupported by V2 export; no Engine runtime mapping or solver change. Custom script typed array mapping unchanged. Re-pin existing paired Windows regression gates. GD6a ZIP 52494956861: 514 workspace tests and G0 passed; paired 52495088110 Cold Reopen failed Chromium create-target command-deadline (8016 ms), subsequent eight independent native/managed checks passed. GD5d paired 52493124837 passed; broader GD5d independent Windows managed host-death reported Failed(Cleanup) rather than Failed(UnexpectedExit), not silently accepted. New Windows verification pending. No release/tag.
+
+
 ## 2026-12-29 · GD6a · 2D Scene View authoring
 
 Editor 7169b4b016b576c5dcca10543218e5d5e7f38978 adds session-local rulers/guides, grid/vertex/edge/guide/smart snapping, bounds dimensions, opposite-corner rectangle resizing and detached transform preview with one release history transaction. Editor-only; no new Engine wire or renderer. Preserve all existing paired Windows regression gates, re-pin to exact editor. GD5d portable Windows ZIP 507 workspace tests passed. GD6a Windows qualification pending. No release/tag.
