@@ -1,5 +1,9 @@
 # Handoff
 
+## 2026-12-29 · GD3b · Batch hierarchy authoring and reference remap
+
+Paired Editor 765091a6726b8f26fcd0919f894f0bb5baaa24d5 adds detached batch Rename/Duplicate/Reparent plans, fresh forest-wide node/component identities, recursive typed same-stage reference remap, stable sibling ordering and one-step Undo/Redo. Native scene-export tests verify remapped node and component refs after duplicate/reparent. Existing Engine runtime schema and render behavior unchanged; retain all Windows saved-layout Game View oracles including GD3a hidden/locked flags. GD3a Windows ZIP 446 tests, G0 52445453713 and all paired checks 52445540649 passed, including actual hidden/locked/isolated-out meshes rendering. GD3b full-phase Windows CI pending; next GD3c groups/prefab browser/dependency/inheritance.
+
 ## 2026-12-29 · GD3a · Editor node authoring flags
 
 Paired Editor 86bd081b0b4061e38d3be70e0b8879a09bb3b1fa keeps hide/lock/isolate and component selection filters in editor stage memory only; no Engine format, packet, runtime or draw changes. The existing exact imported saved-layout Game View qualification now sets editor-only hide, lock and isolate before Play, and requires both authored mesh colors to render, clean Stop and unchanged scene bytes. Remaining saved-layout cases retain their existing oracles. GD2d Windows ZIP 442 tests, G0 52441979754 and paired 52442041273 passed. GD3a Windows full-phase CI pending. Next GD3b hierarchy batch editing.
