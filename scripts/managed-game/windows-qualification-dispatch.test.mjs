@@ -27,3 +27,10 @@ test('GD4a moved mesh stable UUID has exact independent Windows gate',()=>{
     assert.equal(runner.split("'"+name+"'").length,2);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+test('GD7a separate Editor camera has exact independent Windows gate',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_scene3d_separate_camera_both_projections';
+    assert.equal(workflow.split("-TestName '"+name+"'").length,2);
+    assert.equal(runner.split("'"+name+"'").length,2);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});

@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-29 · GD7a · Actual separate Scene 3D V2 session
+
+Editor 0de641954bbbcad04dd75756de9316f32341d28e adds Scene 3D panel with Perspective/Orthographic, generated Editor camera in detached static mesh snapshot, real existing Camera V2 frame stream, owned Windows Job, separate Scene purpose/texture and no Game input/Pilot or writeback. Editor visibility honored; root static mesh subset, other components omitted, geometry fit with indexed conservative bounds, doc/history/graph/visibility change hides frame and stops. Existing host --editor-camera production and read-only --editor-camera-ci used; Game --editor-input-ci unchanged. New exact saved-layout workflow test both modes, actual mesh color/panel evidence and separate Game state, explicit Stop/stale Stop/Join; time budget extended for two additional builds, existing per-step verification unchanged. Engine runtime protocol unchanged. 32 Node/static contract tests passed, Windows Rust/real gate pending. GD6d corrected ZIP 52505959509 artifact 18138861698 had 538 workspace Rust tests pass including all prefab drag regressions; GD6c corrected paired passed. No tag/release. Next GD7b orbit/pan/fly and live camera updates.
+
+
 GD6d CI drag-test repair: Editor dfdfdf5980d6262b20215adb298cb829b10986c2 records live Scene canvas geometry and drives three existing prefab drag assertions to its actual center, not hard-coded (720,330) after toolbar wrapping. Initial ZIP 52503856323 passed new helper tests but failed three prefab drop integrations. Rerun unchanged placement assertions and paired qualification; no Engine behavior change.
 
 

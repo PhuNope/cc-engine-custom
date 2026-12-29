@@ -24,6 +24,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_edge_gap',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_distribute_edges',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_group_center',
+    'presentation::app::managed_game::tests::editor_camera::actual_scene3d_separate_camera_both_projections',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',
