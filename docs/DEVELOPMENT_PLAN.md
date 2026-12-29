@@ -1,5 +1,8 @@
 # Development plan — cc-engine-custom
 
+GD6b CI compile repair: Editor 65a2e87b8f03bb6265fb125ed820f19fd2de0eb1 replaces removed RawInput.modifiers field (egui 0.37) with explicit Event::ModifiersChanged in pointer test harness; all test assertions retained. Initial runs 52498384706/52498384605/52498484909 failed E0560. Re-pin paired qualification; no runtime change.
+
+
 ## 2026-12-29 · GD6b · Typed shape authoring
 
 Editor 172155422cf662e5ab8457d89f7ad69926f06526 introduces detached Scene View XY point editing, open/closed typed arrays, polygon vertex/offset projection and Line positions/worldSpace authoring, insert/append/remove/initialize, validated geometry and one history step. Native cc.Line and cc.PolygonCollider2D remain explicitly unsupported by V2 export; no Engine runtime mapping or solver change. Custom script typed array mapping unchanged. Re-pin existing paired Windows regression gates. GD6a ZIP 52494956861: 514 workspace tests and G0 passed; paired 52495088110 Cold Reopen failed Chromium create-target command-deadline (8016 ms), subsequent eight independent native/managed checks passed. GD5d paired 52493124837 passed; broader GD5d independent Windows managed host-death reported Failed(Cleanup) rather than Failed(UnexpectedExit), not silently accepted. New Windows verification pending. No release/tag.
