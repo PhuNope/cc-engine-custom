@@ -20,3 +20,10 @@ test('native group-center replay has its own exact Windows step and dispatch ent
     assert.equal(workflow.split("-TestName '"+name+"'").length, 2, 'Expected one group center replay step');
     assert.equal(runner.split("'"+name+"'").length, 2, 'Expected exact allowlist entry');
 });
+
+test('GD4a moved mesh stable UUID has exact independent Windows gate',()=>{
+    const name='infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact';
+    assert.equal(workflow.split("-TestName '"+name+"'").length,2);
+    assert.equal(runner.split("'"+name+"'").length,2);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});

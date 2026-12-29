@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 0f43a66214136d519845c36307ae68dad79977d3
+          ref: 59842d8a8f5fff356796ca95b431956ccc44e980
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -97,6 +97,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_native_mesh_group_center'
+      - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
       - name: GD3d native typed signals from Rust prefab in actual Chromium
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
