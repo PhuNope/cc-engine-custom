@@ -37,7 +37,7 @@ try {
     const browserURL=(name)=>'/engine/'+name.replace(/^\.\//,'');
     const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([key,value])=>[key,browserURL(value)]));
     const config=JSON.stringify({entry:browserURL(entry)});
-    const html='<!doctype html><meta charset="utf-8"><title>Cocos export smoke</title><body>Running engine smoke test</body>'
+    const html='<!doctype html><meta charset="utf-8"><title>Cocos export smoke</title><body><div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div><p>Running engine smoke test</p></body>'
         +'<script type="importmap">'+JSON.stringify({imports:aliases}).replace(/</g,'\\u003c')+'</script>'
         +'<script type="module" src="/browser.mjs"></script>';
     let receive,rejectResult;
