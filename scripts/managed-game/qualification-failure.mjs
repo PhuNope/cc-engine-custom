@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const PHASES = Object.freeze(['stage','authored-snapshot','chromium-launch','create-target','navigate',
-    'await-scene','director-oracle','render-submission-oracle','live-qualification','host-preflight','unknown']);
+    'await-scene','director-oracle','render-submission-oracle','live-qualification','live-debug','live-probe','live-lease','live-input','live-stream','stop-input-release','stop-pause-evaluate','stop-pause-state','stop-pause-probe','stop-paused-frame','stop-paused-scene','host-preflight','unknown']);
 export const PIPES = Object.freeze(['none','input-error','output-error','input-close','output-close','output-eof',
     'invalid-chunk','message-budget','invalid-json','invalid-message','reply-mismatch','command-deadline',
     'write-error','explicit-close','unknown']);

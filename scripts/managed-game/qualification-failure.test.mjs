@@ -9,6 +9,8 @@ import { encodeQualificationFailure } from './qualification-failure.mjs';
 test('qualification diagnostics preserve only fixed failure tokens', () => {
     assert.equal(encodeQualificationFailure({phase:'create-target',pipe:'output-eof',child:'exit-nonzero',cleanup:true}),
         'v1 create-target output-eof exit-nonzero cleanup-failed\n');
+    assert.equal(encodeQualificationFailure({phase:'stop-paused-frame',pipe:'none',child:'live',cleanup:false}),
+        'v1 stop-paused-frame none live cleanup-not-failed\n');
     const hostile = '/private/path secret 172-byte-frame\n';
     assert.equal(encodeQualificationFailure({phase:hostile,pipe:hostile,child:hostile,cleanup:hostile,raw:hostile}),
         'v1 unknown unknown unknown cleanup-unknown\n');

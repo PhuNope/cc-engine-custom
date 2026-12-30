@@ -469,16 +469,21 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 check(state,allowPaused);
                 return state.frames;
             }, async () => {
+                phase = 'stop-pause-evaluate';
                 // Invoke actual Engine pause, not a page readiness marker.
                 const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
                     + JSON.stringify(config.entry) + ');(await import("/camera-pipeline.mjs")).stopCameraPasses();'
                     + 'globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
                 const paused = await evaluate(pause, true);
+                phase = 'stop-pause-state';
                 assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');
                 await delay(250);
+                phase = 'stop-pause-probe';
                 const after = await evaluate(probe, true);
+                phase = 'stop-paused-frame';
                 assert.ok(after?.inited && after.paused && !after.failed && after.frames === paused.frames,
                     'Director continued after Engine pause');
+                phase = 'stop-paused-scene';
                 assert.equal(after.scene, generic ? expected.scene : 'ManagedBoot');
             }, async () => {
                 // Qualification-only fault injection on the owned child handle.
@@ -493,7 +498,8 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     assert.equal(status.signal, 'SIGKILL', 'Expected actual abrupt Chromium exit');
                     assert.equal(status.code, null);
                 } finally { clearTimeout(timer); }
-            }, editorFrame ? capture : undefined, editorFrame ? transport : undefined);
+            }, editorFrame ? capture : undefined, editorFrame ? transport : undefined,
+                current => { phase = current; });
         }
     } catch (error) {
         failureState = {

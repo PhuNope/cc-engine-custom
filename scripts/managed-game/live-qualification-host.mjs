@@ -96,7 +96,7 @@ async function main() {
         && initial[0] === 'stop' && await stopRequested(stop)), 'Expected private control directory');
     const earlyStop = async () => cancellable && await stopRequested(stop);
     let shutdownEvidence, crashBinding, failureState, pacing;
-    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture, transport) => {
+    const cleanup = await qualifyBoot(true, { assetsPath: assets, receiptSha256, sceneSha256, genericCamera }, async (checkLive, pauseAndConfirm, terminateOwnedBrowser, capture, transport, setPhase) => {
         if (await earlyStop()) return;
         check(!(await stopRequested(stop)), 'Stopped before readiness');
         await checkLive();
@@ -135,7 +135,9 @@ async function main() {
         while (performance.now() < deadline) {
             if (pacing) await pacing.wait();
             else await delay(100);
+            setPhase('live-debug');
             if(debug)await debug.poll(earlyStop,()=>input.release());
+            setPhase('live-probe');
             const current = await checkLive(gameDebug);
             if (persistent) {
                 check(current >= frames, 'Director frame counter regressed');
@@ -146,6 +148,7 @@ async function main() {
             if (await stopRequested(stop)) {
                 if (!cancellable) check(frames >= baseline + 3, 'No post-readiness frame progress');
                 if (persistent) {
+                    setPhase('stop-input-release');
                     // In the UI gate check the focus-loss releases before Stop cleanup.
                     if (inputCI) await transport.verify();
                     if (input) await input.release();
@@ -157,10 +160,13 @@ async function main() {
                 }
                 return;
             }
+            setPhase('live-lease');
             if (lease) await lease.check(join(control, 'lease'));
             if (stream) {
+                setPhase('live-input');
                 const received = await input.poll(earlyStop,!!debug?.paused);
                 if (pacing.captureDue(received || input.held) && !await earlyStop()) {
+                    setPhase('live-stream');
                     await stream.offer(sceneCamera&&received?await checkLive():current,capture,earlyStop,input.revision);
                 }
             }
