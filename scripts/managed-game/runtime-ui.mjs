@@ -10,7 +10,7 @@ export function validateInsets(i,w,h){
 }
 export function validateUi(table){
     const p=table[0]?.uiV1;if(p===undefined)return null;
-    require(exact(p,['version','groups','slices'])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
+    require(exact(p,['version','groups','slices',...['flipbooks','clips'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
     const nodes=new Map(),used=new Set(),slices=new Map(),animated=new Set(table[0].animationV1?.clips.flatMap(c=>c.tracks.map(t=>t.target))??[]);
     for(const n of table){if(n?.__type__==='cc.Node'&&typeof n._id==='string'){require(!nodes.has(n._id),'duplicate UUID');nodes.set(n._id,n);}}
     const sprite=(id)=>{const n=nodes.get(id);require(n?._parent?.__id__===1&&n._active&&table[1]._children.some(r=>table[r.__id__]===n),'root Sprite target');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
@@ -30,6 +30,13 @@ export function validateUi(table){
         require(exact(row,['target','insets'])&&!slices.has(row.target),'slice row');require(sprite(row.target).s._type===1,'slice requires SLICED Sprite');
         validateInsets(row.insets,1025,1025);slices.set(row.target,row.insets);
     }
+    for(const [key,field] of [['flipbooks','atlas'],['clips','rect']]){
+        const values=Object.hasOwn(p,key)?p[key]:[];require(Array.isArray(values)&&values.length<=64,'Sprite metadata budget');const seen=new Set();
+        for(const row of values){require(exact(row,['target',field])&&!seen.has(row.target),'duplicate Sprite metadata target');seen.add(row.target);
+            const {s}=sprite(row.target);if(key==='flipbooks'){require(s._type===0&&!slices.has(row.target),'flipbook requires SIMPLE Sprite');validateAtlas(row.atlas);}
+            else validateClip(row.rect);
+        }
+    }
     return p;
 }
 export function sliceFor(table,owner){return table[0].uiV1?.slices.find(row=>row.target===owner._id)?.insets;}
@@ -39,6 +46,46 @@ export function validateTextureSlices(table,textures){
         const s=n._components.map(r=>table[r.__id__]).find(c=>c.__type__==='cc.Sprite');
         const texture=textures.get(s._spriteFrame.__uuid__);require(texture,'missing sliced PNG');validateInsets(row.insets,texture.width,texture.height);
     }
+    for(const row of table[0].uiV1?.flipbooks??[]){
+        const n=table.find(n=>n._id===row.target);
+        const s=n._components.map(r=>table[r.__id__]).find(c=>c.__type__==='cc.Sprite');
+        const tex=textures.get(s._spriteFrame.__uuid__);require(tex,'missing atlas PNG');validateAtlas(row.atlas,tex.width,tex.height);
+    }
+}
+export function validateAtlas(a,w,h){
+    require(exact(a,['columns','rows','first','count','fps','looped'])&&Number.isInteger(a.columns)&&num(a.columns,1,64)&&Number.isInteger(a.rows)&&num(a.rows,1,64)&&Number.isInteger(a.first)&&num(a.first,0,4095)&&Number.isInteger(a.count)&&num(a.count,1,256)&&a.first+a.count<=a.columns*a.rows&&Number.isInteger(a.fps)&&num(a.fps,1,60)&&typeof a.looped==='boolean','invalid atlas');
+    if(w!==undefined||h!==undefined)require(Number.isSafeInteger(w)&&w>0&&w%a.columns===0&&Number.isSafeInteger(h)&&h>0&&h%a.rows===0,'atlas grid does not divide PNG');
+}
+export function validateClip(r){require(exact(r,['x','y','w','h'])&&Object.values(r).every(n=>num(n,0,1))&&r.w>0&&r.h>0&&r.x+r.w<=1&&r.y+r.h<=1,'invalid Sprite clip');}
+export function atlasUv(a,frame){
+    const cell=a.first+frame,x=cell%a.columns,y=Math.floor(cell/a.columns);
+    return [x/a.columns,(y+1)/a.rows,(x+1)/a.columns,y/a.rows];
+}
+// Clip each patch in the same local coordinate space as the Sprite bounds.
+// Both UV axes may run backwards, so interpolate, never reorder them.
+export function clipPatch(p,w,h,ax,ay,r){
+    if(!r)return p;
+    const [pw,ph,x,y]=p.geometry,[u0,v0,u1,v1]=p.uv;
+    const left=Math.max(x,(r.x-ax)*w),bottom=Math.max(y,(r.y-ay)*h);
+    const right=Math.min(x+pw,(r.x+r.w-ax)*w),top=Math.min(y+ph,(r.y+r.h-ay)*h);
+    if(right-left<=1e-8||top-bottom<=1e-8)return null;
+    const lerp=(a,b,t)=>a+(b-a)*t;
+    return {geometry:[right-left,top-bottom,left,bottom],uv:[lerp(u0,u1,(left-x)/pw),lerp(v0,v1,(bottom-y)/ph),lerp(u0,u1,(right-x)/pw),lerp(v0,v1,(top-y)/ph)]};
+}
+export const ATLAS_SYSTEM='managed-editor-atlas-v1';
+export function installAtlas(cc,scene,states){
+    if(!states.size)return ()=>{};
+    const system=new cc.System();
+    system.update=dt=>{
+        if(cc.director.getScene()!==scene||!Number.isFinite(dt)||dt<0)return;
+        for(const state of states.values()){
+            const a=state.atlas;let n=state.clock+dt*a.fps;
+            state.clock=a.looped?n%a.count:Math.min(a.count-1,n);
+            state.frame=Math.min(a.count-1,Math.floor(state.clock+1e-8));
+        }
+    };
+    require(!cc.director.getSystem(ATLAS_SYSTEM),'duplicate atlas system');cc.director.registerSystem(ATLAS_SYSTEM,system,91);
+    return ()=>cc.director.unregisterSystem(system);
 }
 // Destination borders scale proportionally if the region is smaller than
 // both borders: center collapses, no negative or overlapping quads.

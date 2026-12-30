@@ -1,4 +1,4 @@
-import { validateUi,validateTextureSlices,sliceFor,ninePatches,installResponsive } from './runtime-ui.mjs';
+import { validateUi,validateTextureSlices,sliceFor,ninePatches,installResponsive,installAtlas,atlasUv,clipPatch } from './runtime-ui.mjs';
 import { BEFORE_OPAQUE, AFTER_OPAQUE } from './sprite-events.mjs';
 import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, bindProjects, textureRuns } from './sprite-layout.mjs';
 import { assertSpriteTarget, compileSpriteResources } from './sprite-resources.mjs';
@@ -234,6 +234,8 @@ export function prepareSprite(cc, table, buffer, project = null) {
     delete table[0].renderObjectsV2;
     const ui=validateUi(table);validateTextureSlices(table,sources);
     const descriptors = new Map(),sliceFrames=[];
+    const atlases=new Map((ui?.flipbooks??[]).map(row=>[row.target,{atlas:row.atlas,clock:0,frame:0}]));
+    const clips=new Map((ui?.clips??[]).map(row=>[row.target,row.rect]));
     for (const draw of draws) {
         draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
         const insets=sliceFor(table,draw.owner);let frame=frames.get(draw.uuid);
@@ -241,7 +243,7 @@ export function prepareSprite(cc, table, buffer, project = null) {
             sliced.insetLeft=insets.left;sliced.insetRight=insets.right;sliced.insetBottom=insets.bottom;sliced.insetTop=insets.top;
             sliceFrames.push(sliced);frame=sliced;
         }
-        descriptors.set(draw,bindDescriptor(cc,draw,frame,insets));
+        descriptors.set(draw,{...bindDescriptor(cc,draw,frame,insets),atlas:atlases.get(draw.owner._id),clip:clips.get(draw.owner._id)});
     }
     const prepared = groups.map(({ event, feature, passes }) => ({
         boundary: event === BEFORE_OPAQUE ? BEFORE_OPAQUE : AFTER_OPAQUE,
@@ -257,16 +259,16 @@ export function prepareSprite(cc, table, buffer, project = null) {
         })),
     }));
     delete table[0].uiV1;
-    return (scene, register) => install(cc, scene, prepared, frames, projects, resources.target, register,ui,sliceFrames);
+    return (scene, register) => install(cc, scene, prepared, frames, projects, resources.target, register,ui,sliceFrames,atlases);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
     const texture = frame.getGFXTexture()?.gpuTexture?.glTexture;
     if (!texture || !gl.isTexture(texture)) throw new Error('Sprite texture unavailable');
-    const items = descriptors.map(({ child, color,slice }) => {
+    const items = descriptors.map(({ child, color,slice,atlas,clip }) => {
         const owner = scene.children[child], ui = owner?.getComponent(cc.UITransform);
         if (!ui) throw new Error('Missing live Sprite UITransform');
-        return { owner, ui, color,slice };
+        return { owner, ui, color,slice,atlas,clip };
     });
     return { texture, items };
 }
@@ -352,14 +354,14 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, groups, frames, projects, target, register,ui,sliceFrames) {
+function install(cc, scene, groups, frames, projects, target, register,ui,sliceFrames,atlases) {
     const gl = cc.director.root.device.gl;
     const leases = [];
-    let vao, sampler, unregister,detachUi, disposed = false;
+    let vao, sampler, unregister,detachUi,detachAtlas, disposed = false;
     const dispose = () => {
         if (disposed) return;
         disposed = true;
-        unregister?.();detachUi?.();
+        unregister?.();detachUi?.();detachAtlas?.();
         for(const frame of sliceFrames)frame.destroy();
         for (const lease of leases) lease.release();
         if (sampler) gl.deleteSampler(sampler);
@@ -372,7 +374,7 @@ function install(cc, scene, groups, frames, projects, target, register,ui,sliceF
     try {
         const camera = scene.getComponentInChildren(cc.Camera);
         if (!camera?.camera) throw new Error('Missing Sprite Camera');
-        detachUi=installResponsive(cc,scene,camera,ui);
+        detachUi=installResponsive(cc,scene,camera,ui);detachAtlas=installAtlas(cc,scene,atlases);
         vao = gl.createVertexArray();
         sampler = gl.createSampler();
         if (!vao || !sampler) throw Error('Sprite draw resource allocation');
@@ -438,11 +440,11 @@ function makeRenderer(cc, camera, gl, batches, bindings, feature, project, { pro
         const flush=()=>{if(!count)return;gl.bindTexture(gl.TEXTURE_2D,batch.texture);
             gl.uniformMatrix4fv(mvp,false,matrices,0,count*16);gl.uniform4fv(bounds,geometry,0,count*4);gl.uniform4fv(tint,colors,0,count*4);gl.uniform4fv(uvBounds,uvs,0,count*4);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);count=0;};
-        for(const {owner,ui,color,slice} of batch.items){
+        for(const {owner,ui,color,slice,atlas,clip} of batch.items){
             if(!owner.activeInHierarchy||!(owner.layer&camera.visibility))continue;
             cc.Mat4.multiply(matrix,camera.camera.matViewProj,owner.worldMatrix);
-            const patches=slice?ninePatches(ui.width,ui.height,ui.anchorX,ui.anchorY,slice.width,slice.height,slice.insets):[{geometry:[ui.width,ui.height,-ui.anchorX*ui.width,-ui.anchorY*ui.height],uv:[0,1,1,0]}];
-            for(const patch of patches){if(count===MAX_INSTANCES)flush();cc.Mat4.toArray(matrices,matrix,count*16);const i=count*4;
+            const patches=slice?ninePatches(ui.width,ui.height,ui.anchorX,ui.anchorY,slice.width,slice.height,slice.insets):[{geometry:[ui.width,ui.height,-ui.anchorX*ui.width,-ui.anchorY*ui.height],uv:atlas?atlasUv(atlas.atlas,atlas.frame):[0,1,1,0]}];
+            for(const source of patches){const patch=clipPatch(source,ui.width,ui.height,ui.anchorX,ui.anchorY,clip);if(!patch)continue;if(count===MAX_INSTANCES)flush();cc.Mat4.toArray(matrices,matrix,count*16);const i=count*4;
                 geometry.set(patch.geometry,i);uvs.set(patch.uv,i);colors.set([color.r/255,color.g/255,color.b/255,color.a/255],i);count++;
             }
         }

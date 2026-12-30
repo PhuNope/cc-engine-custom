@@ -193,6 +193,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             await delay(100);
         }
         assert.equal(state?.phase, 'scene-active', 'Game startup deadline');
+        if(viewport){const actual=await evaluate('({width:innerWidth,height:innerHeight})');assert.deepEqual(actual,viewport,'Responsive browser viewport mismatch');}
         phase = 'director-oracle';
         // Independent read of the real Engine singleton from the same module.
         // The page phase alone is insufficient to satisfy the gate.
