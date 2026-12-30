@@ -167,7 +167,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
+        const viewport = sceneMetadata.uiV1?.groups?.length ? (() => {
+            const {width,height}=config.design, scale=Math.min(1,960/Math.max(width,height));
+            return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
+        })() : undefined;
         const opened = await openGamePage(pipe, page, {
+            viewport,
             stopRequested, onPhase: current => { phase = current; },
         });
         if (opened === undefined) return;

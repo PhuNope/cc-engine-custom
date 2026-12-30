@@ -40,7 +40,7 @@ async function navigate(pipe, page, sessionId, deadline, stopRequested, now) {
     }
 }
 
-export async function openGamePage(pipe, page, { stopRequested, onPhase, now = () => performance.now() }) {
+export async function openGamePage(pipe, page, { stopRequested, onPhase, now = () => performance.now(), viewport }) {
     const targetDeadline = now() + TARGET_MS;
     async function command(method, params) {
         const started = now();
@@ -59,6 +59,17 @@ export async function openGamePage(pipe, page, { stopRequested, onPhase, now = (
     const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
     assert.ok(typeof sessionId === 'string' && sessionId, 'Missing Chromium session');
     if (await stopRequested()) return;
+    // Responsive authoring previews use the requested design-aspect surface,
+    // rather than the headless browser's identical default viewport for every scene.
+    if (viewport !== undefined) {
+        const { width, height } = viewport;
+        assert.ok([width,height].every(v => Number.isInteger(v) && v >= 1 && v <= 960), 'Invalid responsive preview viewport');
+        const started = now(), timeout = Math.min(COMMAND_MS, Math.floor(targetDeadline - started));
+        assert.ok(timeout > 0, 'Chromium viewport deadline');
+        await pipe.command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId, timeout);
+        assert.ok(now() < started + timeout, 'Chromium viewport deadline');
+        if (await stopRequested()) return;
+    }
     onPhase('navigate');
     const navigation = await navigate(pipe, page, sessionId, targetDeadline + COMMAND_MS, stopRequested, now);
     if (!navigation || await stopRequested()) return;

@@ -5,7 +5,7 @@ import { openGamePage } from './open-game-page.mjs';
 function fixture(delays, stopAt = 0) {
     const calls = [], phases = [];
     let clock = 120;
-    const responses = [{ targetId: 'target' }, { sessionId: 'session' }, { frameId: 'frame' }];
+    const responses = [{ targetId: 'target' }, { sessionId: 'session' }, { frameId: 'frame' }, { frameId: 'frame' }];
     const pipe = {
         navigateGame(url, session, timeout) {
             return this.command('Page.navigate', { url }, session, timeout);
@@ -102,4 +102,19 @@ test('early Stop can interrupt a stalled navigation before owner shutdown', { ti
     assert.equal(await f.run(), undefined);
     assert.equal(closed, true);
     assert.equal(f.calls.length, 3);
+});
+
+
+test('responsive preview sets actual bounded viewport before navigation, preserving stop checks', async () => {
+    const f = fixture([20, 30, 40, 50]);
+    const result = await openGamePage(f.pipe, 'http://127.0.0.1:5000/', {
+        viewport: {width:480,height:640}, stopRequested: async()=>false, onPhase:()=>{}, now:()=>120,
+    });
+    assert.equal(result.sessionId, 'session');
+    assert.deepEqual(f.calls.map(c=>c.method), ['Target.createTarget','Target.attachToTarget','Emulation.setDeviceMetricsOverride','Page.navigate']);
+    assert.deepEqual(f.calls[2].params, {width:480,height:640,deviceScaleFactor:1,mobile:false});
+    assert.equal(f.calls[2].session,'session');
+    const stopped=fixture([20,30,40]);
+    assert.equal(await openGamePage(stopped.pipe,'http://127.0.0.1:5000/',{viewport:{width:640,height:480},stopRequested:async()=>stopped.calls.length===3,onPhase:()=>{},now:()=>120}),undefined);
+    assert.equal(stopped.calls.length,3);
 });
