@@ -1,0 +1,90 @@
+// Bounded authored UI packet. Managed world Sprite pass only, no arbitrary scripts.
+const require=(ok,msg)=>{if(!ok)throw Error('Managed UI: '+msg)};
+const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const num=(n,lo,hi)=>Number.isFinite(n)&&n>=lo&&n<=hi;
+const xy=(v,lo,hi)=>exact(v,['x','y'])&&num(v.x,lo,hi)&&num(v.y,lo,hi);
+const unit=n=>n?._euler?.x===0&&n?._euler?.y===0&&n?._euler?.z===0&&n?._lscale?.x===1&&n?._lscale?.y===1&&n?._lscale?.z===1;
+export const UI_SYSTEM='managed-editor-ui-v1';
+export function validateInsets(i,w,h){
+    require(exact(i,['left','right','bottom','top'])&&Object.values(i).every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1024)&&Object.values(i).some(v=>v>0)&&i.left+i.right<w&&i.bottom+i.top<h,'invalid nine-slice borders');
+}
+export function validateUi(table){
+    const p=table[0]?.uiV1;if(p===undefined)return null;
+    require(exact(p,['version','groups','slices'])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
+    const nodes=new Map(),used=new Set(),slices=new Map(),animated=new Set(table[0].animationV1?.clips.flatMap(c=>c.tracks.map(t=>t.target))??[]);
+    for(const n of table){if(n?.__type__==='cc.Node'&&typeof n._id==='string'){require(!nodes.has(n._id),'duplicate UUID');nodes.set(n._id,n);}}
+    const sprite=(id)=>{const n=nodes.get(id);require(n?._parent?.__id__===1&&n._active&&table[1]._children.some(r=>table[r.__id__]===n),'root Sprite target');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
+    if(p.groups.length){
+        const camera=table.find(c=>c?.__type__==='cc.Camera'),owner=table[camera?.node?.__id__];
+        require(camera?._projection===0&&owner?._parent?.__id__===1&&unit(owner),'responsive orthographic Camera');
+    }
+    for(const g of p.groups){
+        require(exact(g,['layout','targets'])&&Array.isArray(g.targets)&&g.targets.length>0&&g.targets.length<=64,'group');const l=g.layout;
+        require(exact(l,['size','mode','anchor','stretch','margin','gap','columns','resize_parent'])&&xy(l.size,.01,4096)&&xy(l.anchor,0,1)&&xy(l.margin,0,4096)&&Array.isArray(l.stretch)&&l.stretch.length===2&&l.stretch.every(v=>typeof v==='boolean')&&num(l.gap,0,4096)&&Number.isInteger(l.columns)&&num(l.columns,1,128)&&l.resize_parent===false&&['anchor','horizontal','vertical','grid'].includes(l.mode),'layout fields');
+        for(const id of g.targets){const {n}=sprite(id);require(unit(n)&&!used.has(id)&&!animated.has(id),'duplicate, rotated or animated responsive target');used.add(id);}
+        const ordered=table[1]._children.map(r=>table[r.__id__]?._id).filter(id=>g.targets.includes(id));
+        require(ordered.length===g.targets.length&&ordered.every((id,i)=>id===g.targets[i]),'authored sibling order');
+    }
+    require(used.size<=64,'responsive budget');
+    for(const row of p.slices){
+        require(exact(row,['target','insets'])&&!slices.has(row.target),'slice row');require(sprite(row.target).s._type===1,'slice requires SLICED Sprite');
+        validateInsets(row.insets,1025,1025);slices.set(row.target,row.insets);
+    }
+    return p;
+}
+export function sliceFor(table,owner){return table[0].uiV1?.slices.find(row=>row.target===owner._id)?.insets;}
+export function validateTextureSlices(table,textures){
+    for(const row of table[0].uiV1?.slices??[]){
+        const n=table.find(n=>n._id===row.target);
+        const s=n._components.map(r=>table[r.__id__]).find(c=>c.__type__==='cc.Sprite');
+        const texture=textures.get(s._spriteFrame.__uuid__);require(texture,'missing sliced PNG');validateInsets(row.insets,texture.width,texture.height);
+    }
+}
+// Destination borders scale proportionally if the region is smaller than
+// both borders: center collapses, no negative or overlapping quads.
+export function ninePatches(width,height,anchorX,anchorY,sourceWidth,sourceHeight,i){
+    validateInsets(i,sourceWidth,sourceHeight);
+    require(num(width,.001,4096)&&num(height,.001,4096)&&num(anchorX,0,1)&&num(anchorY,0,1),'destination geometry');
+    const xs=Math.min(1,width/Math.max(1,i.left+i.right)),ys=Math.min(1,height/Math.max(1,i.bottom+i.top));
+    const x=[0,i.left*xs,width-i.right*xs,width],y=[0,i.bottom*ys,height-i.top*ys,height];
+    const u=[0,i.left/sourceWidth,1-i.right/sourceWidth,1],v=[1,1-i.bottom/sourceHeight,i.top/sourceHeight,0];
+    const output=[];
+    for(let row=0;row<3;row++)for(let col=0;col<3;col++){
+        const w=x[col+1]-x[col],h=y[row+1]-y[row];if(w<=1e-8||h<=1e-8)continue;
+        output.push({geometry:[w,h,x[col]-anchorX*width,y[row]-anchorY*height],uv:[u[col],v[row],u[col+1],v[row+1]]});
+    }
+    return output;
+}
+export function responsiveLayout(l,items,width,height,cx=0,cy=0){
+    require(items.length>0&&num(width,.01,4096)&&num(height,.01,4096),'viewport');
+    const mx=Math.min(l.margin.x,width*.45),my=Math.min(l.margin.y,height*.45);
+    const iw=width-2*mx,ih=height-2*my;
+    const cols=l.mode==='horizontal'?items.length:l.mode==='grid'?Math.min(l.columns,items.length):1;
+    const rows=l.mode==='vertical'?items.length:l.mode==='grid'?Math.ceil(items.length/cols):1;
+    const gx=cols>1?Math.min(l.gap,iw*.5/(cols-1)):0,gy=rows>1?Math.min(l.gap,ih*.5/(rows-1)):0;
+    const cw=(iw-gx*(cols-1))/cols,ch=(ih-gy*(rows-1))/rows;
+    return items.map((item,index)=>{
+        const w=l.stretch[0]?cw:Math.min(item.width,cw),h=l.stretch[1]?ch:Math.min(item.height,ch);
+        const col=l.mode==='anchor'?0:index%cols,row=l.mode==='anchor'?0:Math.floor(index/cols);
+        const minX=cx-width/2+mx+col*(cw+gx)+(cw-w)*l.anchor.x;
+        const minY=cy+height/2-my-row*(ch+gy)-ch+(ch-h)*l.anchor.y;
+        return {width:w,height:h,x:minX+w*item.anchorX,y:minY+h*item.anchorY};
+    });
+}
+export function installResponsive(cc,scene,camera,packet){
+    if(!packet?.groups.length)return ()=>{};
+    const nodes=new Map(scene.children.map(n=>[n.uuid,n]));
+    const groups=packet.groups.map(g=>({layout:g.layout,items:g.targets.map(id=>{const node=nodes.get(id),ui=node?.getComponent(cc.UITransform);require(ui,'native target missing');return {node,ui,width:ui.width,height:ui.height,anchorX:ui.anchorX,anchorY:ui.anchorY};})}));
+    const system=new cc.System();system.targetIds=new Set(packet.groups.flatMap(g=>g.targets));
+    let last=null;
+    system.update=()=>{
+        if(cc.director.getScene()!==scene)return;
+        const aspect=camera.camera.aspect;const height=Math.min(4096,2*camera.orthoHeight),width=Math.min(4096,height*aspect);
+        const pos=camera.node.worldPosition;
+        if(!num(width,.01,4096)||!num(height,.01,4096)||!Number.isFinite(pos.x)||!Number.isFinite(pos.y))return;
+        const stamp=[width,height,pos.x,pos.y];if(last?.every((x,i)=>x===stamp[i]))return;last=stamp;
+        for(const g of groups)responsiveLayout(g.layout,g.items,width,height,pos.x,pos.y).forEach((p,i)=>{const a=g.items[i];a.ui.setContentSize(p.width,p.height);a.node.setPosition(p.x,p.y,a.node.position.z);});
+    };
+    require(!cc.director.getSystem(UI_SYSTEM),'duplicate layout system');cc.director.registerSystem(UI_SYSTEM,system,90);system.update();
+    return ()=>cc.director.unregisterSystem(system);
+}

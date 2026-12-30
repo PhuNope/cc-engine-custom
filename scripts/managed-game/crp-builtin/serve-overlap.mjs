@@ -9,7 +9,7 @@ export async function overlapAssets(root) {
         'game/game-entry.mjs', 'game/config.json', 'game/scene.json', 'game/camera-pipeline.mjs',
         'game/engine/cc.js', 'game/builtin.mjs', 'game/builtin-meta.json', 'game/builtin-runtime.mjs',
         'game/effect-settings.bin', 'game/effects.json', 'game/camera-sprite.mjs', 'game/sprite-layout.mjs',
-        'game/sprite-resources.mjs', 'game/sprite-events.mjs', 'game/sprite.rgba']) {
+        'game/sprite-resources.mjs', 'game/runtime-ui.mjs', 'game/sprite-events.mjs', 'game/sprite.rgba']) {
         const url = path === 'overlap.html' ? '/' : '/' + path.replace(/^game\//, '');
         const mime = path.endsWith('.html') ? 'text/html; charset=utf-8' : path.endsWith('.json')
             ? 'application/json' : path.endsWith('.js') || path.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream';

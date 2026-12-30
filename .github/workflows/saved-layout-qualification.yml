@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c4c9241fda48c2b46cd001d001a211485a52d599
+          ref: 0babe9fb8c539bacc89ced043e5e8957787ae4a5
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs scripts/managed-game/runtime-ui.test.mjs
       - name: Setup Windows host
         id: host_setup
         if: runner.os == 'Windows'
@@ -125,6 +125,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd11_baked_ui_crop_game_view'
+      - name: GD11B responsive native nine-slice two aspect Game Views
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd11b_responsive_nine_slice_two_aspects'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

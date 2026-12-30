@@ -10,7 +10,7 @@ for (const path of [
     'builtin-meta.json', 'builtin-runtime.mjs', 'builtin.mjs', 'camera-mesh.mjs', 'camera-pipeline.mjs',
     'camera-sprite.mjs', 'config.json', 'effect-settings.bin', 'effects.json', 'engine/cc.js',
     'game-entry.mjs', 'index.html', 'scene.json', 'sprite-events.mjs', 'sprite-layout.mjs',
-    'sprite-resources.mjs', 'sprite.rgba',
+    'sprite-resources.mjs', 'runtime-ui.mjs', 'sprite.rgba',
 ]) {
     files.set('/' + path, {
         mime: types[extname(path)] ?? 'application/octet-stream', bytes: await readFile(new URL(path, root)),

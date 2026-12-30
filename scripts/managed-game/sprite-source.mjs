@@ -1,3 +1,4 @@
+import { sliceFor } from './runtime-ui.mjs';
 import { assertSpriteEvent } from './sprite-events.mjs';
 // Only validated SpriteFrame reference objects may carry an external UUID.
 import assert from 'node:assert/strict';
@@ -48,7 +49,7 @@ export function spriteSource(table, profile) {
         assert.ok(Array.isArray(owner._components) && owner._components.length === group.size
             && [...group.values()].every(i => owner._components.some(r => ref(r, i))), 'Sprite component links');
         sortingKey(table[group.get('cc.Sorting2D')]);
-        validateStyle(sprite, ui);
+        validateStyle(sprite, ui,sliceFor(table,owner));
         owner._components.forEach(r => refs.add(r));
         owners.add(owner);
         sizes.add(ui._contentSize);
@@ -59,12 +60,12 @@ export function spriteSource(table, profile) {
     return { owners, refs, frames, sizes, ids, uuids: [...uuids].sort() };
 }
 
-function validateStyle(sprite, ui) {
+function validateStyle(sprite, ui,slice) {
     const size = ui._contentSize, anchor = ui._anchorPoint;
     assert.ok(size?.__type__ === 'cc.Size' && [size.width, size.height].every(x => Number.isFinite(x) && x > 0 && x <= 4096)
         && anchor?.__type__ === 'cc.Vec2' && [anchor.x, anchor.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1),
     'Invalid Sprite geometry');
-    assert.ok(sprite._type === 0 && sprite._sizeMode === 0 && (sprite._useGrayscale ?? false) === false
+    assert.ok(sprite._type === (slice?1:0) && sprite._sizeMode === 0 && (sprite._useGrayscale ?? false) === false
         && sprite._color?.__type__ === 'cc.Color' && ['r', 'g', 'b', 'a'].every(k => {
             const x = sprite._color[k];
             return Number.isInteger(x) && x >= 0 && x <= 255;

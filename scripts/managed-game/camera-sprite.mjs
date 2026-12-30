@@ -1,3 +1,4 @@
+import { validateUi,validateTextureSlices,sliceFor,ninePatches,installResponsive } from './runtime-ui.mjs';
 import { BEFORE_OPAQUE, AFTER_OPAQUE } from './sprite-events.mjs';
 import { MAX_INSTANCES, decodeTextures, spriteLayout, spriteGroups, bindProjects, textureRuns } from './sprite-layout.mjs';
 import { assertSpriteTarget, compileSpriteResources } from './sprite-resources.mjs';
@@ -7,15 +8,17 @@ import { assertSpriteTarget, compileSpriteResources } from './sprite-resources.m
 const vertex = `#version 300 es
 uniform mat4 clipFromLocal[${MAX_INSTANCES}];
 uniform vec4 geometry[${MAX_INSTANCES}];
+uniform vec4 uvBounds[${MAX_INSTANCES}];
 uniform vec4 colors[${MAX_INSTANCES}];
 out vec4 tint;
 out vec2 uv;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    uv = vec2(corner.x, 1.0 - corner.y);
+    vec4 tex = uvBounds[gl_InstanceID];
+    uv = mix(tex.xy, tex.zw, corner);
     tint = colors[gl_InstanceID];
     vec4 bounds = geometry[gl_InstanceID];
-    gl_Position = clipFromLocal[gl_InstanceID] * vec4((corner - bounds.zw) * bounds.xy, 0., 1.);
+    gl_Position = clipFromLocal[gl_InstanceID] * vec4(corner * bounds.xy + bounds.zw, 0., 1.);
 }`;
 // The selected fragment is called only on
 // the filtered redraw, never by the base pass or stencil writer.
@@ -189,7 +192,7 @@ export function unpack(buffer, uuid) {
     return decodeTextures(new Uint8Array(buffer), [uuid]).get(uuid);
 }
 
-function bindDescriptor(cc, draw, frame) {
+function bindDescriptor(cc, draw, frame,insets) {
     const { record, uuid } = draw;
     // Leave only the UITransform in the live scene. The world pass owns
     // Sprite and Sorting2D semantics, without activating the UI batcher.
@@ -201,7 +204,7 @@ function bindDescriptor(cc, draw, frame) {
     }
     sprite[details.uuidPropList[0]] = frame;
     if (sprite.spriteFrame !== frame) throw new Error('SpriteFrame binding failed');
-    return { child: draw.child, color: sprite.color };
+    return { child: draw.child, color: sprite.color, slice:insets?{insets:{left:frame.insetLeft,right:frame.insetRight,bottom:frame.insetBottom,top:frame.insetTop},width:frame.texture.width,height:frame.texture.height}:null };
 }
 
 function upload(cc, { width, height, pixels }) {
@@ -229,10 +232,16 @@ export function prepareSprite(cc, table, buffer, project = null) {
     for (const [id, source] of sources) frames.set(id, upload(cc, source));
     delete table[0].renderObjectsV1;
     delete table[0].renderObjectsV2;
-    const descriptors = new Map();
+    const ui=validateUi(table);validateTextureSlices(table,sources);
+    const descriptors = new Map(),sliceFrames=[];
     for (const draw of draws) {
         draw.owner._components = draw.owner._components.filter(ref => table[ref.__id__].__type__ === 'cc.UITransform');
-        descriptors.set(draw, bindDescriptor(cc, draw, frames.get(draw.uuid)));
+        const insets=sliceFor(table,draw.owner);let frame=frames.get(draw.uuid);
+        if(insets){const sliced=new cc.SpriteFrame();sliced.texture=frame.texture;
+            sliced.insetLeft=insets.left;sliced.insetRight=insets.right;sliced.insetBottom=insets.bottom;sliced.insetTop=insets.top;
+            sliceFrames.push(sliced);frame=sliced;
+        }
+        descriptors.set(draw,bindDescriptor(cc,draw,frame,insets));
     }
     const prepared = groups.map(({ event, feature, passes }) => ({
         boundary: event === BEFORE_OPAQUE ? BEFORE_OPAQUE : AFTER_OPAQUE,
@@ -247,16 +256,17 @@ export function prepareSprite(cc, table, buffer, project = null) {
             })),
         })),
     }));
-    return (scene, register) => install(cc, scene, prepared, frames, projects, resources.target, register);
+    delete table[0].uiV1;
+    return (scene, register) => install(cc, scene, prepared, frames, projects, resources.target, register,ui,sliceFrames);
 }
 
 function liveBatch(cc, scene, gl, { frame, descriptors }) {
     const texture = frame.getGFXTexture()?.gpuTexture?.glTexture;
     if (!texture || !gl.isTexture(texture)) throw new Error('Sprite texture unavailable');
-    const items = descriptors.map(({ child, color }) => {
+    const items = descriptors.map(({ child, color,slice }) => {
         const owner = scene.children[child], ui = owner?.getComponent(cc.UITransform);
         if (!ui) throw new Error('Missing live Sprite UITransform');
-        return { owner, ui, color };
+        return { owner, ui, color,slice };
     });
     return { texture, items };
 }
@@ -342,14 +352,15 @@ export function numericBindings(gl, program, uniforms = [], lookup = name => gl.
     return () => { for (const set of setters) set(); };
 }
 
-function install(cc, scene, groups, frames, projects, target, register) {
+function install(cc, scene, groups, frames, projects, target, register,ui,sliceFrames) {
     const gl = cc.director.root.device.gl;
     const leases = [];
-    let vao, sampler, unregister, disposed = false;
+    let vao, sampler, unregister,detachUi, disposed = false;
     const dispose = () => {
         if (disposed) return;
         disposed = true;
-        unregister?.();
+        unregister?.();detachUi?.();
+        for(const frame of sliceFrames)frame.destroy();
         for (const lease of leases) lease.release();
         if (sampler) gl.deleteSampler(sampler);
         if (vao) gl.deleteVertexArray(vao);
@@ -361,6 +372,7 @@ function install(cc, scene, groups, frames, projects, target, register) {
     try {
         const camera = scene.getComponentInChildren(cc.Camera);
         if (!camera?.camera) throw new Error('Missing Sprite Camera');
+        detachUi=installResponsive(cc,scene,camera,ui);
         vao = gl.createVertexArray();
         sampler = gl.createSampler();
         if (!vao || !sampler) throw Error('Sprite draw resource allocation');
@@ -416,34 +428,25 @@ function install(cc, scene, groups, frames, projects, target, register) {
 function makeRenderer(cc, camera, gl, batches, bindings, feature, project, { program, uniform }, vao, sampler) {
     const matrix = new cc.Mat4();
     const matrices = new Float32Array(MAX_INSTANCES * 16);
-    const geometry = new Float32Array(MAX_INSTANCES * 4), colors = new Float32Array(MAX_INSTANCES * 4);
+    const geometry = new Float32Array(MAX_INSTANCES * 4), colors = new Float32Array(MAX_INSTANCES * 4),uvs=new Float32Array(MAX_INSTANCES * 4);
     const mvp = uniform('clipFromLocal[0]'), bounds = uniform('geometry[0]');
-    const tint = uniform('colors[0]'), image = uniform('imageTexture');
+    const tint = uniform('colors[0]'), image = uniform('imageTexture'),uvBounds=uniform('uvBounds[0]');
     const material = uniform('materialMode'), solid = uniform('solidColor');
     const rgba = (project?.color ?? feature?.color)?.map(channel => channel / 255);
     const draw = batch => {
         let count = 0;
-        for (const { owner, ui, color } of batch.items) {
-            if (!owner.activeInHierarchy || !(owner.layer & camera.visibility)) continue;
-            cc.Mat4.multiply(matrix, camera.camera.matViewProj, owner.worldMatrix);
-            cc.Mat4.toArray(matrices, matrix, count * 16);
-            const i = count * 4;
-            geometry[i] = ui.width;
-            geometry[i + 1] = ui.height;
-            geometry[i + 2] = ui.anchorX;
-            geometry[i + 3] = ui.anchorY;
-            colors[i] = color.r / 255;
-            colors[i + 1] = color.g / 255;
-            colors[i + 2] = color.b / 255;
-            colors[i + 3] = color.a / 255;
-            count++;
+        const flush=()=>{if(!count)return;gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+            gl.uniformMatrix4fv(mvp,false,matrices,0,count*16);gl.uniform4fv(bounds,geometry,0,count*4);gl.uniform4fv(tint,colors,0,count*4);gl.uniform4fv(uvBounds,uvs,0,count*4);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);count=0;};
+        for(const {owner,ui,color,slice} of batch.items){
+            if(!owner.activeInHierarchy||!(owner.layer&camera.visibility))continue;
+            cc.Mat4.multiply(matrix,camera.camera.matViewProj,owner.worldMatrix);
+            const patches=slice?ninePatches(ui.width,ui.height,ui.anchorX,ui.anchorY,slice.width,slice.height,slice.insets):[{geometry:[ui.width,ui.height,-ui.anchorX*ui.width,-ui.anchorY*ui.height],uv:[0,1,1,0]}];
+            for(const patch of patches){if(count===MAX_INSTANCES)flush();cc.Mat4.toArray(matrices,matrix,count*16);const i=count*4;
+                geometry.set(patch.geometry,i);uvs.set(patch.uv,i);colors.set([color.r/255,color.g/255,color.b/255,color.a/255],i);count++;
+            }
         }
-        if (!count) return;
-        gl.bindTexture(gl.TEXTURE_2D, batch.texture);
-        gl.uniformMatrix4fv(mvp, false, matrices, 0, count * 16);
-        gl.uniform4fv(bounds, geometry, 0, count * 4);
-        gl.uniform4fv(tint, colors, 0, count * 4);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        flush();
     };
     const submit = kind => {
         gl.uniform1i(material, kind === 'redraw' ? feature.material : 0);

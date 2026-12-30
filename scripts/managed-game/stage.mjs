@@ -1,6 +1,8 @@
 // Explicit managed game producer, distinct from physics-only diagnostics.
 // Component-free stages reject assets. Camera profiles can carry one inline mesh. Sprite profiles
 // require typed, bounded image packets and a separate explicit option.
+import { validateUi,validateTextureSlices } from './runtime-ui.mjs';
+import { decodeTextures } from './sprite-layout.mjs';
 import { validateAnimation } from './animation.mjs';
 import { validateMesh } from './camera-mesh.mjs';
 import { createRequire } from 'node:module';
@@ -41,6 +43,7 @@ export function validateScene(bytes, profile = PROFILE) {
         validateFeatures(table[0]);
     }
     validateAnimation(table[0].animationV1,table);
+    const ui=validateUi(table);if(ui)check(isSpriteProfile(profile),"Managed UI requires Sprite profile");
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
     const spriteRecords = new Set(Array.from(sprite?.ids ?? [], id => table[id]));
     const allowed = item => TYPES.has(item.__type__) || (cameraProfile && item.__type__ === 'cc.Camera') || spriteRecords.has(item);
@@ -186,6 +189,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
         }
     }
     const sprite = uuids ? await readSprite(spritePath, uuids) : undefined;
+    if(table[0].uiV1&&sprite)validateTextureSlices(table,decodeTextures(new Uint8Array(sprite),uuids));
     check((await lstat(assets)).isDirectory() && (await readdir(assets)).length === 0,
         'Game producer requires a fresh empty assets directory');
     const out = resolve(assets, 'engine');
@@ -225,7 +229,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     }
     if (sprite) {
         await writeFile(resolve(assets, 'sprite.rgba'), sprite, { flag: 'wx' });
-        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs']) {
+        for (const file of ['camera-sprite.mjs', 'sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs', 'runtime-ui.mjs']) {
             await writeFile(resolve(assets, file), await readFile(resolve(here, file)), { flag: 'wx' });
         }
     }

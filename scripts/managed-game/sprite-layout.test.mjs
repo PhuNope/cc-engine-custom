@@ -127,7 +127,7 @@ test('staging rejects wrong packet before compilation and seals the two-image in
     assert.deepEqual(await readFile(join(request.assets, 'sprite.rgba')), pair);
     assert.deepEqual(await readFile(join(request.assets, 'scene.json')), scene);
     assert.equal(JSON.parse(await readFile(join(request.assets, 'config.json'))).profile, STACK_PROFILE);
-    for (const name of ['sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs'])
+    for (const name of ['sprite-layout.mjs', 'sprite-resources.mjs', 'sprite-events.mjs', 'runtime-ui.mjs'])
         assert.deepEqual(await readFile(join(request.assets, name)),
             await readFile(new URL('./' + name, import.meta.url)));
 });

@@ -21,7 +21,8 @@ function sample({ acquireSpriteProgram, numericBindings }) {
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([200, 100, 50, 255]));
     gl.uniformMatrix4fv(first.uniform('clipFromLocal[0]'), false, [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
-    gl.uniform4f(first.uniform('geometry[0]'), 2, 2, 0.5, 0.5);
+    gl.uniform4f(first.uniform('geometry[0]'), 2, 2, -1, -1);
+    gl.uniform4f(first.uniform('uvBounds[0]'), 0, 1, 1, 0);
     gl.uniform4f(first.uniform('colors[0]'), 1, 1, 1, 1);
     gl.uniform1i(first.uniform('materialMode'), 3);
     const draw = (lease, project) => {
@@ -52,7 +53,8 @@ async function checkPixels(t, probe, expected) {
     const source = (await load('./camera-sprite.mjs'))
         .replace('./sprite-events.mjs', moduleUrl(await load('./sprite-events.mjs')))
         .replace('./sprite-layout.mjs', moduleUrl(layout))
-        .replace('./sprite-resources.mjs', resourcesUrl);
+        .replace('./sprite-resources.mjs', resourcesUrl)
+        .replace('./runtime-ui.mjs', moduleUrl(await load('./runtime-ui.mjs')));
     const page = join(root, 'probe.html');
     await writeFile(page, `<!doctype html><body><script type="module">
         import * as api from "${moduleUrl(source)}";

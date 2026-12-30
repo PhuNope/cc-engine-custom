@@ -283,7 +283,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             assert.ok(requests.has(path), 'Missing Builtin request: ' + path);
         }
         if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
-        if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs']) {
+        if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs', '/runtime-ui.mjs']) {
             assert.ok(requests.has(path), 'Missing Sprite request: ' + path);
         }
         for (const path of ['/index.html', '/game-entry.mjs', '/config.json', '/scene.json', config.entry]) {

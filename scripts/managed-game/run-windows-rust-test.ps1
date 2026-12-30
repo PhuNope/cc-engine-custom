@@ -31,6 +31,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_game_debug_full_pause_step_remote_apply_profiler',
     'presentation::app::managed_game::tests::editor_camera::actual_gd10_animation_saved_clip_and_exact_step',
     'presentation::app::managed_game::tests::editor_camera::actual_gd11_baked_ui_crop_game_view',
+    'presentation::app::managed_game::tests::editor_camera::actual_gd11b_responsive_nine_slice_two_aspects',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',
