@@ -21,6 +21,7 @@ import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { cameraExpectation } from './camera-expectation.mjs';
 import { validateMesh,resolveMeshPath } from './camera-mesh.mjs';
+import { installDebugPage } from './editor-debug-page.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -53,7 +54,7 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false, sceneCamera = false } = {}) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false, sceneCamera = false,gameDebug=false } = {}) {
     const chrome = editorFrame ? process.env.COCOS_MANAGED_GAME_CHROME : process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -105,6 +106,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const measureProjection = inputCI && Boolean(sceneMetadata.meshV2);
         verifyMaterial(assets, features);
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
+        if(gameDebug)assert.ok(generic&&editorFrame&&!sceneCamera&&!inputCI,'Game Debug requires private Game Camera');
         if(sceneCamera)assert.ok(generic&&editorFrame&&!inputCI&&expected.owner==='__EditorSceneCamera'&&expected.path.length===1,'Scene navigation requires the generated Editor Camera root child');
         let scenePosition=expected?.position;
         // Bind Scene-only transformations to the validated staged root mesh
@@ -192,15 +194,15 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const probe = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
             + JSON.stringify(config.entry) + ');const scene=cc.director.getScene(),root=cc.director.root;'
             + locate
-            + 'return {inited:cc.game.inited,paused:cc.game.isPaused(),scene:scene?.name,nodeName:node?.name,nodeActive:node?.activeInHierarchy,'
+            + 'return {inited:cc.game.inited,paused:cc.game.isPaused(),debugPaused:globalThis.__managedDebug?.paused(),scene:scene?.name,nodeName:node?.name,nodeActive:node?.activeInHierarchy,'
             + 'position:node?[node.position.x,node.position.y,node.position.z]:null,frames:cc.director.getTotalFrames(),'
             + 'pipeline:!!root?.pipeline,swapchain:!!root?.mainWindow?.swapchain,'
             + (cameraProfile ? 'builtin:root?.usesCustomPipeline&&root.pipeline===root.customPipeline&&'
                 + 'root.device.gfxAPI===cc.gfx.API.WEBGL2&&cc.macro.CUSTOM_PIPELINE_NAME==="Builtin"&&'
                 + 'cc.rendering.customPipelineBuilderMap.has("Builtin"),' : '')
             + 'webgl:[cc.gfx.API.WEBGL,cc.gfx.API.WEBGL2].includes(root?.device.gfxAPI),failed:document.body.dataset.gameFailed==="true"};})()';
-        function check(value) {
-            assert.ok(value?.inited && !value.paused && !value.failed);
+        function check(value,allowPaused=false) {
+            assert.ok(value?.inited && !value.failed && (allowPaused&&gameDebug?value.paused===value.debugPaused:!value.paused));
             assert.equal(value.scene, generic ? expected.scene : 'ManagedBoot');
             assert.equal(value.nodeActive, true);
             if (generic) {
@@ -300,7 +302,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 + 'const r=document.getElementById("GameCanvas")?.getBoundingClientRect();'
                 + 'if(!r)return null;const x=Math.max(0,r.left),y=Math.max(0,r.top);'
                 + 'return {x,y,width:Math.min(r.right,innerWidth)-x,height:Math.min(r.bottom,innerHeight)-y};})()');
-            let capture;
+            if(gameDebug){
+                const ids=JSON.parse(assets.get('/scene.json')).filter(n=>['cc.Node','cc.Scene'].includes(n?.__type__)&&typeof n._id==='string').map(n=>n._id);
+                const install='(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');return ('+installDebugPage.toString()+')(cc,'+JSON.stringify(ids)+');})()';
+                assert.equal(await evaluate(install,true),true,'Game Debug native observer unavailable');
+            }
+            let capture,debugDimensions,stepImage;
             const transport = {
                 bounds,
                 mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
@@ -357,6 +364,26 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         '[s.x,s.y,s.z].every((v,i)=>close(v,t.scale[i]))&&Math.abs(actual.x*q.x+actual.y*q.y+actual.z*q.z+actual.w*q.w)>0.99999;})()';
                     assert.equal(await evaluate(command,true),true,'Scene native mesh transform mismatch');
                 },
+                debugApply:async op=>{
+                    assert.ok(gameDebug,'Game Debug disabled');
+                    if(op.type!=='step')return evaluate('(()=>{if(!('+onPage+'))return null;return globalThis.__managedDebug.apply('+JSON.stringify(op)+');})()');
+                    // Arm native after-render readback before the exact paused
+                    // tick. No dependency on compositor timing for the stepped image.
+                    const result=await evaluate('(async()=>{if(!('+onPage+'))return null;const cc=await import('+JSON.stringify(config.entry)+');'
+                        +'if(!cc.game.isPaused()||cc.director.isPaused())return {result:{ok:false,message:"step requires paused Game"}};'
+                        +'const {readCamera}=await import("/camera-readback.mjs");const image=readCamera(cc,'+debugDimensions[0]+','+debugDimensions[1]+');'
+                        +'const result=globalThis.__managedDebug.apply({type:"step"});if(!result.ok)throw Error("Native step rejected");'
+                        +'return {result,png:await image,frame:cc.director.getTotalFrames()};})()',true);
+                    assert.ok(result?.result&&typeof result.result.ok==='boolean');
+                    if(result.result.ok){assert.ok(Number.isSafeInteger(result.frame));stepImage={frame:result.frame,png:validateCameraPng(result.png)};}
+                    return result.result;
+                },
+                debugStatus:async ()=>{
+                    assert.ok(gameDebug);return evaluate('(async()=>{if(!('+onPage+'))return null;const cc=await import('+JSON.stringify(config.entry)+');return {paused:cc.game.isPaused(),frame:cc.director.getTotalFrames()};})()',true);
+                },
+                debugSnapshot:async ()=>{
+                    assert.ok(gameDebug);return evaluate('('+onPage+')?globalThis.__managedDebug.snapshot():null');
+                },
                 verify: async () => {
                     const observed = await evaluate('globalThis.__cameraInputTest');
                     assert.ok(observed?.press && observed.release && observed.wDown && observed.wUp,
@@ -393,6 +420,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 const frame = sceneCamera ? validateCameraPng(await evaluate(fullSceneRead,true))
                     : await captureEditorFrame(pipe, sessionId, clip);
                 const width = frame.readUInt32BE(16), height = frame.readUInt32BE(20);
+                debugDimensions=[width,height];
                 let initialEvidence;
                 if (initial) {
                     // Static geometry; reject a resize between measurement and
@@ -408,7 +436,13 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     + 'const {readCamera}=await import("/camera-readback.mjs");'
                     + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
                     + 'return readCamera(cc,' + width + ',' + height + ',' + measureProjection + ');})()';
-                capture = async () => {
+                capture = async (number) => {
+                    if(gameDebug&&stepImage?.frame===number){const png=stepImage.png;stepImage=undefined;return png;}
+                    if(stepImage&&number>stepImage.frame)stepImage=undefined;
+                    // Game Debug may pause between polling and capture; never
+                    // await another after-render from a paused pacer. CDP
+                    // captures the real visible canvas, including a stepped frame.
+                    if(gameDebug)return captureEditorFrame(pipe,sessionId,await bounds());
                     const reply=await evaluate(fullSceneRead ?? readback,true);
                     if (!measureProjection) return validateCameraPng(reply);
                     return {png:validateCameraPng(reply.png),projection:{source:'readback',output:[width,height],...reply.projection}};
@@ -416,16 +450,16 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 if (await stopRequested()) return;
                 await editorFrame(frame,initialEvidence);
             }
-            await whileLive(async () => {
+            await whileLive(async (allowPaused=false) => {
                 assert.ok(!pipe.closed && child.exitCode === null && child.signalCode === null, 'Browser not live');
                 const state = await evaluate(probe, true);
-                check(state);
+                check(state,allowPaused);
                 return state.frames;
             }, async () => {
                 // Invoke actual Engine pause, not a page readiness marker.
                 const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
                     + JSON.stringify(config.entry) + ');(await import("/camera-pipeline.mjs")).stopCameraPasses();'
-                    + 'cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
+                    + 'globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
                 const paused = await evaluate(pause, true);
                 assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');
                 await delay(250);

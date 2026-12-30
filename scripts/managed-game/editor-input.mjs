@@ -61,7 +61,7 @@ export class EditorInput {
     get held() { return this.#pressed || this.#held.size > 0; }
     get revision(){return this.#revision;}
 
-    async poll(stopped) {
+    async poll(stopped,discard=false) {
         let info;
         try { info = await lstat(this.#slot); }
         catch (error) { if (error.code === 'ENOENT') return; throw error; }
@@ -73,6 +73,7 @@ export class EditorInput {
             && (this.#scene
                 ? packet.events.length===1&&(validScenePose(packet.events[0])||validSceneTransform(packet.events[0]))&&packet.events[0].revision>this.#revision
                 : packet.events.every(valid)), 'Invalid Camera input batch');
+        if(discard){assert.ok(!this.#scene,'Scene input cannot be discarded as Game');await this.release();this.#sequence++;await unlink(this.#slot);return true;}
         let bounds;
         if (packet.events.some(event => event.type === 'move' || event.type === 'button')) {
             bounds = await this.#transport.bounds();

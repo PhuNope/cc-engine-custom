@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: decb117635a01a29565df195175953aae7a000ae
+          ref: b491d4892d33656189772eb64e55c597b9819bc3
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -113,6 +113,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_empty_place_mesh_restarts_owned_snapshot'
+      - name: GD8 native Game Debug pause step remote apply profiler breakpoint (independent Windows Job)
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_game_debug_full_pause_step_remote_apply_profiler'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

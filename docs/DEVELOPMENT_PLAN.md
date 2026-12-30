@@ -1,5 +1,10 @@
 # Development plan — cc-engine-custom
 
+## 2026-12-30 · GD8 · Full managed Game Debug
+
+GD7d Windows ZIP 563 Rust passed. New explicit GameDebug mode on private contained generic Camera; exact session command/report and independent heartbeat, true native Pause/Resume and exact paused Director.tick(1/60) with real after-render frame, input release/discard. Remote native tree UUID, local fields/component names, guarded typed paused edits, frame breakpoint and real CPU/GFX/optional GPU timer metrics, actual bounded command trace/errors. Editor F5/F6/F8, startup source, read-only remote tree/Inspector plus explicit diff Apply to authored scene (one Undo, no automatic Save), Profiler. Game Camera/Scene3D legacy modes unchanged. Full phase source before tests; independent actual Windows debug qualification pending. Next GD9.
+
+
 ## 2026-12-30 · GD7d · Scene 3D overlays and mesh placement
 
 GD7c.3 Windows ZIP 559 Rust passed, all camera/root live/nested live native steps passed. Scene-only host now accepts verified Camera-only snapshot without mesh bindings, still same full surface/revision and Game modes unchanged. Editor registers world-space component overlays, indexed x-ray selection, drag asset validated mesh + opaque Material, surface/ground projection and ghost, one authored insertion then verified Stop/Join and conditional fresh scene snapshot. Exact independent actual Windows empty-to-placed-mesh gate. No transport change or synthetic render. Next GD8.

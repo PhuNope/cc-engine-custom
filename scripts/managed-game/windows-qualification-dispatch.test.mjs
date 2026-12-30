@@ -50,3 +50,10 @@ test('GD7d Scene placement is independently qualified after a verified restart',
     assert.equal(runner.split("'"+name+"'").length,2);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+test('GD8 full native Game Debug qualification has independent exact gate',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_game_debug_full_pause_step_remote_apply_profiler';
+    assert.equal(workflow.split("-TestName '"+name+"'").length,2);
+    assert.equal(runner.split("'"+name+"'").length,2);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});

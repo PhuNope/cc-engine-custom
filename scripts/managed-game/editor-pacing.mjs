@@ -21,7 +21,7 @@ export class EditorPacing {
             this.#watcher = observe(control, { persistent: false });
             this.#watcher.on('error', () => this.#stopWatching());
             this.#watcher.on('change', (_, file) => {
-                if (file !== 'editor-input.json' && file !== 'stop') return;
+                if (file !== 'editor-input.json' && file !== 'editor-debug-command.json' && file !== 'stop') return;
                 if (this.#wake) this.#wake();
                 else this.#pending = true;
             });

@@ -28,6 +28,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_scene3d_live_root_transform',
     'presentation::app::managed_game::tests::editor_camera::actual_scene3d_nested_parent_live_transform',
     'presentation::app::managed_game::tests::editor_camera::actual_scene3d_empty_place_mesh_restarts_owned_snapshot',
+    'presentation::app::managed_game::tests::editor_camera::actual_game_debug_full_pause_step_remote_apply_profiler',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',

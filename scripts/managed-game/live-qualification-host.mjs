@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { EditorInput } from './editor-input.mjs';
 import { EditorPacing } from './editor-pacing.mjs';
 import { EditorStream } from './editor-stream.mjs';
+import { EditorDebug } from './editor-debug.mjs';
 import { qualifyBoot } from './boot-oracle.mjs';
 import { encodeReadyResponse } from './readiness-wire.mjs';
 import { writeReadyAndClose, writeWindowsReadyAndClose, isWindowsReadyPipeName } from './readiness-output.mjs';
@@ -63,9 +64,10 @@ async function main() {
     const cancellable = genericCamera && flags[1] === '--cancellable';
     const persistent = cancellable && flags[2] === '--persistent';
     const inputCI = flags[3] === '--editor-input-ci';
+    const gameDebug=flags[3]==='--game-debug';
     const sceneCamera = flags[3] === '--scene-camera' || flags[3] === '--scene-camera-ci';
     const editorCI = inputCI || flags[3] === '--editor-camera-ci' || flags[3] === '--scene-camera-ci';
-    const editor = editorCI || flags[3] === '--editor-camera' || sceneCamera;
+    const editor = editorCI || flags[3] === '--editor-camera' || sceneCamera || gameDebug;
     if (editor) {
         check(persistent && (process.platform === 'linux' || process.platform === 'win32'),
             'Editor Camera requires a contained persistent session');
@@ -127,15 +129,17 @@ async function main() {
         const lease = persistent ? new RuntimeLease() : null;
         const input = editor ? new EditorInput(control, challenge.readBigUInt64BE(4), transport,sceneCamera) : null;
         const stream = editor ? new EditorStream(control, challenge.readBigUInt64BE(4), baseline,sceneCamera) : null;
+        const debug=gameDebug?new EditorDebug(control,challenge.readBigUInt64BE(4),transport):null;
         if (editor) pacing = new EditorPacing(control);
         let frames = baseline, progressAt = performance.now();
         while (performance.now() < deadline) {
             if (pacing) await pacing.wait();
             else await delay(100);
-            const current = await checkLive();
+            if(debug)await debug.poll(earlyStop,()=>input.release());
+            const current = await checkLive(gameDebug);
             if (persistent) {
                 check(current >= frames, 'Director frame counter regressed');
-                if (current > frames) progressAt = performance.now();
+                if (current > frames || debug?.paused) progressAt = performance.now();
                 check(performance.now() - progressAt < 5000, 'Director stopped advancing');
             }
             frames = current;
@@ -155,7 +159,7 @@ async function main() {
             }
             if (lease) await lease.check(join(control, 'lease'));
             if (stream) {
-                const received = await input.poll(earlyStop);
+                const received = await input.poll(earlyStop,!!debug?.paused);
                 if (pacing.captureDue(received || input.held) && !await earlyStop()) {
                     await stream.offer(sceneCamera&&received?await checkLive():current,capture,earlyStop,input.revision);
                 }
@@ -177,7 +181,7 @@ async function main() {
         }
         throw new Error('Qualification host stop deadline');
     }, earlyStop, {
-        linuxScope, editorCI, inputCI, sceneCamera,
+        linuxScope, editorCI, inputCI, sceneCamera,gameDebug,
         editorFrame: editor ? async (png, projection) => {
             if (projection) await writeFile(join(control,'editor-frame.projection.json'),JSON.stringify(projection),{flag:'wx'});
             await writeFile(join(control,'editor-frame.png'),png,{flag:'wx'});

@@ -37,7 +37,7 @@ export class EditorStream {
             this.#initial = undefined;
         }
         if (await pending(this.#slot)) return;
-        const captured = await capture();
+        const captured = await capture(frames);
         if (await stopped()) return;
         const png = Buffer.isBuffer(captured) ? captured : captured.png;
         const projection = Buffer.isBuffer(captured) ? undefined : captured.projection;
