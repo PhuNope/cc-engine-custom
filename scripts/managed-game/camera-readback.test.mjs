@@ -34,4 +34,14 @@ test('readback waits for a render, clips in backing pixels and reuses a bounded 
     const hidden = readCamera(cc, 640, 360);
     callback();
     await assert.rejects(hidden, /Empty/);
+    // Full Scene surface: native pixel geometry, no DOM clip.
+    data='data:image/png;base64,QUJD';
+    globalThis.innerWidth=800;globalThis.innerHeight=450;
+    source.width=800;source.height=450;
+    const camera={width:800,height:450,viewport:{x:0,y:0,width:1,height:1}};
+    cc.Camera=class {};cc.director.getScene=()=>({getComponentInChildren:()=>({camera})});
+    const full=readCamera(cc,800,450,false,true);callback();assert.equal(await full,'QUJD');
+    assert.deepEqual(draws.at(-1),[source,0,0,800,450]);
+    camera.width=799;const invalid=readCamera(cc,800,450,false,true);callback();await assert.rejects(invalid,/Scene surface/);
+    camera.width=800;camera.viewport.width=0.9;const partial=readCamera(cc,800,450,false,true);callback();await assert.rejects(partial,/Scene surface/);
 });

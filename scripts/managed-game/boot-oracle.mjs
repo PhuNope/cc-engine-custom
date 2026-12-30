@@ -346,7 +346,15 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     + 'return cameraProjection(cc);})()', true);
                 const clip = await bounds();
                 const initial = measureProjection ? await sampleProjection() : undefined;
-                const frame = await captureEditorFrame(pipe, sessionId, clip);
+                // Picking requires the native complete surface, not the cropped DOM
+                // screenshot used by Game View. Bootstrap and live use identical geometry.
+                const sceneSurface = sceneCamera ? await sampleProjection() : undefined;
+                const fullSceneRead = sceneCamera ? '(async()=>{if(!(' + onPage + '))return null;'
+                    + 'const {readCamera}=await import("/camera-readback.mjs");'
+                    + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
+                    + 'return readCamera(cc,' + sceneSurface.buffer[0] + ',' + sceneSurface.buffer[1] + ',false,true);})()' : undefined;
+                const frame = sceneCamera ? validateCameraPng(await evaluate(fullSceneRead,true))
+                    : await captureEditorFrame(pipe, sessionId, clip);
                 const width = frame.readUInt32BE(16), height = frame.readUInt32BE(20);
                 let initialEvidence;
                 if (initial) {
@@ -364,7 +372,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                     + 'const cc=await import(' + JSON.stringify(config.entry) + ');'
                     + 'return readCamera(cc,' + width + ',' + height + ',' + measureProjection + ');})()';
                 capture = async () => {
-                    const reply=await evaluate(readback,true);
+                    const reply=await evaluate(fullSceneRead ?? readback,true);
                     if (!measureProjection) return validateCameraPng(reply);
                     return {png:validateCameraPng(reply.png),projection:{source:'readback',output:[width,height],...reply.projection}};
                 };
