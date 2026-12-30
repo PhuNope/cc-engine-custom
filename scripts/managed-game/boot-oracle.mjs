@@ -167,7 +167,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
-        const viewport = sceneMetadata.uiV1?.groups?.length ? (() => {
+        const viewport = (sceneMetadata.uiV1?.groups?.length||sceneMetadata.uiV1?.controls?.length) ? (() => {
             const {width,height}=config.design, scale=Math.min(1,960/Math.max(width,height));
             return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
         })() : undefined;
@@ -316,6 +316,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             let capture,debugDimensions,stepImage;
             const transport = {
                 bounds,
+                ...(sceneMetadata.uiV1?.controls?.length?{cancelControls:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-controls-v1")?.cancel();return true;})()',true);}}:{}),
                 mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
                 key: params => pipe.command('Input.dispatchKeyEvent', params, sessionId, 1000),
                 pilot: async enabled => {

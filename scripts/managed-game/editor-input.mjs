@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const keys = new Map([
     ['KeyW', ['w', 87]], ['KeyA', ['a', 65]], ['KeyS', ['s', 83]], ['KeyD', ['d', 68]],
     ['ArrowLeft', ['ArrowLeft', 37]], ['ArrowUp', ['ArrowUp', 38]],
-    ['ArrowRight', ['ArrowRight', 39]], ['ArrowDown', ['ArrowDown', 40]], ['Space', [' ', 32]],
+    ['ArrowRight', ['ArrowRight', 39]], ['ArrowDown', ['ArrowDown', 40]], ['Space', [' ', 32]], ['Tab',['Tab',9]], ['Enter',['Enter',13]], ['ShiftLeft',['Shift',16]],
 ]);
 const coordinate = n => Number.isInteger(n) && n >= 0 && n <= 65535;
 function valid(event) {
@@ -124,6 +124,8 @@ export class EditorInput {
     }
 
     async release() {
+        // Cancel armed UI action before emitting native cleanup release edges.
+        await this.#transport.cancelControls?.();
         for (const code of this.#held) await this.#key(code, false);
         if (this.#pressed) await this.#mouse(false);
     }

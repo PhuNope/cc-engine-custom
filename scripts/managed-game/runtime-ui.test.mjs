@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM} from './runtime-ui.mjs';
+import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM,validateControl,controlState,controlRouter,controlTint} from './runtime-ui.mjs';
 const insets={left:12,right:12,bottom:12,top:12};
 const layout={size:{x:480,y:360},mode:'anchor',anchor:{x:1,y:1},stretch:[false,false],margin:{x:15,y:15},gap:8,columns:2,resize_parent:false};
 test('nine patch preserves border UV and area, collapsed center has no negative quads',()=>{
@@ -56,4 +56,30 @@ test('atlas packet strict and dt-based looping/hold, exact update and detach',()
  const scene={};let system;const cc={System:class{},director:{getScene:()=>scene,getSystem:()=>system,registerSystem(id,s){assert.equal(id,ATLAS_SYSTEM);system=s;},unregisterSystem(s){assert.equal(s,system);system=null;}}};
  const loop={atlas,clock:0,frame:0},hold={atlas:{...atlas,looped:false},clock:0,frame:0};
  const dispose=installAtlas(cc,scene,new Map([['a',loop],['b',hold]]));system.update(1/60);assert.equal(loop.frame,1);system.update(1/60);assert.equal(loop.frame,0);assert.equal(hold.frame,1);system.update(0);assert.equal(loop.frame,0);dispose();assert.equal(system,null);
+});
+
+test('controls focus wraps, skips disabled, routes topmost and cancels armed input',()=>{
+ const base={kind:'button',enabled:true,tab_order:0,checked:false,value:50,step:10};
+ const b=controlState(base,0),d=controlState({...base,tab_order:1,enabled:false},1),t=controlState({...base,kind:'toggle',tab_order:2},2),s=controlState({...base,kind:'slider',tab_order:3},3);
+ const states=new Map([['b',b],['d',d],['t',t],['s',s]]);
+ const rects=[[0,0,40,20],[50,0,90,20],[100,0,140,20],[0,-60,100,-40]];
+ for(const [id,c] of states)c.target=id;
+ let events=[];const router=controlRouter(states,c=>{const [x0,y0,x1,y1]=rects[c.child],full={x0,y0,x1,y1};return {full,clip:c===b?{...full,x1:20}:full};},(c,e,v)=>events.push([c.target,e,v]));
+ router.sync();assert.equal(d.enabled,false);
+ router.key(9,true);assert.equal(b.focused,true);router.key(13,true);assert.equal(b.activations,1);
+ router.key(9,true);assert.equal(t.focused,true);router.key(32,true);assert.equal(t.checked,true);
+ router.key(16,true);router.key(9,true);router.key(16,false);assert.equal(b.focused,true);
+ router.key(39,true);assert.equal(t.focused,true);router.key(9,true);assert.equal(s.focused,true);
+ router.key(39,true);assert.equal(s.value,60);
+ router.down({x:85,y:-50});assert.equal(s.value,90);router.move({x:100,y:-50});router.up({x:100,y:-50});assert.equal(s.value,100);
+ router.down({x:30,y:10});router.up({x:30,y:10});assert.equal(b.activations,1,'clipped out');
+ router.down({x:10,y:10});assert.equal(b.pressed,true);router.cancel();router.up({x:10,y:10});assert.equal(b.activations,1);
+ assert.equal(router.snapshot().filter(c=>c.focused).length,1);assert.ok(events.some(e=>e[0]==='s'&&e[1]==='managed-ui-change'));assert.notDeepEqual(controlTint(b),controlTint(d));
+});
+test('control packet rejects foreign owners, duplicates, animation, Render Objects and invalid steps',()=>{
+ const base={kind:'button',enabled:true,tab_order:0,checked:false,value:50,step:10};validateControl(base);assert.throws(()=>validateControl({...base,step:0}),/control/);
+ const table=spriteTable();table[0].uiV1.controls=[{target:'sprite',control:base}];validateUi(table);
+ for(const edit of [t=>t[0].uiV1.controls.push({target:'sprite',control:base}),t=>t[0].uiV1.controls[0].target='foreign',t=>t[0].renderObjectsV2=[],t=>t[3]._euler.z=1]){
+   const t=structuredClone(table);edit(t);assert.throws(()=>validateUi(t),/Managed UI/);
+ }
 });

@@ -135,3 +135,12 @@ test('nested transform accepts only a bounded staged binding ordinal, never a ca
     for (const e of [{...event,binding:64},{...event,binding:-1},{...event,path:[1,0]},{...event,binding:'2'}])await assert.rejects(send(e));
     await send(event);assert.deepEqual(applied,[event]);assert.equal(input.revision,1);
 });
+
+test('Tab, Shift, Enter are bounded; control cancellation precedes native release',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'control-input-'));t.after(()=>rm(dir,{recursive:true,force:true}));const calls=[];
+    const input=new EditorInput(dir,20n,{bounds:async()=>({x:0,y:0,width:640,height:480}),mouse:async e=>calls.push(e.type),key:async e=>calls.push(e.code+':'+e.type),cancelControls:async()=>calls.push('cancel')});
+    const send=async(events,sequence)=>{await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'20',sequence,events}));await input.poll(async()=>false);};
+    await send([{type:'key',code:'ShiftLeft',down:true},{type:'key',code:'Tab',down:true},{type:'key',code:'Tab',down:false},{type:'key',code:'ShiftLeft',down:false},{type:'key',code:'Enter',down:true},{type:'key',code:'Enter',down:false},press],1);
+    await send([{type:'reset'}],2);
+    assert.deepEqual(calls,['ShiftLeft:rawKeyDown','Tab:rawKeyDown','Tab:keyUp','ShiftLeft:keyUp','Enter:rawKeyDown','Enter:keyUp','mousePressed','cancel','mouseReleased']);
+});
