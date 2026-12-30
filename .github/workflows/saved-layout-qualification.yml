@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: cec9b9e3621a739245426860198d894f78870ddb
+          ref: decb117635a01a29565df195175953aae7a000ae
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -109,6 +109,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_nested_parent_live_transform'
+      - name: GD7d empty Scene and placed mesh after verified restart (independent Windows Job)
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_empty_place_mesh_restarts_owned_snapshot'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

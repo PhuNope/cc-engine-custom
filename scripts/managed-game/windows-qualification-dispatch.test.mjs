@@ -43,3 +43,10 @@ test('GD7c root live and nested live have independent exact gates even after a c
         assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+exact+"',\n",'')),/not allowlisted/);
     }
 });
+
+test('GD7d Scene placement is independently qualified after a verified restart',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_scene3d_empty_place_mesh_restarts_owned_snapshot';
+    assert.equal(workflow.split("-TestName '"+name+"'").length,2);
+    assert.equal(runner.split("'"+name+"'").length,2);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});

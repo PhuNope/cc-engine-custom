@@ -110,7 +110,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         // Bind Scene-only transformations to the validated staged root mesh
         // inventory, never to an arbitrary node name/path from an input packet.
         const sceneTable=sceneCamera?JSON.parse(assets.get('/scene.json')):undefined;
-        const sceneBindings=sceneCamera?validateMesh(sceneTable).map(b=>{
+        const sceneBindings=sceneCamera?(['meshV1','meshV2','meshV3'].some(k=>Object.hasOwn(sceneTable[0],k))?validateMesh(sceneTable):[]).map(b=>{
             const path=b.path??[b.child];
             const extent=[0,0,0];for(const i of b.mesh.indices)for(let k=0;k<3;k++)extent[k]=Math.max(extent[k],Math.abs(b.mesh.positions[i*3+k]));
             return {path,name:resolveMeshPath(sceneTable,path)._name,mesh:b.mesh,extent};

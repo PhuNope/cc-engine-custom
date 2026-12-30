@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-30 · GD7d · Scene 3D overlays and mesh placement
+
+GD7c.3 Windows ZIP 559 Rust passed, all camera/root live/nested live native steps passed. Scene-only host now accepts verified Camera-only snapshot without mesh bindings, still same full surface/revision and Game modes unchanged. Editor registers world-space component overlays, indexed x-ray selection, drag asset validated mesh + opaque Material, surface/ground projection and ghost, one authored insertion then verified Stop/Join and conditional fresh scene snapshot. Exact independent actual Windows empty-to-placed-mesh gate. No transport change or synthetic render. Next GD8.
+
+
 ## 2026-12-30 · GD7c.3 · Native nested mesh bindings
 
 Root meshV1/V2 unchanged; new bounded meshV3 canonical nested child paths, sorted/unique/active parent and backlink validation, shared mesh/material resources, native attachment via verified path. Scene-only scenebindingtransform ordinal points to stage-verified owner (no untrusted path), exact native TRS and affected world bounds before ACK; Game inputs unchanged. Editor full parent affine picking/marquee/fit, inverse parent move, safe Local/World gizmos, descendants rebase. Actual Windows qualification extends prior root pair with nested transformed parent and live edits. GD7c.2 Windows ZIP 555 Rust passed; paired 52671324883 failed prior Perspective Stop/Join Cleanup after actual correct pixels, before root live TRS. Root live and nested live get independent exact Windows gates; no cleanup assertion relaxed.
