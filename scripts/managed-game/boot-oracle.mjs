@@ -20,6 +20,7 @@ import { stopChromiumChild } from './child-shutdown.mjs';
 import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { cameraExpectation } from './camera-expectation.mjs';
+import { validateMesh } from './camera-mesh.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -106,6 +107,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         const expected = generic ? cameraExpectation(assets.get('/scene.json'), config.design, config.profile) : null;
         if(sceneCamera)assert.ok(generic&&editorFrame&&!inputCI&&expected.owner==='__EditorSceneCamera'&&expected.path.length===1,'Scene navigation requires the generated Editor Camera root child');
         let scenePosition=expected?.position;
+        // Bind Scene-only transformations to the validated staged root mesh
+        // inventory, never to an arbitrary node name/path from an input packet.
+        const sceneTable=sceneCamera?JSON.parse(assets.get('/scene.json')):undefined;
+        const sceneOwners=sceneCamera?new Map(validateMesh(sceneTable).map(b=>[b.child,{
+            name:sceneTable[sceneTable[1]._children[b.child].__id__]._name,mesh:b.mesh
+        }])):undefined;
 
         if (await stopRequested()) return;
         const locate = generic
@@ -319,6 +326,28 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                         'close(camera.orthoHeight,p.ortho_height)&&close(camera.near,p.near)&&close(camera.far,p.far);})()';
                     assert.equal(await evaluate(command,true),true,'Scene Editor camera pose mismatch');
                     scenePosition=pose.position.slice();
+                },
+                sceneTransform: async tr=> {
+                    assert.ok(sceneCamera,'Scene transform forbidden on Game target');
+                    const owner=sceneOwners.get(tr.child);
+                    assert.ok(owner&&tr.child!==expected.path[0],'Scene transform target is not an allowlisted mesh owner');
+                    // Derive bounds from the exact staged indexed vertices.
+                    const m=owner.mesh;
+                    for(const index of m.indices){
+                        const p=index*3;
+                        assert.ok(Math.hypot(m.positions[p]*tr.scale[0],m.positions[p+1]*tr.scale[1],m.positions[p+2]*tr.scale[2])<=1e5,'Scene transform geometry budget');
+                    }
+                    const command='(async()=>{if(!('+onPage+'))return false;const cc=await import('+
+                        JSON.stringify(config.entry)+');const scene=cc.director.getScene();const t='+JSON.stringify(tr)+';'+
+                        'const node=scene?.children[t.child];if(!node||node.parent!==scene||node.name!=='+JSON.stringify(owner.name)+
+                        '||!node.activeInHierarchy||node.getComponent(cc.Camera)||!node.getComponent(cc.MeshRenderer)?.enabledInHierarchy)return false;'+
+                        'node.setPosition(...t.position);node.setRotationFromEuler(...t.euler);node.setScale(...t.scale);'+
+                        'await new Promise(resolve=>cc.director.once(cc.Director.EVENT_AFTER_RENDER,resolve));'+
+                        'const q=cc.Quat.fromEuler(new cc.Quat(),...t.euler),actual=node.rotation;'+
+                        'const close=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=1e-5*Math.max(1,Math.abs(b));'+
+                        'const p=node.position,s=node.scale;return [p.x,p.y,p.z].every((v,i)=>close(v,t.position[i]))&&'+
+                        '[s.x,s.y,s.z].every((v,i)=>close(v,t.scale[i]))&&Math.abs(actual.x*q.x+actual.y*q.y+actual.z*q.z+actual.w*q.w)>0.99999;})()';
+                    assert.equal(await evaluate(command,true),true,'Scene native mesh transform mismatch');
                 },
                 verify: async () => {
                     const observed = await evaluate('globalThis.__cameraInputTest');

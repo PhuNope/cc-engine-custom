@@ -100,3 +100,29 @@ test('scene-only absolute poses are bounded, coalescing revisions monotonic, no 
     await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'15',sequence:1,events:[pose]}));
     await assert.rejects(game.poll(async()=>false));
 });
+
+test('scene mesh absolute TRS is revision-bound, strict and inaccessible to Game input',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'scene-mesh-input-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const applied=[];
+    const input=new EditorInput(dir,15n,{scenePose:async p=>applied.push(p),sceneTransform:async p=>applied.push(p)},true);
+    const pose={type:'scenepose',revision:1,position:[10,20,30],euler:[-25,35,0],projection:1,ortho_height:20,near:0.1,far:1000};
+    const transform={type:'scenetransform',revision:2,child:3,position:[0,2,3],euler:[20,30,45],scale:[1,2,3]};
+    const send=async(events,sequence=1,target=input)=>{
+        await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'15',sequence,events}));
+        return target.poll(async()=>false);
+    };
+    await send([pose]);assert.equal(input.revision,1);
+    for(const bad of [{...transform,child:-1},{...transform,child:1024},{...transform,child:1.5},{...transform,revision:1},
+        {...transform,position:[1e6,0,0]},{...transform,euler:[36001,0,0]},{...transform,scale:[0,1,1]},
+        {...transform,scale:[1,1,1,1]},{...transform,script:'bad'},{...transform,child:'3'}]){
+        await assert.rejects(send([bad],2));
+    }
+    await assert.rejects(send([transform,transform],2));
+    await send([transform],2);assert.equal(input.revision,2);assert.deepEqual(applied,[pose,transform]);
+    await assert.rejects(send([transform],3));
+    const restore={...transform,revision:3,position:[0,0,0],scale:[1,1,1],euler:[0,0,0]};
+    await send([restore],3);assert.equal(input.revision,3);
+    const game=new EditorInput(dir,15n,{sceneTransform:()=>assert.fail()});
+    await assert.rejects(send([transform],1,game));
+});

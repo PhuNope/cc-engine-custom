@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-30 · GD7c.2 · Live Scene root-mesh TRS
+
+GD7c.1 Windows 552 Rust / 1092 actual pixel picks passed, Engine Linux old frustum wheel remains. Scene-only absolute mesh TRS input validates exact packet, monotonic shared state revision, stage meshV1/V2 child binding, native root/name/active renderer/no Camera and geometry limits, verifies native position/scale/quaternion after actual render; same frame transport. Game modes reject mesh input. Editor draft/cancel and release commit only on exact render ACK, no per-drag rebuild, guarded rebase, marquee triangle clip. Windows qualification pending, next GD7c.3 nested binding/hierarchy.
+
+
 ## 2026-12-30 · GD7c.1 · Full Scene camera surface for CPU picking
 
 GD7b Windows G0 + real paired qualification passed after rerun (Edge Gap cleanup); Engine Linux old Missing frame for wheel after fit remains. Scene-only bootstrap and live now use the complete native canvas after render at exact camera dimensions/full viewport, not cropped DOM screenshot; fail closed on resize/projection surface mismatch. Game capture and wire headers unchanged. Editor adds root mesh indexed triangle picking against acknowledged pose, fitted rectangle, gizmo wireframe drafts with one authored undo and stale stop. Actual Windows test compares picked owner against native jade pixels for both projections and live pose; Windows qualification pending. GD7c.2 live transforms, hierarchy and marquee.

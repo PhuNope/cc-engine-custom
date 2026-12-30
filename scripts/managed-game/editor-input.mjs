@@ -31,6 +31,13 @@ export function validScenePose(event) {
         &&Number.isFinite(event.near)&&event.near>0&&Number.isFinite(event.far)&&event.far>event.near&&event.far<=2e6;
 }
 
+export function validSceneTransform(event) {
+    const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
+    return !!event&&typeof event==='object'&&Object.keys(event).length===6&&event.type==='scenetransform'
+        &&Number.isSafeInteger(event.revision)&&event.revision>0&&Number.isInteger(event.child)&&event.child>=0&&event.child<1024
+        &&vec(event.position,1e5)&&vec(event.euler,36000)&&vec(event.scale,1e5)&&event.scale.every(x=>Math.abs(x)>=1e-5);
+}
+
 // The transport is bound to one private browser target. The file never
 // selects a method, target, script, text payload or operating-system shortcut.
 export class EditorInput {
@@ -63,7 +70,7 @@ export class EditorInput {
             && Number.isSafeInteger(packet.sequence) && packet.sequence === this.#sequence + 1
             && Array.isArray(packet.events) && packet.events.length > 0 && packet.events.length <= 16
             && (this.#scene
-                ? packet.events.length===1&&validScenePose(packet.events[0])&&packet.events[0].revision>this.#revision
+                ? packet.events.length===1&&(validScenePose(packet.events[0])||validSceneTransform(packet.events[0]))&&packet.events[0].revision>this.#revision
                 : packet.events.every(valid)), 'Invalid Camera input batch');
         let bounds;
         if (packet.events.some(event => event.type === 'move' || event.type === 'button')) {
@@ -75,7 +82,8 @@ export class EditorInput {
         for (const event of packet.events) {
             if (await stopped()) return;
             if (this.#scene){
-                await this.#transport.scenePose(event);
+                if(event.type==='scenepose')await this.#transport.scenePose(event);
+                else await this.#transport.sceneTransform(event);
                 this.#revision=event.revision;
             } else if (event.type === 'reset') await this.release();
             else if (event.type === 'pilot') {
