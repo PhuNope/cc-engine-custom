@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM,validateControl,controlState,controlRouter,controlTint,validatePanel,panelParent,effectiveClip,visiblePanelBounds,scrollPanel} from './runtime-ui.mjs';
+import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM,validateControl,controlState,controlRouter,controlTint,validatePanel,panelParent,effectiveClip,visiblePanelBounds,scrollPanel,validateText,localized,textLines,textState,installTexts,TEXT_SYSTEM} from './runtime-ui.mjs';
 const insets={left:12,right:12,bottom:12,top:12};
 const layout={size:{x:480,y:360},mode:'anchor',anchor:{x:1,y:1},stretch:[false,false],margin:{x:15,y:15},gap:8,columns:2,resize_parent:false};
 test('nine patch preserves border UV and area, collapsed center has no negative quads',()=>{
@@ -99,4 +99,38 @@ test('nested Panel metadata and clipping validate exact hierarchy and wheel offs
  assert.deepEqual(effectiveClip(leaf,{width:160,height:60,anchorX:.5,anchorY:.5},null,states),{x:.1875,y:0,w:.625,h:1});
  assert.deepEqual(visiblePanelBounds(states.get('inner'),states),{x0:-50,y0:-30,x1:50,y1:60});
  assert.equal(scrollPanel(states.get('outer'),1),false);assert.ok(scrollPanel(states.get('outer'),-1));assert.equal(states.get('outer').offset,0);
+});
+
+test('text and localization packet validates exact SIMPLE carrier and input binding',()=>{
+ const t=spriteTable();t[0].uiV1.slices=[];t[5]._type=0;
+ const label={kind:'label',value:'Hello',placeholder:'',font_size:24,family:'sans',align:1,wrap:true,max_chars:128,translations:{vi:'Xin chào'}};
+ validateText(label);assert.equal(localized(label,'vi'),'Xin chào');assert.equal(localized(label,'fr'),'Hello');
+ assert.deepEqual(textLines('abc\ndef',true,2,s=>s.length),['ab','c','de','f']);
+ t[0].uiV1.texts=[{target:'sprite',text:label}];t[0].uiV1.language='vi';validateUi(t);
+ const input={...label,kind:'input',value:'',wrap:false,translations:{}};t[0].uiV1.texts[0].text=input;assert.throws(()=>validateUi(t),/binding/);
+ t[0].uiV1.controls=[{target:'sprite',control:{kind:'text_input',enabled:true,tab_order:0,checked:false,value:50,step:10}}];validateUi(t);
+ assert.throws(()=>validateText({...input,value:'a\nb'}),/content/);
+});
+test('native text adapter locale, bounded input composition, submit and disposal',()=>{
+ const old=globalThis.document;let hidden,system,uploads=0,destroyed=0;const handlers=new Map();
+ const htmlCanvas={focus(){globalThis.document.activeElement=htmlCanvas;}};
+ const doc={activeElement:htmlCanvas,body:{appendChild(){}},createElement(tag){
+   if(tag==='canvas')return {width:0,height:0,getContext(){return {clearRect(){},fillText(){},fillRect(){},measureText(s){return {width:s.length*5}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}};}};
+   hidden={value:'',style:{},selectionStart:0,selectionEnd:0,setAttribute(){},focus(){doc.activeElement=this;},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b;},addEventListener(e,f){handlers.set(e,f);},removeEventListener(e){handlers.delete(e);},remove(){this.removed=true;}};
+   return hidden;
+ }};globalThis.document=doc;
+ const labelSpec={kind:'label',value:'Hello',placeholder:'',font_size:24,family:'sans',align:0,wrap:false,max_chars:128,translations:{vi:'Xin chào'}};
+ const inputSpec={...labelSpec,kind:'input',value:'',translations:{},max_chars:5};const values=[];
+ const make=uuid=>({uuid,children:[],getComponent:()=>({width:100,height:40}),emit:(e,v)=>values.push([e,v])});
+ const scene={uuid:'scene',children:[make('label'),make('field')]};
+ const cc={UITransform:class{},System:class{},Texture2D:class{reset(){}uploadData(){uploads++;}destroy(){destroyed++;}},game:{isPaused:()=>false},director:{root:{device:{gl:{canvas:htmlCanvas}}},getScene:()=>scene,getSystem:()=>system,registerSystem(id,s){assert.equal(id,TEXT_SYSTEM);system=s;},unregisterSystem(s){assert.equal(s,system);system=null;}}};
+ const states=new Map([['label',textState(labelSpec)],['field',textState(inputSpec)]]);
+ try{
+   const dispose=installTexts(cc,scene,states,'en',new Map([['button','vi']]));assert.equal(uploads,2);
+   system.switchByButton('button');system.update();assert.equal(system.locale(),'vi');assert.equal(system.snapshot()[0].value,'Xin chào');assert.equal(uploads,3);
+   system.focusControl('field',{});assert.equal(system.canReceive(),true);handlers.get('compositionstart')();hidden.value='Vi';hidden.selectionEnd=2;handlers.get('input')({isComposing:true});assert.equal(system.snapshot()[1].value,'');assert.equal(system.snapshot()[1].composing,true);
+   hidden.value='Việt Nam';hidden.selectionEnd=hidden.value.length;handlers.get('compositionend')();assert.equal(system.snapshot()[1].value,'Việt ');assert.equal(system.snapshot()[1].composing,false);
+   handlers.get('keydown')({key:'Enter',isComposing:false,preventDefault(){}});assert.equal(system.snapshot()[1].submits,1);
+   system.cancel();assert.equal(system.canReceive(),false);dispose();assert.equal(destroyed,2);assert.equal(hidden.removed,true);assert.equal(handlers.size,0);assert.equal(system,null);
+ }finally{globalThis.document=old;}
 });

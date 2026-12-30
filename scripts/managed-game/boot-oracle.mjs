@@ -167,7 +167,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         });
         child.stderr.on('data', bytes => { if (stderr.length < 4096) stderr += bytes.toString().slice(0, 4096 - stderr.length); });
         pipe = new ChromiumDebugPipe(child.stdio[3], child.stdio[4]);
-        const viewport = (sceneMetadata.uiV1?.groups?.length||sceneMetadata.uiV1?.controls?.length||sceneMetadata.uiV1?.panels?.length) ? (() => {
+        const viewport = (sceneMetadata.uiV1?.groups?.length||sceneMetadata.uiV1?.controls?.length||sceneMetadata.uiV1?.panels?.length||sceneMetadata.uiV1?.texts?.length) ? (() => {
             const {width,height}=config.design, scale=Math.min(1,960/Math.max(width,height));
             return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
         })() : undefined;
@@ -317,6 +317,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             const transport = {
                 bounds,
                 ...(sceneMetadata.uiV1?.controls?.length?{cancelControls:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-controls-v1")?.cancel();return true;})()',true);}}:{}),
+                ...(sceneMetadata.uiV1?.texts?.some(r=>r.text.kind==='input')?{text:async event=>{
+                    const allowed=await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');return cc.director.getSystem("managed-editor-text-v1")?.canReceive()===true;})()',true);
+                    if(!allowed)return;
+                    if(event.composing||!event.text)await pipe.command('Input.imeSetComposition',{text:event.text,selectionStart:event.selection_start,selectionEnd:event.selection_end},sessionId,1000);
+                    else await pipe.command('Input.insertText',{text:event.text},sessionId,1000);
+                }}:{}),
                 mouse: params => pipe.command('Input.dispatchMouseEvent', params, sessionId, 1000),
                 key: params => pipe.command('Input.dispatchKeyEvent', params, sessionId, 1000),
                 pilot: async enabled => {

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 16bbd8eb7ceaa25f66c2409bf673790d05ae2c18
+          ref: d0daf69341a386a6975f9270f539e04fea62764f
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -141,6 +141,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd11e_nested_panel_scroll_native'
+      - name: GD11F actual text raster, locale and native IME
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd11f_text_ime_locale_native'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

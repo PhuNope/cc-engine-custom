@@ -149,3 +149,13 @@ test('wheel is finite, bounded and mapped to clipped visible canvas without chan
  const {calls,send,input}=await fixture(t);await assert.rejects(send([{type:'wheel',x:0,y:0,delta:1201}]));await send([{type:'wheel',x:65535,y:0,delta:120}]);
  assert.deepEqual(calls,[{x:379,y:10,type:'mouseWheel',deltaX:0,deltaY:120,button:'none',buttons:0}]);assert.equal(input.held,false);
 });
+
+test('bounded Unicode committed and preedit events reach only text transport',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'text-input-'));t.after(()=>rm(dir,{recursive:true,force:true}));const calls=[];
+    const input=new EditorInput(dir,42n,{text:async e=>calls.push(e),mouse:()=>assert.fail(),key:()=>assert.fail()});
+    const send=async(events,sequence=1)=>{await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'42',sequence,events}));await input.poll(async()=>false);};
+    const pre={type:'text',text:'Vi',composing:true,selection_start:2,selection_end:2};
+    const commit={type:'text',text:'Việt 日本',composing:false,selection_start:0,selection_end:0};
+    for(const bad of [{...commit,text:'a\nb'},{...commit,text:'x'.repeat(257)},{...pre,selection_end:3},{...commit,text:'\ud800'}])await assert.rejects(send([bad]));
+    await send([pre,commit]);assert.deepEqual(calls,[pre,commit]);
+});

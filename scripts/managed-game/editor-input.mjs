@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const keys = new Map([
     ['KeyW', ['w', 87]], ['KeyA', ['a', 65]], ['KeyS', ['s', 83]], ['KeyD', ['d', 68]],
     ['ArrowLeft', ['ArrowLeft', 37]], ['ArrowUp', ['ArrowUp', 38]],
-    ['ArrowRight', ['ArrowRight', 39]], ['ArrowDown', ['ArrowDown', 40]], ['Space', [' ', 32]], ['Tab',['Tab',9]], ['Enter',['Enter',13]], ['ShiftLeft',['Shift',16]],
+    ['ArrowRight', ['ArrowRight', 39]], ['ArrowDown', ['ArrowDown', 40]], ['Space', [' ', 32]], ['Tab',['Tab',9]], ['Enter',['Enter',13]], ['ShiftLeft',['Shift',16]],['Backspace',['Backspace',8]],['Delete',['Delete',46]],['Home',['Home',36]],['End',['End',35]],
 ]);
 const coordinate = n => Number.isInteger(n) && n >= 0 && n <= 65535;
 function valid(event) {
@@ -15,6 +15,8 @@ function valid(event) {
     case 'reset': return count === 1;
     case 'pilot': return count === 2 && typeof event.enabled === 'boolean';
     case 'key': return count === 3 && keys.has(event.code) && typeof event.down === 'boolean';
+    case 'text': return count===5 && typeof event.text==='string' && Buffer.byteLength(event.text,'utf8')<=1024 && Array.from(event.text).length<=256 && !/[\u0000-\u001f\u007f-\u009f]/u.test(event.text)
+        && !Array.from(event.text).some(c=>/^[\ud800-\udfff]$/u.test(c)) && typeof event.composing==='boolean' && Number.isInteger(event.selection_start)&&Number.isInteger(event.selection_end)&&event.selection_start>=0&&event.selection_start<=event.selection_end&&event.selection_end<=event.text.length&&(event.composing||(event.selection_start===0&&event.selection_end===0));
     case 'wheel': return count===4 && coordinate(event.x) && coordinate(event.y) && Number.isInteger(event.delta) && event.delta!==0 && Math.abs(event.delta)<=1200;
     case 'move': return count === 3 && coordinate(event.x) && coordinate(event.y);
     case 'button': return count === 4 && coordinate(event.x) && coordinate(event.y) && typeof event.down === 'boolean';
@@ -66,7 +68,7 @@ export class EditorInput {
         let info;
         try { info = await lstat(this.#slot); }
         catch (error) { if (error.code === 'ENOENT') return; throw error; }
-        assert.ok(info.isFile() && info.size > 0 && info.size <= 2048, 'Invalid Camera input file');
+        assert.ok(info.isFile() && info.size > 0 && info.size <= 48*1024, 'Invalid Camera input file');
         const packet = JSON.parse(await readFile(this.#slot, 'utf8'));
         assert.ok(packet && Object.keys(packet).length === 3 && packet.session === this.#session
             && Number.isSafeInteger(packet.sequence) && packet.sequence === this.#sequence + 1
@@ -93,6 +95,7 @@ export class EditorInput {
                 await this.release();
                 await this.#transport.pilot(event.enabled);
             } else if (event.type === 'key') await this.#key(event.code, event.down);
+            else if(event.type==='text')await this.#transport.text?.(event);
             else {
                 this.#point = {
                     x: bounds.x + event.x * (bounds.width - 1) / 65535,
@@ -110,7 +113,7 @@ export class EditorInput {
     async #key(code, down) {
         if (this.#held.has(code) === down) return;
         const [key, windowsVirtualKeyCode] = keys.get(code);
-        await this.#transport.key({ type: down ? 'rawKeyDown' : 'keyUp', code, key, windowsVirtualKeyCode });
+        await this.#transport.key({ type: down ? 'rawKeyDown' : 'keyUp', code, key, windowsVirtualKeyCode,...(code!=='ShiftLeft'&&this.#held.has('ShiftLeft')?{modifiers:8}:{}) });
         if (down) this.#held.add(code);
         else this.#held.delete(code);
     }

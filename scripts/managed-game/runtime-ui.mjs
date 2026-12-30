@@ -10,7 +10,7 @@ export function validateInsets(i,w,h){
 }
 export function validateUi(table){
     const p=table[0]?.uiV1;if(p===undefined)return null;
-    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls','panels'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
+    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls','panels','texts','language','locale_switches'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
     const nodes=new Map(),used=new Set(),slices=new Map(),animated=new Set(table[0].animationV1?.clips.flatMap(c=>c.tracks.map(t=>t.target))??[]);
     for(const n of table){if(n?.__type__==='cc.Node'&&typeof n._id==='string'){require(!nodes.has(n._id),'duplicate UUID');nodes.set(n._id,n);}}
     const sprite=(id)=>{const n=nodes.get(id);require(n?._active&&panelParent(table,table.indexOf(n)),'Sprite target must be root or explicit Panel child');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
@@ -60,6 +60,21 @@ export function validateUi(table){
                 if(!panelIds.has(c._id)){sprite(c._id);require((c._children??[]).length===0,'Panel Sprite leaf');}
             }
         }
+    }
+    const textRows=Object.hasOwn(p,'texts')?p.texts:[];const switches=Object.hasOwn(p,'locale_switches')?p.locale_switches:[];
+    const language=Object.hasOwn(p,'language')?p.language:'en';
+    require(validLanguage(language)&&Array.isArray(textRows)&&textRows.length<=16&&Array.isArray(switches)&&switches.length<=32,'text/locale budget');
+    const textMap=new Map(),controlMap=new Map((p.controls??[]).map(row=>[row.target,row.control]));
+    if(textRows.length)require(!Object.hasOwn(table[0],'renderObjectsV1')&&!Object.hasOwn(table[0],'renderObjectsV2'),'text requires base Sprite pass');
+    for(const row of textRows){
+        require(exact(row,['target','text'])&&!textMap.has(row.target),'duplicate text');
+        const {s}=sprite(row.target);require(s._type===0&&!slices.has(row.target)&&!(p.flipbooks??[]).some(a=>a.target===row.target),'text requires SIMPLE carrier');
+        validateText(row.text);require((row.text.kind==='input')===(controlMap.get(row.target)?.kind==='text_input'),'text control binding');textMap.set(row.target,row.text);
+    }
+    for(const [id,c] of controlMap)if(c.kind==='text_input')require(textMap.get(id)?.kind==='input','missing text input');
+    const switchIds=new Set();
+    for(const row of switches){
+        require(exact(row,['target','language'])&&!switchIds.has(row.target)&&validLanguage(row.language)&&controlMap.get(row.target)?.kind==='button'&&[...textMap.values()].some(t=>Object.hasOwn(t.translations,row.language)),'locale switch');switchIds.add(row.target);
     }
     return p;
 }
@@ -178,7 +193,7 @@ export function installResponsive(cc,scene,camera,packet){
 // detached state; never instantiate a fake native Button or invoke user code.
 export const CONTROL_SYSTEM='managed-editor-controls-v1';
 export function validateControl(c){
-    require(exact(c,['kind','enabled','tab_order','checked','value','step'])&&['button','toggle','slider'].includes(c.kind)&&typeof c.enabled==='boolean'&&typeof c.checked==='boolean'&&Number.isInteger(c.tab_order)&&num(c.tab_order,0,65535)&&Number.isInteger(c.value)&&num(c.value,0,100)&&Number.isInteger(c.step)&&num(c.step,1,100),'invalid control');
+    require(exact(c,['kind','enabled','tab_order','checked','value','step'])&&['button','toggle','slider','text_input'].includes(c.kind)&&typeof c.enabled==='boolean'&&typeof c.checked==='boolean'&&Number.isInteger(c.tab_order)&&num(c.tab_order,0,65535)&&Number.isInteger(c.value)&&num(c.value,0,100)&&Number.isInteger(c.step)&&num(c.step,1,100),'invalid control');
 }
 export function controlState(control,child,clip){
     return {control,child,clip,checked:control.checked,value:control.value,focused:false,pressed:false,activations:0,enabled:false};
@@ -197,17 +212,17 @@ const inside=(p,r)=>p&&r&&p.x>=r.x0&&p.x<=r.x1&&p.y>=r.y0&&p.y<=r.y1;
 const center=r=>({x:(r.x0+r.x1)/2,y:(r.y0+r.y1)/2});
 // Projection callback supplies full and clipped live rectangles. This state
 // machine is also used by the real native adapter (no parallel simulation).
-export function controlRouter(states,project,emit){
+export function controlRouter(states,project,emit,onFocus=()=>{}){
     let focused=null,armed=null,shift=false;
     const ordered=[...states.values()].sort((a,b)=>a.control.tab_order-b.control.tab_order||a.child-b.child);
     const top=[...states.values()].reverse(); // original map follows Sprite painter order
     const usable=s=>s.control.enabled&&!!project(s);
     const cancel=()=>{if(armed)armed.pressed=false;armed=null;shift=false;};
-    const focus=s=>{if(focused===s)return;if(focused)focused.focused=false;focused=s;if(s)s.focused=true;};
+    const focus=s=>{if(focused===s){onFocus(s);return;}if(focused)focused.focused=false;focused=s;if(s)s.focused=true;onFocus(s);};
     const sync=()=>{for(const s of ordered)s.enabled=usable(s);if(focused&&!focused.enabled)focus(null);if(armed&&!armed.enabled)cancel();};
     const hit=p=>top.find(s=>s.enabled&&inside(p,project(s)?.clip))??null;
     const change=(s,v)=>{if(v===s.value)return;s.value=v;s.activations=Math.min(Number.MAX_SAFE_INTEGER,s.activations+1);emit(s,'managed-ui-change',s.value);};
-    const activate=s=>{if(!s?.enabled)return;if(s.control.kind==='slider')return;
+    const activate=s=>{if(!s?.enabled)return;if(s.control.kind==='slider'||s.control.kind==='text_input')return;
         if(s.control.kind==='toggle'){s.checked=!s.checked;emit(s,'managed-ui-change',s.checked);}
         s.activations=Math.min(Number.MAX_SAFE_INTEGER,s.activations+1);emit(s,'managed-ui-click',s.checked);
     };
@@ -226,7 +241,7 @@ export function controlRouter(states,project,emit){
         sync,cancel,
         down(p){sync();cancel();const s=hit(p);focus(s);if(!s)return;armed=s;s.pressed=true;if(s.control.kind==='slider')drag(s,p);},
         move(p){sync();if(armed?.control.kind==='slider')drag(armed,p);},
-        up(p){sync();const s=armed;if(!s)return;armed=null;s.pressed=false;if(s.control.kind==='slider'){drag(s,p);return;}if(hit(p)===s)activate(s);},
+        up(p){sync();const s=armed;if(!s)return;armed=null;s.pressed=false;if(s.control.kind==='slider'){drag(s,p);return;}if(hit(p)===s){if(s.control.kind==="text_input")onFocus(s);else activate(s);}},
         key(code,down){sync();if(code===16||code===2000){shift=down;return;}if(!down)return;
             if(code===9){cycle(shift);return;}
             if(code===13||code===32){if(!focused)cycle(false);activate(focused);return;}
@@ -253,8 +268,10 @@ export function installControls(cc,scene,camera,states,panels=new Map()){
         const clip={x0:Math.max(0,clipped.x0),y0:Math.max(0,clipped.y0),x1:Math.min(camera.camera.width,clipped.x1),y1:Math.min(camera.camera.height,clipped.y1)};
         return clip.x0<clip.x1&&clip.y0<clip.y1?{full,clip}:null;
     };
-    const router=controlRouter(states,project,(s,event,value)=>s.owner.emit(event,value));
-    const system=new cc.System();system.targetIds=new Set(states.keys());system.snapshot=router.snapshot;system.cancel=router.cancel;system.update=router.sync;
+    let router;
+    const textSystem=()=>cc.director.getSystem(TEXT_SYSTEM);
+    router=controlRouter(states,project,(s,event,value)=>{s.owner.emit(event,value);if(event==='managed-ui-click')textSystem()?.switchByButton(s.target);},s=>textSystem()?.focusControl(s?.target??null,router));
+    const system=new cc.System();system.targetIds=new Set(states.keys());system.snapshot=router.snapshot;system.cancel=()=>{router.cancel();textSystem()?.cancel();};system.update=router.sync;
     require(!cc.director.getSystem(CONTROL_SYSTEM),'duplicate controls system');
     const listeners=[],on=(type,fn)=>{cc.input.on(type,fn);listeners.push(()=>cc.input.off(type,fn));};
     const running=()=>cc.director.getScene()===scene&&!cc.game.isPaused();
@@ -334,4 +351,105 @@ export function installPanels(cc,scene,camera,panels){
     };
     cc.input.on(cc.Input.EventType.MOUSE_WHEEL,wheel);try{cc.director.registerSystem(PANEL_SYSTEM,system,89);}catch(error){cc.input.off(cc.Input.EventType.MOUSE_WHEEL,wheel);throw error;}
     return ()=>{cc.input.off(cc.Input.EventType.MOUSE_WHEEL,wheel);cc.director.unregisterSystem(system);};
+}
+
+// Text is a managed raster, not a fake cc.Label. No remote font fetch or
+// arbitrary font URL. Generic system fallback is left to the browser.
+export const TEXT_SYSTEM='managed-editor-text-v1';
+export const fontStack=Object.freeze({
+    sans:'"Segoe UI", Arial, "Noto Sans", sans-serif',
+    serif:'"Times New Roman", Georgia, "Noto Serif", serif',
+    mono:'Consolas, "Courier New", "Noto Sans Mono", monospace'
+});
+const validLanguage=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(s);
+const scalars=s=>Array.from(s);
+const cleanText=(s,n)=>scalars(s).filter(c=>!/[\u0000-\u001f\u007f-\u009f]/u.test(c)&&!(/^[\ud800-\udfff]$/u.test(c))).slice(0,n).join('');
+const validText=(s,multi,n)=>typeof s==='string'&&scalars(s).length<=n&&new TextEncoder().encode(s).length<=4096&&scalars(s).every(c=>!(/^[\ud800-\udfff]$/u.test(c))&&(!/[\u0000-\u001f\u007f-\u009f]/u.test(c)||(multi&&(c==='\n'||c==='\t'))));
+export function validateText(t){
+    require(exact(t,['kind','value','placeholder','font_size','family','align','wrap','max_chars','translations'])&&['label','input'].includes(t.kind)&&Number.isInteger(t.font_size)&&num(t.font_size,8,256)&&Object.hasOwn(fontStack,t.family)&&Number.isInteger(t.align)&&num(t.align,0,2)&&typeof t.wrap==='boolean'&&Number.isInteger(t.max_chars)&&num(t.max_chars,1,256),'invalid text style');
+    const multi=t.kind==='label';require(validText(t.value,multi,multi?1024:t.max_chars)&&validText(t.placeholder,false,256)&&t.translations&&typeof t.translations==='object'&&!Array.isArray(t.translations)&&Object.keys(t.translations).length<=16&&(multi||(!t.wrap&&!Object.keys(t.translations).length))&&Object.entries(t.translations).every(([k,v])=>validLanguage(k)&&validText(v,true,1024)),'invalid text content');
+}
+export function localized(t,lang){return Object.hasOwn(t.translations,lang)?t.translations[lang]:t.value;}
+export function textLines(text,wrap,width,measure){
+    const out=[];
+    for(const paragraph of text.split('\n')){
+        if(!wrap){out.push(paragraph);continue;}
+        let line='';
+        for(const char of scalars(paragraph)){if(line&&measure(line+char)>width){out.push(line);line=char;}else line+=char;}
+        out.push(line);
+    }return out;
+}
+export function textState(spec){return {spec,value:spec.value,display:spec.value,focused:false,composing:false,submits:0,selection_start:0,selection_end:0};}
+function updateTextTexture(cc,state){
+    const ui=state.ui,scale=Math.min(1,512/Math.max(ui.width,ui.height)),w=Math.max(1,Math.ceil(ui.width*scale)),h=Math.max(1,Math.ceil(ui.height*scale));
+    const s=state.spec,display=state.display||((s.kind==='input')?s.placeholder:'');
+    const stamp=JSON.stringify([w,h,display,state.focused,state.composing,state.selection_start,state.selection_end,state.visual_selection,state.display.length]);
+    if(state.stamp===stamp)return;state.stamp=stamp;
+    if(state.canvas.width!==w||state.canvas.height!==h||!state.texture){state.canvas.width=w;state.canvas.height=h;state.texture??=new cc.Texture2D();state.texture.reset({width:w,height:h});}
+    const g=state.canvas.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);const size=Math.max(1,s.font_size*scale),pad=Math.min(5*scale,w/4),lineH=size*1.2;
+    g.font=size+'px '+fontStack[s.family];g.textBaseline='middle';g.fillStyle='#ffffff';g.globalAlpha=(!state.display&&s.kind==='input')?.5:1;
+    const lines=textLines(display,s.wrap,w-pad*2,x=>g.measureText(x).width);
+    const count=Math.max(1,Math.floor(h/lineH)),visible=lines.slice(0,count);
+    const top=(h-visible.length*lineH)/2+lineH/2;
+    const xFor=line=>s.align===1?(w-g.measureText(line).width)/2:s.align===2?w-pad-g.measureText(line).width:pad;
+    let shift=0;
+    if(s.kind==='input'&&state.focused){const caret=g.measureText(state.display.slice(0,state.visual_selection??state.selection_end)).width;shift=Math.max(0,xFor(display)+caret-(w-pad-1));}
+    for(let i=0;i<visible.length;i++)g.fillText(visible[i],xFor(visible[i])-shift,top+i*lineH);
+    g.globalAlpha=1;
+    if(s.kind==='input'&&state.focused){
+        const cx=clamp(xFor(display)+g.measureText(state.display.slice(0,state.visual_selection??state.selection_end)).width-shift,pad,w-pad);
+        g.fillRect(Math.floor(cx),Math.max(0,(h-size)/2),Math.max(1,Math.round(scale)),Math.min(h,size));
+        if(state.composing)g.fillRect(pad,Math.max(0,h-2),Math.max(1,w-pad*2),1);
+    }
+    const bytes=g.getImageData(0,0,w,h).data;state.texture.uploadData(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength));
+}
+export function installTexts(cc,scene,states,initialLanguage,switches){
+    if(!states.size)return ()=>{};
+    const index=nativeNodes(scene),canvas=cc.director.root.device.gl.canvas;
+    let language=initialLanguage??'en',focused=null,activeRouter=null;
+    const input=[...states.values()].some(s=>s.spec.kind==='input')?document.createElement('input'):null;
+    for(const [id,s] of states){s.owner=index.get(id);require(s.owner,'native text identity');s.ui=s.owner.getComponent(cc.UITransform);require(s.ui,'native text UITransform');s.canvas=document.createElement('canvas');s.canvas.width=0;s.canvas.height=0;s.value=s.spec.kind==='label'?localized(s.spec,language):s.spec.value;s.display=s.value;}
+    const running=()=>cc.director.getScene()===scene&&!cc.game.isPaused();
+    const syncSelection=()=>{if(!focused||!input)return;focused.visual_selection=input.selectionEnd??0;focused.selection_start=Math.min(focused.value.length,input.selectionStart??0);focused.selection_end=Math.min(focused.value.length,input.selectionEnd??0);};
+    const commit=()=>{
+        if(!focused||!input)return;const next=cleanText(input.value,focused.spec.max_chars);
+        if(input.value!==next)input.value=next;
+        const changed=focused.value!==next;focused.value=next;focused.display=next;focused.composing=false;syncSelection();
+        if(changed)focused.owner.emit('managed-ui-text-change',next);
+    };
+    const cancel=()=>{
+        if(focused&&input){input.value=focused.value;focused.display=focused.value;focused.composing=false;focused.focused=false;syncSelection();}
+        focused=null;if(input&&document.activeElement===input)canvas.focus({preventScroll:true});
+    };
+    const focusControl=(id,router)=>{
+        activeRouter=router;const next=states.get(id);
+        if(next?.spec.kind!=='input'){cancel();return;}
+        if(next===focused&&document.activeElement===input)return;
+        cancel();focused=next;next.focused=true;input.maxLength=next.spec.max_chars*2;input.value=next.value;input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);syncSelection();
+    };
+    const switchByButton=id=>{const lang=switches.get(id);if(!lang||lang===language)return;language=lang;for(const state of states.values())if(state.spec.kind==='label'){state.value=localized(state.spec,language);state.display=state.value;}};
+    const listeners=[],on=(type,fn)=>{input.addEventListener(type,fn);listeners.push(()=>input.removeEventListener(type,fn));};
+    if(input){
+        input.type='text';input.autocomplete='off';input.spellcheck=false;input.setAttribute('aria-label','Managed Game text input');
+        Object.assign(input.style,{position:'fixed',left:'0px',top:'0px',width:'1px',height:'1px',opacity:'0',pointerEvents:'none'});document.body.appendChild(input);
+        on('compositionstart',()=>{if(focused&&running())focused.composing=true;});
+        on('input',e=>{if(!focused||!running())return;if(e.isComposing||focused.composing){focused.display=cleanText(input.value,focused.spec.max_chars);syncSelection();}else commit();});
+        on('compositionend',()=>{if(focused&&running())commit();});
+        on('select',syncSelection);
+        on('keydown',e=>{
+            if(!focused||!running())return;
+            if(e.key==='Tab'){e.preventDefault();activeRouter?.key(16,e.shiftKey);activeRouter?.key(9,true);activeRouter?.key(16,false);}
+            else if(e.key==='Enter'&&!e.isComposing&&!focused.composing){e.preventDefault();commit();if(focused){focused.submits=Math.min(Number.MAX_SAFE_INTEGER,focused.submits+1);focused.owner.emit('managed-ui-text-submit',focused.value);}}
+            else if(e.key==='Escape'){e.preventDefault();cancel();}
+        });
+        on('blur',()=>{if(focused){focused.display=focused.value;focused.composing=false;focused.focused=false;focused=null;}});
+    }
+    const system=new cc.System();system.targetIds=new Set(states.keys());system.focusControl=focusControl;system.cancel=cancel;system.switchByButton=switchByButton;
+    system.canReceive=()=>!!focused&&running()&&document.activeElement===input;
+    system.locale=()=>language;system.snapshot=()=>[...states].map(([target,s])=>({target,kind:s.spec.kind,value:s.value,focused:s.focused,composing:s.composing,submits:s.submits,selection_start:s.selection_start,selection_end:s.selection_end}));
+    system.update=()=>{if(focused)syncSelection();for(const s of states.values())updateTextTexture(cc,s);};
+    require(!cc.director.getSystem(TEXT_SYSTEM),'duplicate text system');
+    const dispose=()=>{cancel();for(const off of listeners)off();input?.remove();for(const s of states.values())s.texture?.destroy();};
+    try{system.update();cc.director.registerSystem(TEXT_SYSTEM,system,93);}catch(error){dispose();throw error;}
+    return ()=>{dispose();cc.director.unregisterSystem(system);};
 }
