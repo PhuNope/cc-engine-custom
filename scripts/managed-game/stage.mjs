@@ -1,6 +1,7 @@
 // Explicit managed game producer, distinct from physics-only diagnostics.
 // Component-free stages reject assets. Camera profiles can carry one inline mesh. Sprite profiles
 // require typed, bounded image packets and a separate explicit option.
+import { validateAnimation } from './animation.mjs';
 import { validateMesh } from './camera-mesh.mjs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +40,7 @@ export function validateScene(bytes, profile = PROFILE) {
         check(profile === STACK_PROFILE, "Render Objects requires Sprite stack");
         validateFeatures(table[0]);
     }
+    validateAnimation(table[0].animationV1,table);
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
     const spriteRecords = new Set(Array.from(sprite?.ids ?? [], id => table[id]));
     const allowed = item => TYPES.has(item.__type__) || (cameraProfile && item.__type__ === 'cc.Camera') || spriteRecords.has(item);
@@ -216,6 +218,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
+    if (table[0].animationV1 !== undefined) await writeFile(resolve(assets,'animation.mjs'),await readFile(resolve(here,'animation.mjs')),{flag:'wx'});
     if (material) {
         await writeFile(resolve(assets, 'sprite-material.json'), material.packet, { flag: 'wx' });
         await writeFile(resolve(assets, 'sprite-pass.json'), material.pass, { flag: 'wx' });

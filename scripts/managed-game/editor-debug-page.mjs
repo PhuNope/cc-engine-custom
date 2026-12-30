@@ -65,7 +65,8 @@ export function installDebugPage(cc,authoredIds){
     const nodeId=n=>{if(authored.has(n))return n.uuid;if(!runtimeIds.has(n))runtimeIds.set(n,'remote:'+nextId++);return runtimeIds.get(n);};
     const nativeValue=(n,f)=>f==='active'?n.active:vec(f==='position'?n.position:f==='rotation'?n.eulerAngles:n.scale);
     const mapNodes=()=>{const rows=[],map=new Map(),critical=new Set([scene]);
-        walk(director.getScene(),n=>{if(n.getComponent(cc.Camera))for(let p=n;p;p=p.parent)critical.add(p);});
+        const animated=director.getSystem('managed-editor-animation-v1')?.targetIds;
+        walk(director.getScene(),n=>{if(animated?.has(n.uuid))critical.add(n);if(n.getComponent(cc.Camera))for(let p=n;p;p=p.parent)critical.add(p);});
         walk(director.getScene(),(n,parent)=>{
             const id=nodeId(n);if(map.has(id)||typeof id!=='string'||id.length>128||n.components.length>32)throw Error('Remote node identity or component budget');
             map.set(id,n);

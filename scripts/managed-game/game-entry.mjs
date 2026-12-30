@@ -42,7 +42,13 @@ async function boot() {
     }
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
-    let attach, bindMesh;
+    let attach, bindMesh, animate;
+    if(Object.hasOwn(table[0],'animationV1')){
+        const {validateAnimation,attachAnimation}=await import('/animation.mjs');
+        const animation=validateAnimation(table[0].animationV1,table);
+        delete table[0].animationV1;
+        animate=scene=>attachAnimation(cc,scene,animation);
+    }
     if (Object.hasOwn(table[0], 'meshV1') || Object.hasOwn(table[0], 'meshV2') || Object.hasOwn(table[0], 'meshV3')) {
         const { validateMesh, attachMesh } = await import('/camera-mesh.mjs');
         const mesh = validateMesh(table);
@@ -78,6 +84,7 @@ async function boot() {
             } else if (pipeline) {
                 pipeline.setCameraPasses(cc, asset.scene.getComponentInChildren(cc.Camera), []);
             }
+            animate?.(asset.scene);
             phase('scene-active');
         } catch {
             fail();

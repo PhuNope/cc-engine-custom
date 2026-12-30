@@ -33,6 +33,7 @@ test('debug command protocol authenticates exact session and sequence; paused he
 test('page debug uses native pause/step, frame breakpoint, scoped edit, command trace and errors',()=>{
     let frame=0,paused=false;
     const director=new EventEmitter(),cmd={beginRenderPass(){},endRenderPass(){},draw(){}},queue={submit(){}},device={commandBuffer:cmd,queue,present(){},numDrawCalls:1,numTris:2,numInstances:1,memoryStatus:{bufferSize:128,textureSize:256}};
+    let animation;director.getSystem=()=>animation;
     director.root={device};director.getTotalFrames=()=>frame;director.isPaused=()=>false;
     const root={uuid:'root',name:'Scene',active:true,children:[],components:[],position:{x:0,y:0,z:0},eulerAngles:{x:0,y:0,z:0},scale:{x:1,y:1,z:1},getComponent:()=>null};
     const mesh={...root,uuid:'mesh',name:'Mesh',parent:root,children:[],setPosition(x,y,z){this.position={x,y,z};}};
@@ -48,6 +49,8 @@ test('page debug uses native pause/step, frame breakpoint, scoped edit, command 
     assert.equal(d.apply({type:'set',node:'root',field:'position',expected:[0,0,0],value:[1,0,0]}).ok,false);
     assert.equal(d.apply({type:'set',node:'mesh',field:'position',expected:[0,0,0],value:[2,0,0]}).ok,true);
     assert.deepEqual(d.snapshot().nodes[1].position,[2,0,0]);
+    animation={targetIds:new Set(['mesh'])};assert.equal(d.snapshot().nodes[1].editable,false);
+    assert.equal(d.apply({type:'set',node:'mesh',field:'position',expected:[2,0,0],value:[3,0,0]}).ok,false);
     assert.equal(d.apply({type:'break_frame',frame:3}).ok,true);assert.equal(d.apply({type:'resume'}).ok,true);
     director.tick();assert.equal(paused,false);director.tick();assert.equal(paused,true);assert.equal(d.snapshot().break_hit,3);
     d.dispose();delete globalThis.window;assert.equal(globalThis.__managedDebug,undefined);assert.equal(director.listenerCount('END_FRAME'),0);
