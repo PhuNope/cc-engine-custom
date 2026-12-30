@@ -1,4 +1,4 @@
-import { sliceFor } from './runtime-ui.mjs';
+import { sliceFor,panelParent } from './runtime-ui.mjs';
 import { assertSpriteEvent } from './sprite-events.mjs';
 // Only validated SpriteFrame reference objects may carry an external UUID.
 import assert from 'node:assert/strict';
@@ -41,9 +41,8 @@ export function spriteSource(table, profile) {
     assert.equal(stack, profile === STACK_PROFILE, 'Wrong Sprite profile');
     for (const [id, group] of groups) {
         const owner = table[id], sprite = table[group.get('cc.Sprite')], ui = table[group.get('cc.UITransform')];
-        assert.ok(sprite && ui && owner?.__type__ === 'cc.Node' && owner._active === true && ref(owner._parent, 1)
-            && table[1]._children?.filter(r => r?.__id__ === id).length === 1
-            && table[1]._children.some(r => ref(r, id))
+        assert.ok(sprite && ui && owner?.__type__ === 'cc.Node' && owner._active === true && panelParent(table,id)
+            && (!table[0].uiV1?.panels?.length||typeof owner._id==='string'&&UUID.test(owner._id))
             && Number.isInteger(owner._layer) && owner._layer > 0 && owner._layer <= 0xffffffff
             && (camera?._visibility & owner._layer) !== 0, 'Invalid or hidden Sprite owner');
         assert.ok(Array.isArray(owner._components) && owner._components.length === group.size

@@ -144,3 +144,8 @@ test('Tab, Shift, Enter are bounded; control cancellation precedes native releas
     await send([{type:'reset'}],2);
     assert.deepEqual(calls,['ShiftLeft:rawKeyDown','Tab:rawKeyDown','Tab:keyUp','ShiftLeft:keyUp','Enter:rawKeyDown','Enter:keyUp','mousePressed','cancel','mouseReleased']);
 });
+
+test('wheel is finite, bounded and mapped to clipped visible canvas without changing button state',async t=>{
+ const {calls,send,input}=await fixture(t);await assert.rejects(send([{type:'wheel',x:0,y:0,delta:1201}]));await send([{type:'wheel',x:65535,y:0,delta:120}]);
+ assert.deepEqual(calls,[{x:379,y:10,type:'mouseWheel',deltaX:0,deltaY:120,button:'none',buttons:0}]);assert.equal(input.held,false);
+});

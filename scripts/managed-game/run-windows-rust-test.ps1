@@ -34,6 +34,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_gd11b_responsive_nine_slice_two_aspects',
     'presentation::app::managed_game::tests::editor_camera::actual_gd11c_atlas_clip_exact_steps',
     'presentation::app::managed_game::tests::editor_camera::actual_gd11d_control_focus_native_input',
+    'presentation::app::managed_game::tests::editor_camera::actual_gd11e_nested_panel_scroll_native',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',

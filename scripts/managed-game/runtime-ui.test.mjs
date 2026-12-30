@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM,validateControl,controlState,controlRouter,controlTint} from './runtime-ui.mjs';
+import {ninePatches,responsiveLayout,validateUi,validateTextureSlices,installResponsive,UI_SYSTEM,atlasUv,clipPatch,validateAtlas,validateClip,installAtlas,ATLAS_SYSTEM,validateControl,controlState,controlRouter,controlTint,validatePanel,panelParent,effectiveClip,visiblePanelBounds,scrollPanel} from './runtime-ui.mjs';
 const insets={left:12,right:12,bottom:12,top:12};
 const layout={size:{x:480,y:360},mode:'anchor',anchor:{x:1,y:1},stretch:[false,false],margin:{x:15,y:15},gap:8,columns:2,resize_parent:false};
 test('nine patch preserves border UV and area, collapsed center has no negative quads',()=>{
@@ -82,4 +82,21 @@ test('control packet rejects foreign owners, duplicates, animation, Render Objec
  for(const edit of [t=>t[0].uiV1.controls.push({target:'sprite',control:base}),t=>t[0].uiV1.controls[0].target='foreign',t=>t[0].renderObjectsV2=[],t=>t[3]._euler.z=1]){
    const t=structuredClone(table);edit(t);assert.throws(()=>validateUi(t),/Managed UI/);
  }
+});
+
+test('nested Panel metadata and clipping validate exact hierarchy and wheel offset',()=>{
+ const outer={width:160,height:120,content_height:240,offset:0,step:120},inner={width:100,height:100,content_height:100,offset:0,step:40};validatePanel(outer);assert.throws(()=>validatePanel({...outer,offset:121}),/Panel/);
+ const t=spriteTable();t[0].uiV1.groups=[];const tr={_euler:{x:0,y:0,z:0},_lscale:{x:1,y:1,z:1}};
+ t[1]._children=[{__id__:2},{__id__:7}];t[3]._parent={__id__:8};t[3]._children=[];
+ t.push({__type__:'cc.Node',_id:'outer',_active:true,_parent:{__id__:1},_children:[{__id__:8}],_components:[],...tr},{__type__:'cc.Node',_id:'inner',_active:true,_parent:{__id__:7},_children:[{__id__:3}],_components:[],...tr});
+ t[0].uiV1.panels=[{target:'outer',panel:outer},{target:'inner',panel:inner}];validateUi(t);assert.equal(panelParent(t,3),true);
+ const copy=structuredClone(t);copy[8]._parent={__id__:8};assert.throws(()=>validateUi(copy),/Panel|Sprite/);
+ const a={uuid:'outer',worldPosition:{x:0,y:0}},b={uuid:'inner',worldPosition:{x:0,y:-100},parent:a,position:{x:0,y:-100,z:0},setPosition(x,y,z){this.worldPosition={x,y};this.position={x,y,z};}};
+ const leaf={parent:b,get worldPosition(){return b.worldPosition;}};
+ const states=new Map([['outer',{node:a,spec:outer,offset:0,children:[{node:b,xyz:[0,-100,0]}]}],['inner',{node:b,spec:inner,offset:0,children:[]}]]);
+ assert.deepEqual(effectiveClip(leaf,{width:160,height:60,anchorX:.5,anchorY:.5},null,states),{x:0,y:0,w:0,h:0});
+ assert.ok(scrollPanel(states.get('outer'),1));assert.equal(states.get('outer').offset,120);
+ assert.deepEqual(effectiveClip(leaf,{width:160,height:60,anchorX:.5,anchorY:.5},null,states),{x:.1875,y:0,w:.625,h:1});
+ assert.deepEqual(visiblePanelBounds(states.get('inner'),states),{x0:-50,y0:-30,x1:50,y1:60});
+ assert.equal(scrollPanel(states.get('outer'),1),false);assert.ok(scrollPanel(states.get('outer'),-1));assert.equal(states.get('outer').offset,0);
 });

@@ -10,11 +10,11 @@ export function validateInsets(i,w,h){
 }
 export function validateUi(table){
     const p=table[0]?.uiV1;if(p===undefined)return null;
-    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
+    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls','panels'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
     const nodes=new Map(),used=new Set(),slices=new Map(),animated=new Set(table[0].animationV1?.clips.flatMap(c=>c.tracks.map(t=>t.target))??[]);
     for(const n of table){if(n?.__type__==='cc.Node'&&typeof n._id==='string'){require(!nodes.has(n._id),'duplicate UUID');nodes.set(n._id,n);}}
-    const sprite=(id)=>{const n=nodes.get(id);require(n?._parent?.__id__===1&&n._active&&table[1]._children.some(r=>table[r.__id__]===n),'root Sprite target');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
-    if(p.groups.length||p.controls?.length){
+    const sprite=(id)=>{const n=nodes.get(id);require(n?._active&&panelParent(table,table.indexOf(n)),'Sprite target must be root or explicit Panel child');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
+    if(p.groups.length||p.controls?.length||p.panels?.length){
         const camera=table.find(c=>c?.__type__==='cc.Camera'),owner=table[camera?.node?.__id__];
         require(camera?._projection===0&&owner?._parent?.__id__===1&&unit(owner),'responsive orthographic Camera');
     }
@@ -46,7 +46,36 @@ export function validateUi(table){
             validateControl(row.control);
         }
     }
+    if(Object.hasOwn(p,'panels')){
+        require(Array.isArray(p.panels)&&p.panels.length<=32,'panel budget');
+        if(p.panels.length)require(!Object.hasOwn(table[0],'renderObjectsV1')&&!Object.hasOwn(table[0],'renderObjectsV2'),'panels require base Sprite pass');
+        const seen=new Set(),panelIds=new Set(p.panels.map(row=>row?.target));
+        for(const row of p.panels){
+            require(exact(row,['target','panel'])&&!seen.has(row.target),'duplicate Panel');seen.add(row.target);validatePanel(row.panel);
+            const n=nodes.get(row.target);
+            require(n?._active&&unit(n)&&Array.isArray(n._components)&&!n._components.length&&Array.isArray(n._children)&&panelParent(table,table.indexOf(n))&&!animated.has(row.target),'Panel owner');
+            const childIds=new Set();
+            for(const ref of n._children){
+                const c=table[ref?.__id__];require(c?.__type__==='cc.Node'&&c._active&&unit(c)&&typeof c._id==='string'&&!childIds.has(c._id)&&!animated.has(c._id)&&c._parent?.__id__===table.indexOf(n),'Panel child');childIds.add(c._id);
+                if(!panelIds.has(c._id)){sprite(c._id);require((c._children??[]).length===0,'Panel Sprite leaf');}
+            }
+        }
+    }
     return p;
+}
+export function panelParent(table,id){
+    if(id<2)return false;
+    const rows=table[0]?.uiV1?.panels;
+    const ids=new Set(Array.isArray(rows)?rows.map(r=>r?.target):[]);
+    const seen=new Set();
+    for(let depth=0;depth<=8;depth++){
+        if(seen.has(id))return false;seen.add(id);
+        const n=table[id],p=n?._parent?.__id__,parent=table[p];
+        if(!Number.isInteger(p)||Object.keys(n._parent).length!==1||!Array.isArray(parent?._children)||parent._children.filter(r=>r?.__id__===id).length!==1||!parent._children.some(r=>r?.__id__===id&&Object.keys(r).length===1))return false;
+        if(p===1)return true;
+        if(!ids.has(parent._id)||!parent._active)return false;
+        id=p;
+    }return false;
 }
 export function sliceFor(table,owner){return table[0].uiV1?.slices.find(row=>row.target===owner._id)?.insets;}
 export function validateTextureSlices(table,textures){
@@ -207,9 +236,9 @@ export function controlRouter(states,project,emit){
         snapshot(){sync();return ordered.map(s=>({target:s.target,kind:s.control.kind,enabled:s.enabled,focused:s.focused,pressed:s.pressed,checked:s.checked,value:s.value,activations:s.activations}));}
     };
 }
-export function installControls(cc,scene,camera,states){
+export function installControls(cc,scene,camera,states,panels=new Map()){
     if(!states.size)return ()=>{};
-    for(const [id,state] of states){const owner=scene.children[state.child];require(owner?.uuid===id,'control owner identity');state.owner=owner;state.ui=owner.getComponent(cc.UITransform);require(state.ui,'control UITransform');state.target=id;}
+    for(const [id,state] of states){const owner=nativeNodes(scene).get(id);require(owner?.uuid===id,'control owner identity');state.owner=owner;state.ui=owner.getComponent(cc.UITransform);require(state.ui,'control UITransform');state.target=id;}
     const canvas=cc.director.root.device.gl.canvas;
     const point=e=>{const l=e.getLocation(),r=canvas.getBoundingClientRect(),dpr=cc.screen.devicePixelRatio;return {x:l.x*camera.camera.width/(r.width*dpr),y:l.y*camera.camera.height/(r.height*dpr)};};
     const project=s=>{
@@ -219,7 +248,7 @@ export function installControls(cc,scene,camera,states){
             const b=camera.worldToScreen(new cc.Vec3(p.x+(r.x+r.w-ui.anchorX)*ui.width,p.y+(r.y+r.h-ui.anchorY)*ui.height,p.z));
             const q={x0:Math.min(a.x,b.x),y0:Math.min(a.y,b.y),x1:Math.max(a.x,b.x),y1:Math.max(a.y,b.y)};
             if(!Object.values(q).every(Number.isFinite)||q.x0>=q.x1||q.y0>=q.y1)return null;return q;};
-        const full=rect({x:0,y:0,w:1,h:1}),clipped=rect(s.clip??{x:0,y:0,w:1,h:1});
+        const full=rect({x:0,y:0,w:1,h:1}),clipped=rect(effectiveClip(s.owner,s.ui,s.clip,panels)??{x:0,y:0,w:1,h:1});
         if(!full||!clipped)return null;
         const clip={x0:Math.max(0,clipped.x0),y0:Math.max(0,clipped.y0),x1:Math.min(camera.camera.width,clipped.x1),y1:Math.min(camera.camera.height,clipped.y1)};
         return clip.x0<clip.x1&&clip.y0<clip.y1?{full,clip}:null;
@@ -239,4 +268,70 @@ export function installControls(cc,scene,camera,states){
         cc.director.registerSystem(CONTROL_SYSTEM,system,92);router.sync();
     }catch(error){for(const off of listeners)off();globalThis.removeEventListener('blur',router.cancel);throw error;}
     return ()=>{router.cancel();for(const off of listeners)off();globalThis.removeEventListener('blur',router.cancel);cc.director.unregisterSystem(system);};
+}
+
+// Nested native Node panels; clipping is geometric, never a shared GL scissor.
+export const PANEL_SYSTEM='managed-editor-panels-v1';
+export function validatePanel(p){
+    require(exact(p,['width','height','content_height','offset','step'])&&num(p.width,1,4096)&&num(p.height,1,4096)&&num(p.content_height,p.height,8192)&&num(p.offset,0,p.content_height-p.height)&&num(p.step,1,1024),'invalid Panel dimensions');
+}
+export function nativeNodes(scene){
+    const result=new Map(),stack=[scene];let visited=0;
+    while(stack.length){const node=stack.pop();require(++visited<=1024,'native UI hierarchy budget');if(typeof node.uuid==='string'){require(!result.has(node.uuid),'duplicate native UI identity');result.set(node.uuid,node);}for(let i=node.children.length-1;i>=0;i--)stack.push(node.children[i]);}
+    return result;
+}
+export function panelBounds(state){
+    const p=state.node.worldPosition,{width,height}=state.spec;
+    return {x0:p.x-width/2,y0:p.y-height/2,x1:p.x+width/2,y1:p.y+height/2};
+}
+export function intersectRect(a,b){return {x0:Math.max(a.x0,b.x0),y0:Math.max(a.y0,b.y0),x1:Math.min(a.x1,b.x1),y1:Math.min(a.y1,b.y1)};}
+const positiveRect=r=>r.x1>r.x0&&r.y1>r.y0;
+export function visiblePanelBounds(state,panels){
+    let r=panelBounds(state);
+    for(let p=state.node.parent;p&&panels.has(p.uuid);p=p.parent)r=intersectRect(r,panelBounds(panels.get(p.uuid)));
+    return positiveRect(r)?r:null;
+}
+export function effectiveClip(owner,ui,clip,panels){
+    if(!panels.has(owner.parent?.uuid))return clip;
+    const pos=owner.worldPosition,x=pos.x-ui.anchorX*ui.width,y=pos.y-ui.anchorY*ui.height;
+    const local=clip??{x:0,y:0,w:1,h:1};
+    let bounds={x0:x+local.x*ui.width,y0:y+local.y*ui.height,x1:x+(local.x+local.w)*ui.width,y1:y+(local.y+local.h)*ui.height};
+    for(let p=owner.parent;p&&panels.has(p.uuid);p=p.parent)bounds=intersectRect(bounds,panelBounds(panels.get(p.uuid)));
+    if(!positiveRect(bounds))return {x:0,y:0,w:0,h:0};
+    return {x:(bounds.x0-x)/ui.width,y:(bounds.y0-y)/ui.height,w:(bounds.x1-bounds.x0)/ui.width,h:(bounds.y1-bounds.y0)/ui.height};
+}
+export function scrollPanel(state,delta){
+    if(!Number.isFinite(delta)||delta===0)return false;
+    const next=clamp(state.offset+Math.sign(delta)*state.spec.step,0,state.spec.content_height-state.spec.height);
+    if(next===state.offset)return false;state.offset=next;
+    for(const {node,xyz} of state.children)node.setPosition(xyz[0],xyz[1]+state.offset,xyz[2]);return true;
+}
+export function installPanels(cc,scene,camera,panels){
+    if(!panels.size)return ()=>{};
+    const index=nativeNodes(scene),locked=new Set();
+    for(const [id,state] of panels){
+        state.node=index.get(id);require(state.node,'native Panel UUID missing');state.offset=state.spec.offset;
+        state.children=state.node.children.map(node=>({node,xyz:[node.position.x,node.position.y,node.position.z]}));
+        locked.add(id);for(const {node,xyz} of state.children){locked.add(node.uuid);node.setPosition(xyz[0],xyz[1]+state.offset,xyz[2]);}
+        let depth=0;for(let p=state.node.parent;p;p=p.parent)depth++;state.depth=depth;
+    }
+    const system=new cc.System();system.targetIds=locked;system.snapshot=()=>[...panels].map(([target,s])=>({target,offset:s.offset,maximum:s.spec.content_height-s.spec.height}));
+    require(!cc.director.getSystem(PANEL_SYSTEM),'duplicate Panel system');
+    const canvas=cc.director.root.device.gl.canvas;
+    const order=new Map([...index.keys()].map((id,i)=>[id,i]));
+    const ordered=[...panels.values()].sort((a,b)=>b.depth-a.depth||order.get(b.node.uuid)-order.get(a.node.uuid));
+    const wheel=e=>{
+        if(cc.director.getScene()!==scene||cc.game.isPaused())return;
+        const l=e.getLocation(),r=canvas.getBoundingClientRect(),dpr=cc.screen.devicePixelRatio;
+        const point={x:l.x*camera.camera.width/(r.width*dpr),y:l.y*camera.camera.height/(r.height*dpr)};
+        for(const s of ordered){
+            if(!s.node.activeInHierarchy)continue;
+            const b=visiblePanelBounds(s,panels);if(!b)continue;
+            const a=camera.worldToScreen(new cc.Vec3(b.x0,b.y0,s.node.worldPosition.z)),z=camera.worldToScreen(new cc.Vec3(b.x1,b.y1,s.node.worldPosition.z));
+            const rect={x0:Math.min(a.x,z.x),y0:Math.min(a.y,z.y),x1:Math.max(a.x,z.x),y1:Math.max(a.y,z.y)};
+            if(inside(point,rect)&&scrollPanel(s,-e.getScrollY())){cc.director.getSystem(CONTROL_SYSTEM)?.cancel();break;}
+        }
+    };
+    cc.input.on(cc.Input.EventType.MOUSE_WHEEL,wheel);try{cc.director.registerSystem(PANEL_SYSTEM,system,89);}catch(error){cc.input.off(cc.Input.EventType.MOUSE_WHEEL,wheel);throw error;}
+    return ()=>{cc.input.off(cc.Input.EventType.MOUSE_WHEEL,wheel);cc.director.unregisterSystem(system);};
 }

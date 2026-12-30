@@ -15,6 +15,7 @@ function valid(event) {
     case 'reset': return count === 1;
     case 'pilot': return count === 2 && typeof event.enabled === 'boolean';
     case 'key': return count === 3 && keys.has(event.code) && typeof event.down === 'boolean';
+    case 'wheel': return count===4 && coordinate(event.x) && coordinate(event.y) && Number.isInteger(event.delta) && event.delta!==0 && Math.abs(event.delta)<=1200;
     case 'move': return count === 3 && coordinate(event.x) && coordinate(event.y);
     case 'button': return count === 4 && coordinate(event.x) && coordinate(event.y) && typeof event.down === 'boolean';
     default: return false;
@@ -75,7 +76,7 @@ export class EditorInput {
                 : packet.events.every(valid)), 'Invalid Camera input batch');
         if(discard){assert.ok(!this.#scene,'Scene input cannot be discarded as Game');await this.release();this.#sequence++;await unlink(this.#slot);return true;}
         let bounds;
-        if (packet.events.some(event => event.type === 'move' || event.type === 'button')) {
+        if (packet.events.some(event => event.type === 'move' || event.type === 'button' || event.type === 'wheel')) {
             bounds = await this.#transport.bounds();
             assert.ok(bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
                 && bounds.x >= 0 && bounds.y >= 0 && bounds.width >= 1 && bounds.height >= 1
@@ -97,7 +98,8 @@ export class EditorInput {
                     x: bounds.x + event.x * (bounds.width - 1) / 65535,
                     y: bounds.y + event.y * (bounds.height - 1) / 65535,
                 };
-                await this.#mouse(event.down);
+                if(event.type==="wheel")await this.#transport.mouse({...this.#point,type:"mouseWheel",deltaX:0,deltaY:event.delta,button:"none",buttons:this.#pressed?1:0});
+                else await this.#mouse(event.down);
             }
         }
         this.#sequence++;

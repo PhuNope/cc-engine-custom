@@ -244,3 +244,15 @@ test('failed compile and link are cleaned up and never returned by the cache', (
     assert.equal(lease.program.id, 3);
     lease.release();
 });
+
+test('native stage validates nested Panel Sprite through exact parent backlinks',()=>{
+    const t=scene(),leaf=t[12],panelId='0999aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const unit={_euler:{__type__:'cc.Vec3',x:0,y:0,z:0},_lscale:{__type__:'cc.Vec3',x:1,y:1,z:1}};
+    Object.assign(leaf,unit,{_id:'1999aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',_parent:ref(15),_children:[]});
+    t[1]._children=t[1]._children.filter(r=>r.__id__!==12);t[1]._children.push(ref(15));
+    t.push({__type__:'cc.Node',_active:true,_id:panelId,_parent:ref(1),_children:[ref(12)],_components:[],...unit});
+    t[0].uiV1={version:1,groups:[],slices:[],panels:[{target:panelId,panel:{width:80,height:80,content_height:160,offset:0,step:40}}]};
+    assert.equal(validateScene(bytes(t),SPRITE_PROFILE),uuid);
+    const bad=structuredClone(t);bad[15]._children=[];assert.throws(()=>validateScene(bytes(bad),SPRITE_PROFILE));
+    const foreign=structuredClone(t);delete foreign[0].uiV1;assert.throws(()=>validateScene(bytes(foreign),SPRITE_PROFILE));
+});

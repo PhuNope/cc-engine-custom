@@ -19,7 +19,10 @@ export function sortingKey(sort) {
 
 export function spriteLayout(table) {
     const draws = [];
-    table[1]._children.forEach((ref, child) => {
+    const panels=new Set((table[0].uiV1?.panels??[]).map(row=>row.target));
+    const entries=[],seen=new Set();const walk=(refs,depth=0)=>{if(depth>8)throw Error("Sprite Panel depth");for(const ref of refs){if(seen.has(ref.__id__)||entries.length>=1024)throw Error("Sprite hierarchy budget");seen.add(ref.__id__);entries.push(ref);const node=table[ref.__id__];if(panels.has(node?._id))walk(node._children??[],depth+1);}};
+    walk(table[1]._children);
+    entries.forEach((ref, child) => {
         const owner = table[ref.__id__];
         const components = (owner._components ?? []).map(link => table[link.__id__]);
         const record = components.find(c => c.__type__ === 'cc.Sprite');
