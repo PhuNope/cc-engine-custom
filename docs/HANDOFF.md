@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-30 · GD9 · Editor script language tools
+
+Editor adds bounded draft-based script workspace, pinned TypeScript 5.8.3 language service and actual standalone source-map Node Inspector debugger. The managed static Camera V2 game host still does not load arbitrary project modules: Cocos component source breakpoints depend on M5 module/runtime integration and composed maps. No Engine API/runtime behavior or arbitrary script execution changed here. Keep existing paired Windows GD8 and all Camera/Scene3D gates, pinned to the exact GD9 Editor commit.
+
+
 ## 2026-12-30 · GD8 · Full managed Game Debug
 
 GD7d Windows ZIP 563 Rust passed. New explicit GameDebug mode on private contained generic Camera; exact session command/report and independent heartbeat, true native Pause/Resume and exact paused Director.tick(1/60) with real after-render frame, input release/discard. Remote native tree UUID, local fields/component names, guarded typed paused edits, frame breakpoint and real CPU/GFX/optional GPU timer metrics, actual bounded command trace/errors. Editor F5/F6/F8, startup source, read-only remote tree/Inspector plus explicit diff Apply to authored scene (one Undo, no automatic Save), Profiler. Game Camera/Scene3D legacy modes unchanged. Full phase source before tests; independent actual Windows debug qualification pending. Next GD9.
