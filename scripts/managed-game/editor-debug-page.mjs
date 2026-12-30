@@ -65,8 +65,8 @@ export function installDebugPage(cc,authoredIds){
     const nodeId=n=>{if(authored.has(n))return n.uuid;if(!runtimeIds.has(n))runtimeIds.set(n,'remote:'+nextId++);return runtimeIds.get(n);};
     const nativeValue=(n,f)=>f==='active'?n.active:vec(f==='position'?n.position:f==='rotation'?n.eulerAngles:n.scale);
     const mapNodes=()=>{const rows=[],map=new Map(),critical=new Set([scene]);
-        const animated=director.getSystem('managed-editor-animation-v1')?.targetIds;const responsive=director.getSystem('managed-editor-ui-v1')?.targetIds;const controls=director.getSystem('managed-editor-controls-v1')?.targetIds;const panels=director.getSystem('managed-editor-panels-v1')?.targetIds;const texts=director.getSystem('managed-editor-text-v1')?.targetIds;
-        walk(director.getScene(),n=>{if(animated?.has(n.uuid)||responsive?.has(n.uuid)||controls?.has(n.uuid)||panels?.has(n.uuid)||texts?.has(n.uuid))critical.add(n);if(n.getComponent(cc.Camera))for(let p=n;p;p=p.parent)critical.add(p);});
+        const animated=director.getSystem('managed-editor-animation-v1')?.targetIds;const responsive=director.getSystem('managed-editor-ui-v1')?.targetIds;const controls=director.getSystem('managed-editor-controls-v1')?.targetIds;const panels=director.getSystem('managed-editor-panels-v1')?.targetIds;const texts=director.getSystem('managed-editor-text-v1')?.targetIds;const particles=director.getSystem("managed-editor-particles-v1")?.targetIds;
+        walk(director.getScene(),n=>{if(animated?.has(n.uuid)||responsive?.has(n.uuid)||controls?.has(n.uuid)||panels?.has(n.uuid)||texts?.has(n.uuid)||particles?.has(n.uuid))critical.add(n);if(n.getComponent(cc.Camera))for(let p=n;p;p=p.parent)critical.add(p);});
         walk(director.getScene(),(n,parent)=>{
             const id=nodeId(n);if(map.has(id)||typeof id!=='string'||id.length>128||n.components.length>32)throw Error('Remote node identity or component budget');
             map.set(id,n);
@@ -75,7 +75,7 @@ export function installDebugPage(cc,authoredIds){
         });
         return {rows,map,critical};
     };
-    const snapshot=()=>{readGpu();const rows=mapNodes().rows;return {paused:cc.game.isPaused(),frame:director.getTotalFrames(),breakpoint,break_hit:breakHit,nodes:rows,metrics:{...metrics,gpu_ms:gpuMs},errors:errors.slice(),controls:director.getSystem("managed-editor-controls-v1")?.snapshot()??[],panels:director.getSystem("managed-editor-panels-v1")?.snapshot()??[],texts:director.getSystem("managed-editor-text-v1")?.snapshot()??[],language:director.getSystem("managed-editor-text-v1")?.locale()??null};};
+    const snapshot=()=>{readGpu();const rows=mapNodes().rows;return {paused:cc.game.isPaused(),frame:director.getTotalFrames(),breakpoint,break_hit:breakHit,nodes:rows,metrics:{...metrics,gpu_ms:gpuMs},errors:errors.slice(),controls:director.getSystem("managed-editor-controls-v1")?.snapshot()??[],panels:director.getSystem("managed-editor-panels-v1")?.snapshot()??[],texts:director.getSystem("managed-editor-text-v1")?.snapshot()??[],language:director.getSystem("managed-editor-text-v1")?.locale()??null,particles:director.getSystem("managed-editor-particles-v1")?.snapshot()??[],rendering:director.getSystem("managed-editor-rendering-v1")?.snapshot()??null};};
     const apply=op=>{
         const before=director.getTotalFrames();
         if(op.type==='pause'){if(paused)return {ok:false,message:'already paused'};cc.game.pause();paused=true;lastBegin=null;}

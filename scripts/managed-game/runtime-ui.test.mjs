@@ -134,3 +134,14 @@ test('native text adapter locale, bounded input composition, submit and disposal
    system.cancel();assert.equal(system.canReceive(),false);dispose();assert.equal(destroyed,2);assert.equal(hidden.removed,true);assert.equal(handlers.size,0);assert.equal(system,null);
  }finally{globalThis.document=old;}
 });
+
+test('GD12 CPU emitter deterministic fixed steps and bounded pool / curves',async()=>{
+    const {emitterState,advanceEmitter,particlePatches,validateEmitter}=await import('./runtime-ui.mjs');
+    const spec={seed:12,capacity:4,rate:120,burst:4,lifetime:1,looped:true,radius:5,direction:90,spread:40,speed_min:2,speed_max:20,gravity:-10,size_start:20,size_end:0,color_start:{r:255,g:0,b:0,a:255},color_end:{r:0,g:0,b:255,a:0}};
+    const a=emitterState(spec),b=emitterState(spec);assert.deepEqual(a,b);assert.equal(a.particles.length,4);
+    for(let i=0;i<12;i++)advanceEmitter(a,1/60);advanceEmitter(b,0.2);
+    assert.equal(a.steps,b.steps);assert.deepEqual(a.particles,b.particles);assert.equal(a.particles.length,4);assert.ok(a.dropped>0);
+    const quads=particlePatches(a);assert.equal(quads.length,4);assert.ok(quads.every(p=>p.geometry[0]<20&&p.tint[3]<1));
+    assert.throws(()=>validateEmitter({...spec,capacity:65}),/Particle recipe/);
+    const once=emitterState({...spec,looped:false});for(let i=0;i<60;i++)advanceEmitter(once,1/60);assert.equal(once.particles.length,0);assert.equal(once.emitted,4);
+});

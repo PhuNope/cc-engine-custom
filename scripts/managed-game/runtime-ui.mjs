@@ -10,7 +10,7 @@ export function validateInsets(i,w,h){
 }
 export function validateUi(table){
     const p=table[0]?.uiV1;if(p===undefined)return null;
-    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls','panels','texts','language','locale_switches'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
+    require(exact(p,['version','groups','slices',...['flipbooks','clips','controls','panels','texts','language','locale_switches','particles'].filter(k=>Object.hasOwn(p,k))])&&p.version===1&&Array.isArray(p.groups)&&p.groups.length<=32&&Array.isArray(p.slices)&&p.slices.length<=64,'schema/budget');
     const nodes=new Map(),used=new Set(),slices=new Map(),animated=new Set(table[0].animationV1?.clips.flatMap(c=>c.tracks.map(t=>t.target))??[]);
     for(const n of table){if(n?.__type__==='cc.Node'&&typeof n._id==='string'){require(!nodes.has(n._id),'duplicate UUID');nodes.set(n._id,n);}}
     const sprite=(id)=>{const n=nodes.get(id);require(n?._active&&panelParent(table,table.indexOf(n)),'Sprite target must be root or explicit Panel child');const c=n._components.map(r=>table[r.__id__]);const s=c.find(c=>c.__type__==='cc.Sprite'),ui=c.find(c=>c.__type__==='cc.UITransform');require(s&&ui,'missing Sprite/UITransform');return {n,s,ui};};
@@ -76,6 +76,14 @@ export function validateUi(table){
     for(const row of switches){
         require(exact(row,['target','language'])&&!switchIds.has(row.target)&&validLanguage(row.language)&&controlMap.get(row.target)?.kind==='button'&&[...textMap.values()].some(t=>Object.hasOwn(t.translations,row.language)),'locale switch');switchIds.add(row.target);
     }
+    const emitters=p.particles??[];require(Array.isArray(emitters)&&emitters.length<=8,'particle budget');
+    const emitterIds=new Set();let capacity=0;
+    for(const row of emitters){
+        require(exact(row,['target','emitter'])&&!emitterIds.has(row.target),'duplicate Particle emitter');emitterIds.add(row.target);
+        const {n,s}=sprite(row.target);require(n._parent?.__id__===1&&s._type===0&&!used.has(row.target)&&!slices.has(row.target)&&!controlMap.has(row.target)&&!textMap.has(row.target)&&!(p.flipbooks??[]).some(a=>a.target===row.target)&&!(p.clips??[]).some(a=>a.target===row.target),'Particle carrier needs independent root SIMPLE Sprite');
+        validateEmitter(row.emitter);capacity+=row.emitter.capacity;
+    }
+    require(capacity<=256,'aggregate Particle capacity');
     return p;
 }
 export function panelParent(table,id){
@@ -452,4 +460,59 @@ export function installTexts(cc,scene,states,initialLanguage,switches){
     const dispose=()=>{cancel();for(const off of listeners)off();input?.remove();for(const s of states.values())s.texture?.destroy();};
     try{system.update();cc.director.registerSystem(TEXT_SYSTEM,system,93);}catch(error){dispose();throw error;}
     return ()=>{dispose();cc.director.unregisterSystem(system);};
+}
+
+// CPU emitter state is isolated from authored Node/Scene data. Each fixed step
+// consumes only the native Director's dt; rendering never advances simulation.
+export const PARTICLE_SYSTEM='managed-editor-particles-v1';
+const emitterKeys=['seed','capacity','rate','burst','lifetime','looped','radius','direction','spread','speed_min','speed_max','gravity','size_start','size_end','color_start','color_end'];
+const rgba=c=>exact(c,['r','g','b','a'])&&Object.values(c).every(v=>Number.isInteger(v)&&num(v,0,255));
+export function validateEmitter(p){
+    require(exact(p,emitterKeys)&&Number.isInteger(p.seed)&&num(p.seed,0,0xffffffff)&&Number.isInteger(p.capacity)&&num(p.capacity,1,64)&&Number.isInteger(p.burst)&&num(p.burst,0,p.capacity)&&num(p.rate,0,120)&&num(p.lifetime,.1,10)&&typeof p.looped==='boolean'&&num(p.radius,0,500)&&num(p.direction,-360,360)&&num(p.spread,0,360)&&num(p.speed_min,0,500)&&num(p.speed_max,p.speed_min,500)&&num(p.gravity,-500,500)&&num(p.size_start,.1,256)&&num(p.size_end,0,256)&&rgba(p.color_start)&&rgba(p.color_end),'invalid CPU Particle recipe');
+}
+export function emitterState(spec){
+    validateEmitter(spec);
+    const s={spec,particles:[],rng:spec.seed>>>0,carry:0,rateCarry:0,emitted:0,dropped:0,steps:0};
+    spawn(s,spec.burst);return s;
+}
+function rand(s){s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0;return s.rng/4294967296;}
+function spawn(s,n){
+    const p=s.spec;
+    for(let i=0;i<n;i++){
+        if(s.particles.length>=p.capacity){s.dropped=Math.min(Number.MAX_SAFE_INTEGER,s.dropped+1);continue;}
+        const angle=(p.direction+(rand(s)-.5)*p.spread)*Math.PI/180;
+        const speed=p.speed_min+rand(s)*(p.speed_max-p.speed_min);
+        const disk=rand(s)*Math.PI*2,radius=Math.sqrt(rand(s))*p.radius;
+        s.particles.push({x:Math.cos(disk)*radius,y:Math.sin(disk)*radius,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,age:0});
+        s.emitted=Math.min(Number.MAX_SAFE_INTEGER,s.emitted+1);
+    }
+}
+export function advanceEmitter(s,dt){
+    if(!Number.isFinite(dt)||dt<0)return;
+    const step=1/60,p=s.spec;
+    s.carry+=Math.min(dt,.25);
+    for(let i=0;i<16&&s.carry+1e-10>=step;i++){
+        s.carry=Math.max(0,s.carry-step);s.steps=Math.min(Number.MAX_SAFE_INTEGER,s.steps+1);
+        for(const particle of s.particles){particle.age+=step;particle.vy+=p.gravity*step;particle.x+=particle.vx*step;particle.y+=particle.vy*step;}
+        s.particles=s.particles.filter(b=>b.age+1e-10<p.lifetime);
+        if(p.looped){s.rateCarry+=p.rate*step;const n=Math.floor(s.rateCarry+1e-10);s.rateCarry=Math.max(0,s.rateCarry-n);spawn(s,n);}
+    }
+}
+export function particlePatches(s){
+    const p=s.spec;
+    return s.particles.map(b=>{
+        const t=Math.min(1,b.age/p.lifetime),lerp=(a,c)=>a+(c-a)*t,size=lerp(p.size_start,p.size_end);
+        return {geometry:[size,size,b.x-size/2,b.y-size/2],uv:[0,1,1,0],
+            tint:['r','g','b','a'].map(k=>lerp(p.color_start[k],p.color_end[k])/255)};
+    }).filter(b=>b.geometry[0]>0&&b.tint[3]>0);
+}
+export function installParticles(cc,scene,states){
+    if(!states.size)return ()=>{};
+    const nodes=nativeNodes(scene),system=new cc.System();
+    for(const id of states.keys())require(nodes.has(id),'missing native Particle owner');
+    system.targetIds=new Set(states.keys());
+    system.update=dt=>{if(cc.director.getScene()===scene)for(const [id,s] of states)if(nodes.get(id).activeInHierarchy)advanceEmitter(s,dt);};
+    system.snapshot=()=>[...states].map(([target,s])=>({target,alive:s.particles.length,capacity:s.spec.capacity,emitted:s.emitted,dropped:s.dropped,steps:s.steps}));
+    require(!cc.director.getSystem(PARTICLE_SYSTEM),'duplicate particle system');cc.director.registerSystem(PARTICLE_SYSTEM,system,92);
+    return ()=>cc.director.unregisterSystem(system);
 }

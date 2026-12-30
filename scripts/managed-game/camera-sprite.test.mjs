@@ -256,3 +256,12 @@ test('native stage validates nested Panel Sprite through exact parent backlinks'
     const bad=structuredClone(t);bad[15]._children=[];assert.throws(()=>validateScene(bytes(bad),SPRITE_PROFILE));
     const foreign=structuredClone(t);delete foreign[0].uiV1;assert.throws(()=>validateScene(bytes(foreign),SPRITE_PROFILE));
 });
+
+test('GD12 render pass evidence describes actual submitted instanced quads and stencil role',async()=>{
+    const {passReport}=await import('./camera-sprite.mjs');
+    const f={name:'MaskTint',event:'afterTransparent',feature:{filter:8,writer:4,material:3,stencil:1,materialUuid:'11111111-1111-1111-1111-111111111111',passIndex:1}};
+    const writer=passReport(f,'writer',1,5,'submitted'),redraw=passReport(f,'redraw',2,65,'submitted');
+    assert.equal(writer.stencil,'clear-write-bit0');assert.equal(writer.color,'none');assert.equal(writer.override_mode,0);
+    assert.equal(redraw.stencil,'equal-bit0');assert.equal(redraw.depth,'none');assert.equal(redraw.instances,65);assert.equal(redraw.material_pass,1);
+    assert.equal(passReport(f,'skipped',0,0,'disabled').draws,0);
+});
