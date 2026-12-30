@@ -1,5 +1,10 @@
 # Handoff
 
+## 2026-12-30 · GD7c.3 · Native nested mesh bindings
+
+Root meshV1/V2 unchanged; new bounded meshV3 canonical nested child paths, sorted/unique/active parent and backlink validation, shared mesh/material resources, native attachment via verified path. Scene-only scenebindingtransform ordinal points to stage-verified owner (no untrusted path), exact native TRS and affected world bounds before ACK; Game inputs unchanged. Editor full parent affine picking/marquee/fit, inverse parent move, safe Local/World gizmos, descendants rebase. Actual Windows qualification extends prior root pair with nested transformed parent and live edits. GD7c.2 Windows ZIP 555 Rust passed; paired 52671324883 failed prior Perspective Stop/Join Cleanup after actual correct pixels, before root live TRS. Root live and nested live get independent exact Windows gates; no cleanup assertion relaxed.
+
+
 ## 2026-12-30 · GD7c.2 · Live Scene root-mesh TRS
 
 GD7c.1 Windows 552 Rust / 1092 actual pixel picks passed, Engine Linux old frustum wheel remains. Scene-only absolute mesh TRS input validates exact packet, monotonic shared state revision, stage meshV1/V2 child binding, native root/name/active renderer/no Camera and geometry limits, verifies native position/scale/quaternion after actual render; same frame transport. Game modes reject mesh input. Editor draft/cancel and release commit only on exact render ACK, no per-drag rebuild, guarded rebase, marquee triangle clip. Windows qualification pending, next GD7c.3 nested binding/hierarchy.

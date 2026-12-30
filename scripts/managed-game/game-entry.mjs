@@ -43,11 +43,12 @@ async function boot() {
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
     let attach, bindMesh;
-    if (Object.hasOwn(table[0], 'meshV1') || Object.hasOwn(table[0], 'meshV2')) {
+    if (Object.hasOwn(table[0], 'meshV1') || Object.hasOwn(table[0], 'meshV2') || Object.hasOwn(table[0], 'meshV3')) {
         const { validateMesh, attachMesh } = await import('/camera-mesh.mjs');
         const mesh = validateMesh(table);
         delete table[0].meshV1;
         delete table[0].meshV2;
+        delete table[0].meshV3;
         bindMesh = scene => attachMesh(cc, scene, mesh);
     }
     if (sprite) {

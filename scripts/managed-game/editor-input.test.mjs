@@ -126,3 +126,12 @@ test('scene mesh absolute TRS is revision-bound, strict and inaccessible to Game
     const game=new EditorInput(dir,15n,{sceneTransform:()=>assert.fail()});
     await assert.rejects(send([transform],1,game));
 });
+
+test('nested transform accepts only a bounded staged binding ordinal, never a caller path',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'hierarchy-input-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const applied=[];const input=new EditorInput(dir,7n,{sceneTransform:async e=>applied.push(e)},true);
+    const event={type:'scenebindingtransform',revision:1,binding:2,position:[0,1,0],euler:[0,0,0],scale:[1,1,1]};
+    const send=async e=>{await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'7',sequence:1,events:[e]}));return input.poll(async()=>false);};
+    for (const e of [{...event,binding:64},{...event,binding:-1},{...event,path:[1,0]},{...event,binding:'2'}])await assert.rejects(send(e));
+    await send(event);assert.deepEqual(applied,[event]);assert.equal(input.revision,1);
+});

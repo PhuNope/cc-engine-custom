@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ac5611ff2cf81be0eeeb84ac9c0c3f12067570f1
+          ref: cec9b9e3621a739245426860198d894f78870ddb
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -101,6 +101,14 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_separate_camera_both_projections'
+      - name: GD7c.2 root native live mesh TRS and cancel (independent Windows Job)
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_live_root_transform'
+      - name: GD7c.3 nested parent native mesh TRS and picking (independent Windows Job)
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_scene3d_nested_parent_live_transform'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

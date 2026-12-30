@@ -33,8 +33,9 @@ export function validScenePose(event) {
 
 export function validSceneTransform(event) {
     const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
-    return !!event&&typeof event==='object'&&Object.keys(event).length===6&&event.type==='scenetransform'
-        &&Number.isSafeInteger(event.revision)&&event.revision>0&&Number.isInteger(event.child)&&event.child>=0&&event.child<1024
+    return !!event&&typeof event==='object'&&Object.keys(event).length===6&&(event.type==='scenetransform'||event.type==='scenebindingtransform')
+        &&Number.isSafeInteger(event.revision)&&event.revision>0
+        &&(event.type==='scenetransform'?Number.isInteger(event.child)&&event.child>=0&&event.child<1024:Number.isInteger(event.binding)&&event.binding>=0&&event.binding<64)
         &&vec(event.position,1e5)&&vec(event.euler,36000)&&vec(event.scale,1e5)&&event.scale.every(x=>Math.abs(x)>=1e-5);
 }
 

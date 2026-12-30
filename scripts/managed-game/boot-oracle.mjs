@@ -20,7 +20,7 @@ import { stopChromiumChild } from './child-shutdown.mjs';
 import { LinuxQualificationScope } from './linux-qualification-scope.mjs';
 import { artifactIdentity } from './artifact-identity.mjs';
 import { cameraExpectation } from './camera-expectation.mjs';
-import { validateMesh } from './camera-mesh.mjs';
+import { validateMesh,resolveMeshPath } from './camera-mesh.mjs';
 const require = createRequire(import.meta.url);
 const { ChromiumDebugPipe } = require('../physics/physics-debug-chromium-pipe.cjs');
 
@@ -110,9 +110,12 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         // Bind Scene-only transformations to the validated staged root mesh
         // inventory, never to an arbitrary node name/path from an input packet.
         const sceneTable=sceneCamera?JSON.parse(assets.get('/scene.json')):undefined;
-        const sceneOwners=sceneCamera?new Map(validateMesh(sceneTable).map(b=>[b.child,{
-            name:sceneTable[sceneTable[1]._children[b.child].__id__]._name,mesh:b.mesh
-        }])):undefined;
+        const sceneBindings=sceneCamera?validateMesh(sceneTable).map(b=>{
+            const path=b.path??[b.child];
+            const extent=[0,0,0];for(const i of b.mesh.indices)for(let k=0;k<3;k++)extent[k]=Math.max(extent[k],Math.abs(b.mesh.positions[i*3+k]));
+            return {path,name:resolveMeshPath(sceneTable,path)._name,mesh:b.mesh,extent};
+        }):undefined;
+        const sceneOwners=sceneCamera?new Map(sceneBindings.filter(b=>b.path.length===1).map(b=>[b.path[0],b])):undefined;
 
         if (await stopRequested()) return;
         const locate = generic
@@ -329,20 +332,25 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 },
                 sceneTransform: async tr=> {
                     assert.ok(sceneCamera,'Scene transform forbidden on Game target');
-                    const owner=sceneOwners.get(tr.child);
-                    assert.ok(owner&&tr.child!==expected.path[0],'Scene transform target is not an allowlisted mesh owner');
+                    const owner=tr.type==='scenebindingtransform'?sceneBindings[tr.binding]:sceneOwners.get(tr.child);
+                    assert.ok(owner&&!(owner.path.length===1&&owner.path[0]===expected.path[0]),'Scene transform target is not an allowlisted mesh owner');
                     // Derive bounds from the exact staged indexed vertices.
                     const m=owner.mesh;
                     for(const index of m.indices){
                         const p=index*3;
                         assert.ok(Math.hypot(m.positions[p]*tr.scale[0],m.positions[p+1]*tr.scale[1],m.positions[p+2]*tr.scale[2])<=1e5,'Scene transform geometry budget');
                     }
+                    const affected=sceneBindings.filter(b=>owner.path.every((v,i)=>b.path[i]===v)).map(b=>({path:b.path,extent:b.extent}));
                     const command='(async()=>{if(!('+onPage+'))return false;const cc=await import('+
                         JSON.stringify(config.entry)+');const scene=cc.director.getScene();const t='+JSON.stringify(tr)+';'+
-                        'const node=scene?.children[t.child];if(!node||node.parent!==scene||node.name!=='+JSON.stringify(owner.name)+
+                        'const path='+JSON.stringify(owner.path)+';let node=scene;for(const index of path){const child=node?.children[index];if(!child||child.parent!==node||!child.activeInHierarchy)return false;node=child;}if(!node||node.name!=='+JSON.stringify(owner.name)+
                         '||!node.activeInHierarchy||node.getComponent(cc.Camera)||!node.getComponent(cc.MeshRenderer)?.enabledInHierarchy)return false;'+
                         'node.setPosition(...t.position);node.setRotationFromEuler(...t.euler);node.setScale(...t.scale);'+
                         'await new Promise(resolve=>cc.director.once(cc.Director.EVENT_AFTER_RENDER,resolve));'+
+                        'for(const b of '+JSON.stringify(affected)+'){const n=b.path.reduce((p,i)=>p?.children[i],scene);if(!n)return false;'+
+                        'const m=n.worldMatrix,o=cc.Vec3.transformMat4(new cc.Vec3(),new cc.Vec3(),m);'+
+                        'for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1]){const v=cc.Vec3.transformMat4(new cc.Vec3(),new cc.Vec3(x*b.extent[0],y*b.extent[1],z*b.extent[2]),m);'+
+                        'if(![v.x,v.y,v.z].every(Number.isFinite)||Math.max(Math.abs(v.x),Math.abs(v.y),Math.abs(v.z))>2e5||Math.hypot(v.x-o.x,v.y-o.y,v.z-o.z)>2e5)return false;}}'+
                         'const q=cc.Quat.fromEuler(new cc.Quat(),...t.euler),actual=node.rotation;'+
                         'const close=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=1e-5*Math.max(1,Math.abs(b));'+
                         'const p=node.position,s=node.scale;return [p.x,p.y,p.z].every((v,i)=>close(v,t.position[i]))&&'+

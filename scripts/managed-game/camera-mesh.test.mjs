@@ -78,3 +78,22 @@ test('a rejected later renderer rolls back prior attachments and frees resources
     assert.equal(released.length, 3);
     assert.equal(new Set(released).size, 3);
 });
+
+test('hierarchical packet validates backlinks, unique ordered paths and retains shared resource identity',()=>{
+    const base=fixture();const old=base[0].meshV2;delete base[0].meshV2;
+    const group={__type__:'cc.Node',_active:true,_components:[],_parent:{__id__:1},_children:[{__id__:3}]};
+    base.push(group);const groupId=base.length-1;
+    base[1]._children[1]={__id__:groupId};base[3]._parent={__id__:groupId};
+    base[0].meshV3={bindings:old.bindings.map(b=>({path:b.child===1?[1,0]:[b.child],mesh:b.mesh,material:b.material})),meshes:old.meshes,materials:old.materials};
+    const bindings=validateMesh(base);assert.deepEqual(bindings.map(b=>b.path),[[0],[1,0],[2]]);
+    for(const mutate of [
+        t=>t[0].meshV3.bindings.reverse(),t=>t[0].meshV3.bindings[1].path=[0],
+        t=>t[0].meshV3.bindings[1].path=[1,1],t=>t[3]._parent={__id__:1},
+        t=>t[groupId]._active=false,t=>t[groupId]._children.push({__id__:3}),
+        t=>t[0].meshV3.bindings[1].path=Array(17).fill(0),t=>t[0].meshV2=old,
+    ]){const t=structuredClone(base);mutate(t);assert.throws(()=>validateMesh(t));}
+    const {cc,children,released}=runtime();const root={children:[children[0],{children:[children[1]]},children[2]]};
+    attachMesh(cc,root,bindings);assert.equal(children[0].renderer.mesh,children[1].renderer.mesh);
+    children[1].emit('destroy');children[2].emit('destroy');children[0].emit('destroy');
+    assert.equal(released.length,3);
+});

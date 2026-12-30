@@ -154,3 +154,15 @@ test('mesh binding is closed, bounded and owned by one visible root child', asyn
         assert.throws(() => validate(table), /managed|mesh|Material/);
     }
 });
+
+test('camera stage accepts canonical nested mesh table and rejects inactive parent',async()=>{
+    const table=JSON.parse(await readFile(new URL('./fixtures/camera.scene.json',import.meta.url)));
+    const child=table[1]._children[0].__id__;const groupId=table.length;
+    const group=structuredClone(table[child]);group._name='Group';group._id='group-fixture';group._children=[{__id__:child}];group._components=[];
+    table.push(group);table[1]._children[0]={__id__:groupId};table[child]._parent={__id__:groupId};
+    const mesh={uuid:'a0000000-0000-0000-0000-000000000001',positions:[0,0,0,1,0,0,0,1,0],indices:[0,1,2],colors:Array(9).fill(255)};
+    const material={uuid:'b0000000-0000-0000-0000-000000000002',tint:[120,255,255]};
+    table[0].meshV3={bindings:[{path:[0,0],mesh:mesh.uuid,material:material.uuid}],meshes:[mesh],materials:[material]};
+    validateScene(Buffer.from(JSON.stringify(table)),CAMERA_PROFILE);
+    group._active=false;assert.throws(()=>validateScene(Buffer.from(JSON.stringify(table)),CAMERA_PROFILE),/mesh hierarchy/);
+});

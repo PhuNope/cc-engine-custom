@@ -19,6 +19,24 @@ function validateOwner(table, child) {
     }
 }
 
+// V3 paths are authored native table child slots, never node names or
+// external UUID hops. The returned owner record is also used by the live host.
+export function resolveMeshPath(table,path){
+    if(!Array.isArray(path)||!path.length||path.length>16||!path.every(i=>Number.isInteger(i)&&i>=0&&i<1024))throw Error('Invalid managed mesh path');
+    let id=1;const seen=new Set([id]);
+    for(const index of path){
+        const refs=table[id]?._children,ref=refs?.[index],node=table[ref?.__id__];
+        if(!Array.isArray(refs)||!exact(ref,['__id__'])||!Number.isInteger(ref.__id__)||seen.has(ref.__id__)||
+            refs.filter(r=>r?.__id__===ref.__id__).length!==1||node?.__type__!=='cc.Node'||node._active!==true||
+            !exact(node._parent,['__id__'])||node._parent.__id__!==id)throw Error('Invalid managed mesh hierarchy');
+        id=ref.__id__;seen.add(id);
+    }
+    const node=table[id],camera=table.find(n=>n?.__type__==='cc.Camera');
+    if(node._layer!==1073741824||!(camera?._visibility&node._layer)||!Array.isArray(node._components)||node._components.length)
+        throw Error('Invalid managed mesh owner');
+    return node;
+}
+function comparePath(a,b){for(let i=0;i<Math.min(a.length,b.length);i++){if(a[i]!==b[i])return a[i]-b[i];}return a.length-b.length;}
 function validateGeometry(mesh) {
     if (!exact(mesh, ['uuid', 'positions', 'indices', 'colors']) || typeof mesh.uuid !== 'string'
         || !uuid.test(mesh.uuid) || !Array.isArray(mesh.positions) || mesh.positions.length % 3
@@ -51,7 +69,24 @@ function inventory(entries, validate) {
 }
 
 export function validateMesh(table) {
-    const { meshV1, meshV2 } = table[0];
+    const { meshV1, meshV2, meshV3 } = table[0];
+    if (['meshV1','meshV2','meshV3'].filter(k=>Object.hasOwn(table[0],k)).length!==1)throw Error('Conflicting managed mesh packets');
+    if(Object.hasOwn(table[0],'meshV3')){
+        if(!exact(meshV3,['bindings','meshes','materials'])||!Array.isArray(meshV3.bindings)||!meshV3.bindings.length||meshV3.bindings.length>64)
+            throw Error('Invalid hierarchical mesh list');
+        const meshes=inventory(meshV3.meshes,validateGeometry),materials=inventory(meshV3.materials,validateMaterial);
+        for(const id of meshes.keys())if(materials.has(id))throw Error('Conflicting mesh asset type');
+        let previous;const used=new Set(),owners=new Set();
+        const result=meshV3.bindings.map(b=>{
+            if(!exact(b,['path','mesh','material'])||!meshes.has(b.mesh)||!materials.has(b.material))throw Error('Invalid hierarchical mesh reference');
+            const owner=resolveMeshPath(table,b.path);
+            if(owners.has(owner)||(previous&&comparePath(previous,b.path)>=0))throw Error('Duplicate or unordered mesh path');
+            previous=b.path;owners.add(owner);used.add(b.mesh).add(b.material);
+            return {path:b.path,mesh:meshes.get(b.mesh),material:materials.get(b.material)};
+        });
+        if(!result.some(b=>b.path.length>1)||used.size!==meshes.size+materials.size)throw Error('Noncanonical hierarchical mesh packet');
+        return result;
+    }
     if (Object.hasOwn(table[0], 'meshV1')) {
         if (Object.hasOwn(table[0], 'meshV2') || !exact(meshV1, ['child', 'mesh', 'material'])) {
             throw Error('Invalid managed mesh binding');
@@ -127,8 +162,8 @@ export function attachMesh(cc, scene, bindings) {
         }
     }
     try {
-        for (const { child, mesh, material } of bindings) {
-            const owner = scene.children[child];
+        for (const { child,path, mesh, material } of bindings) {
+            const owner = path?path.reduce((p,i)=>p?.children?.[i],scene):scene.children[child];
             if (!owner || owner.getComponent(cc.MeshRenderer)) throw Error('Missing or duplicate mesh owner');
             const geometry = acquire(mesh, createGeometry);
             let surface, renderer, disposed = false;

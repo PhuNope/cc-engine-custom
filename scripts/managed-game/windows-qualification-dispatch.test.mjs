@@ -34,3 +34,12 @@ test('GD7a separate Editor camera has exact independent Windows gate',()=>{
     assert.equal(runner.split("'"+name+"'").length,2);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+test('GD7c root live and nested live have independent exact gates even after a cleanup failure',()=>{
+    for(const name of ['actual_scene3d_live_root_transform','actual_scene3d_nested_parent_live_transform']){
+        const exact='presentation::app::managed_game::tests::editor_camera::'+name;
+        assert.equal(workflow.split("-TestName '"+exact+"'").length,2);
+        assert.equal(runner.split("'"+exact+"'").length,2);
+        assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+exact+"',\n",'')),/not allowlisted/);
+    }
+});
