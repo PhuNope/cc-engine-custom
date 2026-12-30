@@ -191,7 +191,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     const out = resolve(assets, 'engine');
     await mkdir(out);
     const result = await compiler({ engine, out, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
-        features: profile === PROFILE ? [...FEATURES] : [...CAMERA_FEATURES], split: false, compress: false, sourceMap: false });
+        features: [...(profile === PROFILE ? FEATURES : CAMERA_FEATURES), ...(table[0].animationV1?.clips.length ? ['animation'] : [])], split: false, compress: false, sourceMap: false });
     check(result && !result.hasCriticalWarns, 'Engine compile critical warnings');
     const inventory = await verifyCompilerOutput(out);
     const url = (name) => {

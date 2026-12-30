@@ -166,3 +166,13 @@ test('camera stage accepts canonical nested mesh table and rejects inactive pare
     validateScene(Buffer.from(JSON.stringify(table)),CAMERA_PROFILE);
     group._active=false;assert.throws(()=>validateScene(Buffer.from(JSON.stringify(table)),CAMERA_PROFILE),/mesh hierarchy/);
 });
+
+test('only animation-bearing scene compiles native animation feature and seals runtime adapter',async t=>{
+    const request=await fixture(t);const table=JSON.parse(scene);
+    table[1]._children=[{__id__:2}];table.push({__type__:'cc.Node',_id:'child',_components:[],_prefab:null});
+    table[0].animationV1={version:1,start:'Move',parameters:{},transitions:[],clips:[{name:'Move',duration:2,looping:true,markers:[],tracks:[{target:'child',property:'position',keys:[{time:0,value:{x:0,y:0,z:0},interpolation:'linear'}]}]}]};
+    const bytes=Buffer.from(JSON.stringify(table));await writeFile(request.scenePath,bytes);
+    await stageGame(request,opts=>{assert.ok(opts.features.includes('animation'));return fakeCompiler(opts);});
+    assert.deepEqual(await readFile(join(request.assets,'scene.json')),bytes);
+    assert.match(await readFile(join(request.assets,'animation.mjs'),'utf8'),/new cc.AnimationClip/);
+});

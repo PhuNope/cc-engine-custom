@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 68838577037a356d875e2602ed5c895ec5018357
+          ref: 4b9afc39efa97615274319d8eb892c2b4fe2ebf6
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs
       - name: Setup Windows host
         id: host_setup
         if: runner.os == 'Windows'
@@ -117,7 +117,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_game_debug_full_pause_step_remote_apply_profiler'
-      - name: GD10 saved animation actual native Director Step
+      - name: GD10B imported native clip actual Director Step
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd10_animation_saved_clip_and_exact_step'

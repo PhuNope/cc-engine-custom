@@ -48,6 +48,27 @@ export function sample(track,t){
     const x=(t-a.time)/(b.time-a.time);
     return lerp(array(a.value),array(b.value),a.interpolation==='step'?0:a.interpolation==='smooth'?x*x*(3-2*x):x);
 }
+// The actual Engine AnimationClip/VectorTrack evaluates the three scalar curves.
+ // The destination is a detached scratch object; the only path is a trusted
+// fixed property, never an authored hierarchy path or script.
+export function nativeSampler(cc,track,duration){
+    assert(typeof cc.AnimationClip==='function'&&typeof cc.animation?.VectorTrack==='function'&&typeof cc.animation?.TrackPath==='function','native animation feature missing');
+    const clip=new cc.AnimationClip();clip.duration=duration;
+    const native=new cc.animation.VectorTrack();native.componentsCount=3;
+    native.path=new cc.animation.TrackPath().toProperty('value');
+    for(const [axis,channel] of native.channels().slice(0,3).entries()){
+        channel.curve.assignSorted(track.keys.map(k=>[k.time,{
+            value:array(k.value)[axis],
+            interpolationMode:k.interpolation==='step'?1:k.interpolation==='smooth'?2:0,
+            leftTangent:0,rightTangent:0,tangentWeightMode:0,easingMethod:0,
+        }]));
+    }
+    clip.addTrack(native);
+    const target={value:new cc.Vec3()};
+    const evaluator=clip.createEvaluator({target});
+    assert(evaluator&&typeof evaluator.evaluate==='function','native evaluator unavailable');
+    return t=>{evaluator.evaluate(t);const result=array(target.value);assert(result.every(num),'invalid native curve sample');return result;};
+}
 export function attachAnimation(cc,scene,packet){
     if(!packet?.clips.length)return;
     const nodes=new Map(),stack=[scene];
@@ -60,9 +81,10 @@ export function attachAnimation(cc,scene,packet){
     }
     let current=clips.get(packet.start),elapsed=0,blend=null;
     const parameters=new Map(Object.entries(packet.parameters));
+    const samplers=new Map(packet.clips.flatMap(c=>c.tracks.map(t=>[t,nativeSampler(cc,t,c.duration)])));
     const marks=(c,a,b)=>{for(const m of c.markers)if(m.time>a&&m.time<=b)scene.emit('editor-animation-event',c.name,m.name,m.time);};
     const time=(c,e)=>c.looping?e%c.duration:Math.min(e,c.duration);
-    const pose=(c,e)=>new Map(c.tracks.map(t=>[t.target+':'+t.property,sample(t,time(c,e))]));
+    const pose=(c,e)=>new Map(c.tracks.map(t=>[t.target+':'+t.property,samplers.get(t)(time(c,e))]));
     const render=()=>{
         const now=pose(current,elapsed);
         for(const [id,{node,property,base}] of slots){
