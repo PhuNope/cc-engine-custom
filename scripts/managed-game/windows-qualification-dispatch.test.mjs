@@ -57,3 +57,10 @@ test('GD8 full native Game Debug qualification has independent exact gate',()=>{
     assert.equal(runner.split("'"+name+"'").length,2);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+test('GD12a real pass comparison has an exact independent Windows gate',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_gd12a_material_pass_preview';
+    assert.equal(workflow.split("-TestName '"+name+"'").length,2);
+    assert.equal(runner.split("'"+name+"'").length,2);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});
