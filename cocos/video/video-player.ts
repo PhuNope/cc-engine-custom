@@ -25,6 +25,7 @@
 import { ccclass, displayOrder, executeInEditMode, help, menu, slide, range, requireComponent, tooltip, type, serializable } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { warn } from '../core/platform';
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
 import { UITransform } from '../2d/framework';
 import { clamp } from '../core/math';
@@ -302,6 +303,8 @@ export class VideoPlayer extends Component {
     @tooltip('i18n:videoplayer.videoPlayerEvent')
     public videoPlayerEvent: ComponentEventHandler[] = [];
 
+    public videoEvent = createBuiltinEvent<[eventType: string]>(this);
+
     /**
      * @en
      * Gets the original video object, generally used for user customization.
@@ -439,43 +442,43 @@ export class VideoPlayer extends Component {
     }
 
     private onMetaLoaded (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.META_LOADED);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.META_LOADED), VideoPlayerEventType.META_LOADED);
         this.node.emit('meta-loaded', this);
     }
 
     private onReadyToPlay (): void {
         if (this._playOnAwake && !this.isPlaying) { this.play(); }
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.READY_TO_PLAY);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.READY_TO_PLAY), VideoPlayerEventType.READY_TO_PLAY);
         this.node.emit(VideoPlayerEventType.READY_TO_PLAY, this);
     }
 
     private onPlaying (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PLAYING);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PLAYING), VideoPlayerEventType.PLAYING);
         this.node.emit(VideoPlayerEventType.PLAYING, this);
     }
 
     private onPaused (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PAUSED);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PAUSED), VideoPlayerEventType.PAUSED);
         this.node.emit(VideoPlayerEventType.PAUSED, this);
     }
 
     private onStopped (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.STOPPED);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.STOPPED), VideoPlayerEventType.STOPPED);
         this.node.emit(VideoPlayerEventType.STOPPED, this);
     }
 
     private onCompleted (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.COMPLETED);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.COMPLETED), VideoPlayerEventType.COMPLETED);
         this.node.emit(VideoPlayerEventType.COMPLETED, this);
     }
 
     private onError (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.ERROR);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.ERROR), VideoPlayerEventType.ERROR);
         this.node.emit(VideoPlayerEventType.ERROR, this);
     }
 
     private onClicked (): void {
-        ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.CLICKED);
+        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.CLICKED), VideoPlayerEventType.CLICKED);
         this.node.emit(VideoPlayerEventType.CLICKED, this);
     }
 

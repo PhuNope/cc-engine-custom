@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, menu, executionOrder, tooltip, type, serializable } from 'cc.decorator';
 import { Component } from '../scene-graph/component';
 import { EventHandler } from '../scene-graph/component-event-handler';
@@ -139,6 +140,8 @@ export class UICoordinateTracker extends Component {
     @tooltip('i18n:UICoordinateTracker.sync_events')
     public syncEvents: EventHandler[] = [];
 
+    public syncEvent = createBuiltinEvent<[x: number, y: number, z: number, scale: number]>(this);
+
     @serializable
     protected _target: Node | null = null;
     @serializable
@@ -178,9 +181,11 @@ export class UICoordinateTracker extends Component {
             Vec3.transformMat4(this._viewPos, this.node.worldPosition, camera.camera.matView);
         }
 
-        if (this.syncEvents.length > 0) {
+        {
             const data = this._distance / Math.abs(this._viewPos.z);
-            EventHandler.emitEvents(this.syncEvents, this._transformPos, data);
+            dispatchBuiltinEvent(this.syncEvent, () => {
+                if (this.syncEvents.length > 0) EventHandler.emitEvents(this.syncEvents, this._transformPos, data);
+            }, this._transformPos.x, this._transformPos.y, this._transformPos.z, this._useScale ? data : 1);
         }
     }
 

@@ -25,6 +25,7 @@
 import { ccclass, help, executeInEditMode, menu, tooltip, type, displayOrder, serializable, requireComponent } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { UITransform } from '../2d/framework';
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
 import { WebViewImplManager } from './web-view-impl-manager';
 import { WebViewEventType } from './web-view-enums';
@@ -89,6 +90,8 @@ export class WebView extends Component {
     @displayOrder(20)
     @tooltip('i18n:webview.webviewEvents')
     public webviewEvents: ComponentEventHandler[] = [];
+
+    public webEvent = createBuiltinEvent<[eventType: string]>(this);
 
     /**
      * @en
@@ -179,17 +182,17 @@ export class WebView extends Component {
     }
 
     private onLoading (): void {
-        ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADING);
+        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADING), WebViewEventType.LOADING);
         this.node.emit(WebViewEventType.LOADING, this);
     }
 
     private onLoaded (): void {
-        ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADED);
+        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADED), WebViewEventType.LOADED);
         this.node.emit(WebViewEventType.LOADED, this);
     }
 
     private onError (...args: any[any]): void {
-        ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.ERROR, args);
+        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.ERROR, args), WebViewEventType.ERROR);
         this.node.emit(WebViewEventType.ERROR, this, args);
     }
 

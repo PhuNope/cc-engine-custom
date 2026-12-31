@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 016ebafa6673a26260258ae2503749e370db7305
+          ref: a7006d962edb3f831ecdb1fd95fcbe2082243bc6
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -216,7 +216,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables, EV3 native events, EV4 native UI, EV5 production and EV6 signed content
+      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables, EV3 native events, EV4 native UI, EV5 production, EV6 signed content and EV7 migration
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -227,6 +227,9 @@ jobs:
           $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
           $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
           if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1/EV2 contract drift' }
+          foreach ($name in @('ev4-builtins.json','ev7-legacy-events.json')) {
+            if ((Get-FileHash ".game-editor/cocos-shared/engine-features/$name").Hash -ne (Get-FileHash "engine-features/$name").Hash) { throw "EV7 shared migration schema mismatch: $name" }
+          }
           $ev2Editor = (Get-FileHash .game-editor/cocos-shared/engine-features/CallableRegistry.ts).Hash
           $ev2Engine = (Get-FileHash engine-features/CallableRegistry.ts).Hash
           if ($ev2Editor -ne $ev2Engine) { throw 'CallableRegistry EV2 contract drift' }
