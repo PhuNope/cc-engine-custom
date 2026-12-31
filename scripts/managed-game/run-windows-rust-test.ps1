@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'application::managed_inspector::s5_tests::s5_create_prefab_edit_variant_clone_and_revert_one_history',
     'presentation::panels::inspector::managed_dialog::s4_native_managed_graph_review_apply_button_one_undo',
     'presentation::panels::advanced_tools::gd18_native_publish_button_writes_asset_not_scene',
     'presentation::panels::production_readiness::gd19_native_audit_runs_read_only_and_never_claims_release_ready',

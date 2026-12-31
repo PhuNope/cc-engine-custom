@@ -118,3 +118,8 @@ test('S4 managed inspector exact native owner graph gate',()=>{
     const name='presentation::panels::inspector::managed_dialog::s4_native_managed_graph_review_apply_button_one_undo';
     assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
 });
+
+test('S5 exact managed prefab variant authoring gate',()=>{
+    const name='application::managed_inspector::s5_tests::s5_create_prefab_edit_variant_clone_and_revert_one_history';
+    assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
+});
