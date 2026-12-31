@@ -26,7 +26,7 @@
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, executionOrder, menu, requireComponent, tooltip, type, slide, range, serializable } from 'cc.decorator';
 import { EDITOR, USE_XR } from 'internal:constants';
-import { Component, EventHandler } from '../scene-graph';
+import { Component } from '../scene-graph';
 import { UITransform } from '../2d/framework';
 import { EventTouch, Touch } from '../input/types';
 import { Vec3 } from '../core/math';
@@ -150,17 +150,6 @@ export class Slider extends Component {
 
     public static Direction = Direction;
 
-    /**
-     * @en
-     * The slider slide events' callback array.
-     *
-     * @zh
-     * 滑动器组件滑动事件回调函数数组。
-     */
-    @type([EventHandler])
-    @serializable
-    @tooltip('i18n:slider.slideEvents')
-    public slideEvents: EventHandler[] = [];
 
     /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
     public slideEvent = createBuiltinEvent<[progress: number]>(this);
@@ -294,7 +283,7 @@ export class Slider extends Component {
     }
 
     protected _emitSlideEvent (): void {
-        dispatchBuiltinEvent(this.slideEvent, () => EventHandler.emitEvents(this.slideEvents, this), this.progress);
+        dispatchBuiltinEvent(this.slideEvent, this.progress);
         this.node.emit('slide', this);
     }
 

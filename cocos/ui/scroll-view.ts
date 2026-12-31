@@ -33,7 +33,6 @@ import { errorID, logID } from '../core/platform/debug';
 import { director, DirectorEvent } from '../game/director';
 import { input } from '../input/input';
 import { Event, EventGamepad, EventHandle, EventMouse, EventTouch, SystemEventType, Touch } from '../input/types';
-import { EventHandler as ComponentEventHandler } from '../scene-graph/component-event-handler';
 import { Node } from '../scene-graph/node';
 import { TransformBit } from '../scene-graph/node-enum';
 import { NodeEventType } from '../scene-graph/node-event';
@@ -414,18 +413,6 @@ export class ScrollView extends ViewGroup {
     @tooltip('i18n:scrollview.cancelInnerEvents')
     public cancelInnerEvents = true;
 
-    /**
-     * @en
-     * ScrollView events callback.
-     *
-     * @zh
-     * 滚动视图的事件回调函数。
-     */
-    @type([ComponentEventHandler])
-    @serializable
-    @displayOrder(10)
-    @tooltip('i18n:scrollview.scrollEvents')
-    public scrollEvents: ComponentEventHandler[] = [];
 
     /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
     public scrollEvent = createBuiltinEvent<[eventType: string]>(this);
@@ -1432,7 +1419,7 @@ export class ScrollView extends ViewGroup {
             }
         }
 
-        dispatchBuiltinEvent(this.scrollEvent, () => ComponentEventHandler.emitEvents(this.scrollEvents, this, eventMap[event]), event);
+        dispatchBuiltinEvent(this.scrollEvent, event);
         this.node.emit(event, this);
     }
 

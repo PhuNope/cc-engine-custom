@@ -22,7 +22,6 @@
  THE SOFTWARE.
 */
 
-import './component-event-handler.schema';
 
 import './node-event-processor';
 import './deprecated';
@@ -36,7 +35,6 @@ export { find } from './find';
 export * from './node-enum';
 export * from './node-event';
 export * from './scene-globals';
-export { EventHandler } from './component-event-handler';
 export { Component } from './component';
 export * from './deprecated';
 export { default as NodeActivator } from './node-activator';

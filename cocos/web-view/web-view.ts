@@ -26,7 +26,7 @@ import { ccclass, help, executeInEditMode, menu, tooltip, type, displayOrder, se
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { UITransform } from '../2d/framework';
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
-import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
+import { Component } from '../scene-graph';
 import { WebViewImplManager } from './web-view-impl-manager';
 import { WebViewEventType } from './web-view-enums';
 import { legacyCC } from '../core/global-exports';
@@ -79,17 +79,6 @@ export class WebView extends Component {
         }
     }
 
-    /**
-     * @en
-     * The webview's event callback, it will be triggered after the loading is completed or when the loading error occurs.
-     * @zh
-     * WebView 的回调事件，当网页加载过程中，加载完成后或者加载出错时都会回调此函数。
-     */
-    @serializable
-    @type([ComponentEventHandler])
-    @displayOrder(20)
-    @tooltip('i18n:webview.webviewEvents')
-    public webviewEvents: ComponentEventHandler[] = [];
 
     public webEvent = createBuiltinEvent<[eventType: string]>(this);
 
@@ -182,17 +171,17 @@ export class WebView extends Component {
     }
 
     private onLoading (): void {
-        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADING), WebViewEventType.LOADING);
+        dispatchBuiltinEvent(this.webEvent, WebViewEventType.LOADING);
         this.node.emit(WebViewEventType.LOADING, this);
     }
 
     private onLoaded (): void {
-        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.LOADED), WebViewEventType.LOADED);
+        dispatchBuiltinEvent(this.webEvent, WebViewEventType.LOADED);
         this.node.emit(WebViewEventType.LOADED, this);
     }
 
     private onError (...args: any[any]): void {
-        dispatchBuiltinEvent(this.webEvent, () => ComponentEventHandler.emitEvents(this.webviewEvents, this, WebViewEventType.ERROR, args), WebViewEventType.ERROR);
+        dispatchBuiltinEvent(this.webEvent, WebViewEventType.ERROR);
         this.node.emit(WebViewEventType.ERROR, this, args);
     }
 

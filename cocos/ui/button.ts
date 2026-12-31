@@ -28,7 +28,7 @@ import { ccclass, help, executionOrder, menu, requireComponent, tooltip, display
     rangeMax, serializable, executeInEditMode } from 'cc.decorator';
 import { DEBUG, EDITOR, EDITOR_NOT_IN_PREVIEW, USE_XR } from 'internal:constants';
 import { SpriteFrame } from '../2d/assets';
-import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
+import { Component } from '../scene-graph';
 import { UITransform, UIRenderer } from '../2d/framework';
 import { EventMouse, EventTouch } from '../input/types';
 import { Color, v3, Vec3 } from '../core/math';
@@ -41,7 +41,6 @@ import { TransformBit } from '../scene-graph/node-enum';
 import { NodeEventType } from '../scene-graph/node-event';
 import { XrUIPressEventType } from '../xr/event/xr-event-handle';
 import { warn } from '../core';
-import { SerializedSignalBinding, emitSerializedButtonSignals } from './serialized-signal';
 
 const _tempColor = new Color();
 
@@ -534,25 +533,9 @@ export class Button extends Component {
      * @zh [[Button]] 的事件类型，注意：事件是从该组件所属的 Node 上面派发出来的，需要用 node.on 来监听。
      */
     public static EventType = ButtonEventType;
-    /**
-     * @en
-     * If Button is clicked, it will trigger event's handler.
-     *
-     * @zh
-     * 按钮的点击事件列表。
-     */
-    @type([ComponentEventHandler])
-    @serializable
-    @displayOrder(20)
-    @tooltip('i18n:button.click_events')
-    public clickEvents: ComponentEventHandler[] = [];
 
     /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
     public clickEvent = createBuiltinEvent<[]>(this);
-    /** Persistent typed Button Click connections authored by the Rust Editor. */
-    @type([SerializedSignalBinding])
-    @serializable
-    public serializedClickSignals: SerializedSignalBinding[] = [];
 
     @serializable
     protected _interactable = true;
@@ -901,10 +884,7 @@ export class Button extends Component {
         }
 
         if (this._pressed) {
-            dispatchBuiltinEvent(this.clickEvent, () => {
-                ComponentEventHandler.emitEvents(this.clickEvents, event);
-                if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
-            });
+            dispatchBuiltinEvent(this.clickEvent);
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;
@@ -1094,10 +1074,7 @@ export class Button extends Component {
         }
 
         if (this._pressed) {
-            dispatchBuiltinEvent(this.clickEvent, () => {
-                ComponentEventHandler.emitEvents(this.clickEvents, this);
-                if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
-            });
+            dispatchBuiltinEvent(this.clickEvent);
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;

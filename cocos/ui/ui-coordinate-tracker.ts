@@ -26,7 +26,6 @@
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, menu, executionOrder, tooltip, type, serializable } from 'cc.decorator';
 import { Component } from '../scene-graph/component';
-import { EventHandler } from '../scene-graph/component-event-handler';
 import { Node } from '../scene-graph/node';
 import { Camera } from '../misc/camera-component';
 import { v3, Vec3 } from '../core/math';
@@ -126,19 +125,6 @@ export class UICoordinateTracker extends Component {
         this._distance = value;
     }
 
-    /**
-     * @en
-     * Event callback after coordinates synchronization.
-     * The first parameter of the callback is the mapped local coordinate in UI camera.
-     * The second parameter is the distance scale of the 3d node from the 3d camera viewport.
-     *
-     * @zh
-     * 映射数据事件。回调的第一个参数是映射后的本地坐标，第二个是距相机距离比。
-     */
-    @type([EventHandler])
-    @serializable
-    @tooltip('i18n:UICoordinateTracker.sync_events')
-    public syncEvents: EventHandler[] = [];
 
     public syncEvent = createBuiltinEvent<[x: number, y: number, z: number, scale: number]>(this);
 
@@ -183,9 +169,7 @@ export class UICoordinateTracker extends Component {
 
         {
             const data = this._distance / Math.abs(this._viewPos.z);
-            dispatchBuiltinEvent(this.syncEvent, () => {
-                if (this.syncEvents.length > 0) EventHandler.emitEvents(this.syncEvents, this._transformPos, data);
-            }, this._transformPos.x, this._transformPos.y, this._transformPos.z, this._useScale ? data : 1);
+            dispatchBuiltinEvent(this.syncEvent, this._transformPos.x, this._transformPos.y, this._transformPos.z, this._useScale ? data : 1);
         }
     }
 

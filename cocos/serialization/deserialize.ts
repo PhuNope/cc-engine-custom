@@ -26,6 +26,8 @@ import { EDITOR, TEST, PREVIEW, DEBUG, JSB, DEV } from 'internal:constants';
 import { cclegacy, errorID, getError, js, assertIsTrue } from '../core';
 
 import { deserializeDynamic, DeserializeDynamicOptions, parseUuidDependenciesDynamic } from './deserialize-dynamic';
+import { CCON } from './ccon';
+import { assertNoRetiredEventClass, assertNoRetiredEventData } from './retired-event-admission';
 import { Asset } from '../asset/assets/asset';
 
 import type { CompiledDeserializeFn } from './deserialize-dynamic';
@@ -821,7 +823,15 @@ function doLookupClass (classFinder, type: string, container: any[], index: numb
     container[index] = klass;
 }
 
+function preflightRetiredCompiledClasses(classes: readonly unknown[]): void {
+    if (!Array.isArray(classes)) return; // Existing compiled-format validation reports malformed input.
+    for (const layout of classes) {
+        if (typeof layout === 'string') assertNoRetiredEventClass(layout);
+        else if (Array.isArray(layout)) assertNoRetiredEventClass(layout[CLASS_TYPE], Array.isArray(layout[CLASS_KEYS]) ? layout[CLASS_KEYS] : []);
+    }
+}
 function lookupClasses (data: [any, ...ISharedData, ...any[]], silent: boolean, customFinder: ClassFinder | undefined, reportMissingClass: deserialize.ReportMissingClass): void {
+    preflightRetiredCompiledClasses(data[File.SharedClasses]);
     const classFinder = customFinder || js.getClassById;
     const classes = data[File.SharedClasses];
     for (let i = 0; i < classes.length; ++i) {
@@ -941,7 +951,13 @@ export function deserialize (data: IDeserializeInput | string | any, details?: D
         data = JSON.parse(data);
     }
 
-    if (!FORCE_COMPILED && !isCompiledJson(data)) preflightNativeManagedTable(data);
+    if (!FORCE_COMPILED && !isCompiledJson(data)) {
+        const document = data instanceof CCON ? data.document : data;
+        assertNoRetiredEventData(document);
+        preflightNativeManagedTable(document);
+    } else {
+        preflightRetiredCompiledClasses(data[File.SharedClasses]);
+    }
 
     let isBorrowedDetails = false;
     if (!details) {

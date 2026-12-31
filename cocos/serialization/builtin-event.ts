@@ -1,5 +1,4 @@
-// EV4 audited authored UI notifications. The Node event transport is unchanged.
-// Only an explicitly hydrated event replaces the legacy authored callback list.
+// EV8 single typed authored notification. The Node event transport is unchanged.
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { isValid } from '../core/data/object';
 import { SerializableEvent, SerializableEventTuple } from '../../engine-features/SerializableEvent';
@@ -21,10 +20,8 @@ export function disposeBuiltinEvents(owner: object): void {
     }
 }
 export function dispatchBuiltinEvent<T extends SerializableEventTuple>(
-    event: SerializableEvent<T>, legacy: () => void, ...args: [...T]
+    event: SerializableEvent<T>, ...args: [...T]
 ): void {
-    // In edit mode the typed event is never called. Existing editor behavior
-    // remains unchanged for legacy documents; a typed document owns the slot.
-    if (!event.persistentDocument) legacy();
+    // Editor mode must not execute authored callbacks.
     if (!EDITOR_NOT_IN_PREVIEW) event.invoke(...args);
 }

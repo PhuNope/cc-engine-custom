@@ -1,5 +1,6 @@
 // Native Cocos bridge for S6; actual references are assigned by Details and
 // assetManager, never found by a name/path or reloaded during activation.
+import { assertNoRetiredEventData } from './retired-event-admission';
 import { legacyCC } from '../core/global-exports';
 import { isValid } from '../core/data/object';
 import { getClassById, getClassByName } from '../core/utils/js';
@@ -76,6 +77,7 @@ export function validateNativeEventContentTables(entries: readonly (readonly [st
     const tables=new Map<string,readonly any[]>();
     for(const [id,table] of entries){
         if(tables.has(id)||!Array.isArray(table)||!table.length||table.length>100000)throw Error('EV6 malformed/duplicate native table');
+        assertNoRetiredEventData(table);
         tables.set(id,table);
     }
     const placeholder=(id:string):object=>{

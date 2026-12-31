@@ -26,7 +26,6 @@
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, requireComponent, executionOrder, menu, tooltip, displayOrder, type, serializable } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
-import { EventHandler as ComponentEventHandler } from '../scene-graph/component-event-handler';
 import { UITransform } from '../2d/framework';
 import { Sprite } from '../2d/components/sprite';
 import { ToggleContainer } from './toggle-container';
@@ -118,17 +117,6 @@ export class Toggle extends Button {
      */
     public static EventType = extendsEnum(ToggleEventType, ButtonEventType);
 
-    /**
-     * @en
-     * If Toggle is clicked, it will trigger event's handler.
-     *
-     * @zh
-     * Toggle 按钮的点击事件列表。
-     */
-    @type([ComponentEventHandler])
-    @serializable
-    @tooltip('i18n:toggle.check_events')
-    public checkEvents: ComponentEventHandler[] = [];
 
     /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
     public checkEvent = createBuiltinEvent<[checked: boolean]>(this);
@@ -175,10 +163,10 @@ export class Toggle extends Button {
 
     /**
      * @en
-     * Set isChecked without invoking checkEvents.
+     * Set isChecked without invoking checkEvent.
      *
      * @zh
-     * 设置 isChecked 而不调用 checkEvents 回调。
+     * 设置 isChecked 而不调用 checkEvent 回调。
      *
      * @param value @en Whether this toggle is pressed. @zh 是否被按下。
      */
@@ -203,9 +191,7 @@ export class Toggle extends Button {
 
     protected _emitToggleEvents (): void {
         this.node.emit(Toggle.EventType.TOGGLE, this);
-        dispatchBuiltinEvent(this.checkEvent, () => {
-            if (this.checkEvents) ComponentEventHandler.emitEvents(this.checkEvents, this);
-        }, this.isChecked);
+        dispatchBuiltinEvent(this.checkEvent, this.isChecked);
     }
 }
 

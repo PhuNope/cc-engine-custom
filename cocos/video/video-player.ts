@@ -26,7 +26,7 @@ import { ccclass, displayOrder, executeInEditMode, help, menu, slide, range, req
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { warn } from '../core/platform';
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
-import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
+import { Component } from '../scene-graph';
 import { UITransform } from '../2d/framework';
 import { clamp } from '../core/math';
 import { VideoClip } from './assets/video-clip';
@@ -291,17 +291,6 @@ export class VideoPlayer extends Component {
     public static EventType = VideoPlayerEventType;
     public static ResourceType = ResourceType;
 
-    /**
-     * @en
-     * The video player's callback, it will be triggered in certain situations, such as playing, paused, stopped and completed.
-     * @zh
-     * 视频播放回调函数，该回调函数会在特定情况被触发，比如播放中，暂时，停止和完成播放。
-     */
-    @serializable
-    @type([ComponentEventHandler])
-    @displayOrder(100)
-    @tooltip('i18n:videoplayer.videoPlayerEvent')
-    public videoPlayerEvent: ComponentEventHandler[] = [];
 
     public videoEvent = createBuiltinEvent<[eventType: string]>(this);
 
@@ -442,43 +431,43 @@ export class VideoPlayer extends Component {
     }
 
     private onMetaLoaded (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.META_LOADED), VideoPlayerEventType.META_LOADED);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.META_LOADED);
         this.node.emit('meta-loaded', this);
     }
 
     private onReadyToPlay (): void {
         if (this._playOnAwake && !this.isPlaying) { this.play(); }
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.READY_TO_PLAY), VideoPlayerEventType.READY_TO_PLAY);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.READY_TO_PLAY);
         this.node.emit(VideoPlayerEventType.READY_TO_PLAY, this);
     }
 
     private onPlaying (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PLAYING), VideoPlayerEventType.PLAYING);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.PLAYING);
         this.node.emit(VideoPlayerEventType.PLAYING, this);
     }
 
     private onPaused (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.PAUSED), VideoPlayerEventType.PAUSED);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.PAUSED);
         this.node.emit(VideoPlayerEventType.PAUSED, this);
     }
 
     private onStopped (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.STOPPED), VideoPlayerEventType.STOPPED);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.STOPPED);
         this.node.emit(VideoPlayerEventType.STOPPED, this);
     }
 
     private onCompleted (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.COMPLETED), VideoPlayerEventType.COMPLETED);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.COMPLETED);
         this.node.emit(VideoPlayerEventType.COMPLETED, this);
     }
 
     private onError (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.ERROR), VideoPlayerEventType.ERROR);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.ERROR);
         this.node.emit(VideoPlayerEventType.ERROR, this);
     }
 
     private onClicked (): void {
-        dispatchBuiltinEvent(this.videoEvent, () => ComponentEventHandler.emitEvents(this.videoPlayerEvent, this, VideoPlayerEventType.CLICKED), VideoPlayerEventType.CLICKED);
+        dispatchBuiltinEvent(this.videoEvent, VideoPlayerEventType.CLICKED);
         this.node.emit(VideoPlayerEventType.CLICKED, this);
     }
 

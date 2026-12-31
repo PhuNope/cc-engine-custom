@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: a7006d962edb3f831ecdb1fd95fcbe2082243bc6
+          ref: 49b8c8a647ccf5641340b3373c443c6c9433d1de
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -216,14 +216,12 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables, EV3 native events, EV4 native UI, EV5 production, EV6 signed content and EV7 migration
+      - name: Typed GD3d successor and S6/S7 managed graph + EV2–EV8 actual Chromium native qualification
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $editorContract = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializedSignals.ts).Hash
-          $engineContract = (Get-FileHash engine-features/SerializedSignals.ts).Hash
-          if ($editorContract -ne $engineContract) { throw 'Serialized Signals contract drift' }
+          if ((Test-Path .game-editor/cocos-shared/engine-features/SerializedSignals.ts) -or (Test-Path engine-features/SerializedSignals.ts)) { throw 'EV8 retired runtime still present' }
           $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
           $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
           if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1/EV2 contract drift' }

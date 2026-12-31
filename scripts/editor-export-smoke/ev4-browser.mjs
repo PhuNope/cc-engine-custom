@@ -8,13 +8,13 @@ export async function verifyEV4(cc,native,check,expectError,read){
  check(button.interactable&&button.transition===0&&!button.clickEvent.persistentDocument&&receiver.sum===0,'EV4 native ordinary Button fields preserved and no editor/load invocation');
  scene.scene._load();cc.director._nodeActivator.activateNode(scene.scene,true);
  check(button.clickEvent.persistentDocument.bindings.length===4&&receiver.sum===0,'EV4 hydrated builtin listener rows before control dispatch');
- let nodeClick=0,old=0,transient=0;
+ let nodeClick=0,transient=0;
  button.node.on(cc.Button.EventType.CLICK,()=>nodeClick++);
- const oldHandler=new cc.EventHandler();oldHandler.emit=()=>old++;button.clickEvents=[oldHandler];
+ const retiredAbsent=cc.EventHandler===undefined&&cc.Component.EventHandler===undefined&&!("clickEvents" in button);
  button.clickEvent.subscribe(()=>transient++);
  function click(b){b.node.emit(cc.Node.EventType.TOUCH_START,{propagationStopped:false});b.node.emit(cc.Node.EventType.TOUCH_END,{propagationStopped:false});}
  click(button);
- check(first.sum===0&&receiver.sum===5&&nativeLabel.string==='native label'&&native.Service.message==='button'&&nodeClick===1&&transient===1&&old===0,'EV4 Button real touch invokes selected duplicate component, native Label and static once; legacy suppressed; Node click unchanged');
+ check(first.sum===0&&receiver.sum===5&&nativeLabel.string==='native label'&&native.Service.message==='button'&&nodeClick===1&&transient===1&&retiredAbsent,'EV4 Button real touch invokes selected duplicate component, native Label and static once; retired API absent; Node click unchanged');
  button.interactable=false;click(button);
  check(receiver.sum===5&&nodeClick===1,'EV4 disabled Button no invocation');
  const toggle=by('Toggle').getComponent(cc.Toggle);let toggleNode=0;toggle.node.on(cc.Toggle.EventType.TOGGLE,()=>toggleNode++);

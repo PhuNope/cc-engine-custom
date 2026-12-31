@@ -6,7 +6,7 @@ export async function verifyEV7(cc,native,check,read){
  const scene=await load(m.scene),root=scene.scene.children[0],by=name=>root.children.find(n=>n.name===name);
  const [first,receiver]=by('Receivers').getComponents(native.Receiver),button=by('Button').getComponent(cc.Button),label=by('Label target').getComponent(cc.Label);
  const edit=by('Edit').getComponent(cc.EditBox);
- check(button.clickEvents.length===0&&button.serializedClickSignals.length===0&&edit.textChanged.length===0&&receiver.count===0,'EV7 migrated legacy raw Cocos table is inert before lifecycle and old lists empty');
+ check(!("clickEvents" in button)&&!("serializedClickSignals" in button)&&!("textChanged" in edit)&&receiver.count===0,'EV7 migrated legacy raw Cocos table is inert before lifecycle and old lists removed');
  scene.scene._load();cc.director._nodeActivator.activateNode(scene.scene,true);
  check(button.clickEvent.persistentDocument.bindings.length===2&&edit.textChangedEvent.persistentDocument.bindings.length===1,'EV7 migrated ordered ClickEvent + GD3d and exact receiver ready');
  let count=0;button.node.on(cc.Button.EventType.CLICK,()=>count++);

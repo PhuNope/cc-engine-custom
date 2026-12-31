@@ -36,7 +36,6 @@ import { Node } from './node';
 import { legacyCC } from '../core/global-exports';
 import { errorID, warnID, assertID } from '../core/platform/debug';
 import { CompPrefabInfo } from './prefab/prefab-info';
-import { EventHandler } from './component-event-handler';
 
 const idGenerator = new IDGenerator('Comp');
 const IsOnLoadCalled = CCObjectFlags.IsOnLoadCalled;
@@ -56,8 +55,6 @@ const NullNode = null as unknown as Node;
  */
 @ccclass('cc.Component')
 class Component extends CCObject {
-    public static EventHandler = EventHandler;
-
     /**
      * @engineInternal
      */

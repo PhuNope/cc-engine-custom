@@ -19,7 +19,7 @@ if(process.env.COCOS_REQUIRE_S6==='1'&&!manifest.s6)throw Error('Missing S6 Rust
 const ev2=process.env.COCOS_REQUIRE_EV2==='1',ev3=process.env.COCOS_REQUIRE_EV3==='1',ev5Only=process.env.COCOS_EV5_ONLY==='1',ev6Only=process.env.COCOS_EV6_ONLY==='1';
 if(ev6Only){await stat(resolve(fixtures,'ev6-one/signature.json'));await stat(resolve(fixtures,'ev6-policy.json'));}
 if(ev5Only){await stat(resolve(fixtures,'ev5-package/manifest.json'));await stat(resolve(fixtures,'ev5.json'));}
-if(ev3){await stat(resolve(fixtures,'ev3-runtime.mjs'));await stat(resolve(fixtures,'ev3.json'));await stat(resolve(fixtures,'ev4.json'));await stat(resolve(fixtures,'ev7.json'));}
+if(ev3){await stat(resolve(fixtures,'ev3-runtime.mjs'));await stat(resolve(fixtures,'ev3.json'));await stat(resolve(fixtures,'ev4.json'));await stat(resolve(fixtures,'ev7.json'));await stat(resolve(fixtures,'ev8.json'));}
 if(ev2){await stat(resolve(fixtures,'ev2-runtime.mjs'));await stat(resolve(fixtures,'ev2-catalog.json'));}
 const temp=await mkdtemp(resolve(tmpdir(),'cocos-export-smoke-'));
 let server,browser;
@@ -68,6 +68,7 @@ try {
             else if(url.pathname==='/ev2-browser.mjs')file=resolve(here,'ev2-browser.mjs');
             else if(url.pathname==='/ev3-browser.mjs')file=resolve(here,'ev3-browser.mjs');
             else if(url.pathname==='/ev4-browser.mjs')file=resolve(here,'ev4-browser.mjs');
+            else if(url.pathname==='/ev8-browser.mjs')file=resolve(here,'ev8-browser.mjs');
             else if(url.pathname==='/ev7-browser.mjs')file=resolve(here,'ev7-browser.mjs');
             else if(url.pathname==='/ev6-browser.mjs')file=resolve(here,'ev6-browser.mjs');
             else if(url.pathname==='/ev5-browser.mjs')file=resolve(here,'ev5-browser.mjs');
@@ -95,8 +96,8 @@ try {
     console.log(JSON.stringify(result,null,2));
     if(process.env.COCOS_SMOKE_REPORT)await writeFile(resolve(process.env.COCOS_SMOKE_REPORT),JSON.stringify(result,null,2)+'\n');
     // Independent production gates have their own exact assertion budgets.
-    // The legacy >=20 threshold incorrectly failed EV5 (12) and EV6 (17) after every assertion passed.
-    const exact=ev5Only?12:ev6Only?17:ev2&&ev3&&manifest.s6?123:null;
+    // The legacy >=20 threshold incorrectly failed EV5 (12) and EV6 (17 before the EV8 negative) after every assertion passed.
+    const exact=ev5Only?12:ev6Only?18:ev2&&ev3&&manifest.s6?132:null;
     if(result.status!=='pass'||(exact===null?result.checks.length<20:result.checks.length!==exact))process.exitCode=1;
 } finally {
     clearTimeout(deadline);

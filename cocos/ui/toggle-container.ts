@@ -25,7 +25,7 @@
 
 import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, executeInEditMode, executionOrder, menu, tooltip, type, serializable } from 'cc.decorator';
-import { Component, EventHandler as ComponentEventHandler } from '../scene-graph';
+import { Component } from '../scene-graph';
 import { Toggle } from './toggle';
 import { legacyCC } from '../core/global-exports';
 import { NodeEventType } from '../scene-graph/node-event';
@@ -67,17 +67,6 @@ export class ToggleContainer extends Component {
         this._allowSwitchOff = value;
     }
 
-    /**
-     * @en
-     * If Toggle is clicked, it will trigger event's handler.
-     *
-     * @zh
-     * Toggle 按钮的点击事件列表。
-     */
-    @type([ComponentEventHandler])
-    @serializable
-    @tooltip('i18n:toggle_group.check_events')
-    public checkEvents: ComponentEventHandler[] = [];
 
     /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
     public checkEvent = createBuiltinEvent<[checked: boolean]>(this);
@@ -147,9 +136,7 @@ export class ToggleContainer extends Component {
             }
         }
 
-        dispatchBuiltinEvent(this.checkEvent, () => {
-            if (this.checkEvents) legacyCC.Component.EventHandler.emitEvents(this.checkEvents, toggle);
-        }, toggle.isChecked);
+        dispatchBuiltinEvent(this.checkEvent, toggle.isChecked);
     }
 
     /**

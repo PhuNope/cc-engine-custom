@@ -40,7 +40,6 @@ const LOCAL_ARRAY = 'a';
 const LINE_INDEX_OF_NEW_OBJ = 0;
 
 const DEFAULT_MODULE_CACHE = {
-    'cc.ClickEvent': false,
     'cc.PrefabInfo': false,
 };
 

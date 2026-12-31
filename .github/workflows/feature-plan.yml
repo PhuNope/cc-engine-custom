@@ -21,7 +21,7 @@ jobs:
           node-version: '22.16.0'
       - run: node --test scripts/feature-clipping/feature-plan.test.cjs scripts/feature-clipping/managed-scene-feature-plan.test.mjs
       - run: node --test scripts/web-runtime-profiles/web-profile.test.mjs
-      - run: node --experimental-strip-types --test scripts/serialized-signals/contract.test.mjs
+      - run: node --experimental-transform-types --test scripts/serialized-signals/contract.test.mjs
       - name: Install pinned TypeScript for EV1
         run: npm install --prefix .ev1-host --no-package-lock --ignore-scripts --no-audit --no-fund typescript@5.8.3
       - name: EV1/EV2 typed SerializableEvent and CallableRegistry contract

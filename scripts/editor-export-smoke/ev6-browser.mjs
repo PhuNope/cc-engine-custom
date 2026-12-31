@@ -21,6 +21,8 @@ export async function verifyEV6(cc,check,read){
     let failed=false;try{await install(name)}catch(e){failed=true;console.log(name,String(e))}
     check(failed&&base.activeContentBundle()===first&&Listener.total===5,'EV6 '+name+' rejected; previous generation unchanged');
  }
+ let retired=false;try{await install('ev8-retired-content')}catch(e){retired=String(e).includes('EV8 retired authored callback');}
+ check(retired&&base.activeContentBundle()===first&&Listener.total===5,'EV8 valid signature with retired field rejected before remote mount, prior generation intact');
  let absent=false;try{await base.loadScene(m.remote2)}catch{absent=true}
  check(absent,'EV6 failed updates did not mount candidate UUID');
  const second=await install('ev6-two');
