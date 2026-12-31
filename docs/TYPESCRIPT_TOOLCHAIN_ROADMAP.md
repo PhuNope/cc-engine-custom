@@ -22,3 +22,10 @@ Status: planned 2026-12-08. Paired Editor roadmap: https://github.com/PhuNope/co
 | TS7.7 | Routine stable update policy | Recheck release notes, lock exact stable and platform binaries, test both repos, rollback; prerelease never auto promoted |
 
 Keep legacy emitted JS per runtime capability, including legacy experimentalDecorators/field initialization and downlevel semantics, even if native tsc cannot emit every existing target. Use qualified separate emitter where required, not silent target bump. No dependency changes in this plan; no claim that TS7 currently builds the Engine. Prioritize TS7.0 baseline and paired contracts before switching defaults. See Editor counterpart for Rust LSP and semantic API migration.
+
+### TS7.1a — Editor pinned legacy host receipt
+The Windows-first Editor now has a committed npm lock and strict observed
+Node/TypeScript 5.8.3/esbuild byte receipt checked by the Rust host adapter.
+See [Editor plan](https://github.com/PhuNope/cocos-editor-rust/blob/main/docs/TS71_LEGACY_HOST_RECEIPT_PLAN.md).
+This does not migrate the Engine ccbuild/compiler or qualify a native TS7 CLI;
+the Engine-side inventory, shadow comparison and runtime promotion remain open.

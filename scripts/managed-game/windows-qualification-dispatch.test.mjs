@@ -103,3 +103,13 @@ test('GD17 has exact real Git stage/conflict and native health gates',()=>{
         assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
     }
 });
+
+test('GD18 and GD19 have separate exact native authoring/evidence gates',()=>{
+    for(const name of [
+        'presentation::panels::advanced_tools::gd18_native_publish_button_writes_asset_not_scene',
+        'presentation::app::managed_game::tests::editor_camera::actual_gd18_generated_terrain_native_scene3d',
+        'presentation::panels::production_readiness::gd19_native_audit_runs_read_only_and_never_claims_release_ready'
+    ]){
+        assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
+    }
+});

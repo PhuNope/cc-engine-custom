@@ -31,3 +31,13 @@ Engine cc.config.json defines NATIVE_CODE_BUNDLE_MODE (0 asmjs, 1 wasm, 2 both, 
 | WR7 | Optional dual profile, actual desktop/mobile browser matrix, benchmarks and docs | measured transport/startup/performance/memory, explicit compatibility results, release only on owner approval |
 
 WR0/WR1 independent of Physics and EV0–EV9; WR2/WR3 require real common Engine Web runtime (M5/E3/E7, feature clipping FC). WR4 only after both profiles have representative actual gates; WR5 expands supported combinations; WR6 depends on CP/FC; WR7 optional dual after parity. Do not remove existing mandatory tests, tag or release. This roadmap introduces no build switch yet.
+
+## WR1a — host resolver and exact artifact evidence (partial WR0/WR1)
+
+[WR1a](WR1A_WEB_RUNTIME_PROFILE_EVIDENCE.md) adds explicit JS/WASM profile and
+FC0a feature closure with exact Box2D-v3 backend conflict admission, scalar
+WASM ABI identity, standalone package verification using pinned producer,
+and actual GD15 export receipt/inventory inspection with disguised-WASM and
+loader indicator detection. Always planning-only/unqualified, no default or
+compiler switch, typed Rust DTO, whole import/loader graph, measured output
+or player integration. WR2/WR3 remain required before UI/default change.

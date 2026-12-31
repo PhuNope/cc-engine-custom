@@ -47,3 +47,14 @@ Prior SP0a Engine CI 47528715581 succeeded on Linux and Windows. Implemented scr
 
 ## WR0–WR7 — Web Runtime JS/WASM profiles (2026-12-11)
 Owner requests selectable Web Engine build output. [WEB_RUNTIME_PROFILES_ROADMAP.md](WEB_RUNTIME_PROFILES_ROADMAP.md) defines JavaScript-only (qualified JS/asm.js modules), WebAssembly-accelerated (JS core plus selected WASM modules), optional later explicit Dual. Existing NATIVE_CODE_BUNDLE_MODE 0/1/2 covers upstream native-code bundling only; custom Box2D WASM host requires a separately qualified JS implementation. Profile independent of physics backend, feature clipping and target. Actual artifact/loader verification, incompatible capability errors, staged output/cache/receipt, Build Window persistence, external bundle ABI and real target benchmarks planned. No full TS-to-WASM claim, silent fallback or automatic default change. WR0/WR1 independent; real runtime gates before UI. No implementation of Web profile switch in this commit.
+
+## FC1a — Managed Camera/Sprite scene demand discovery
+
+Read-only bounded exact native scene packet root discovery and CLI using the
+same stage validator, deterministic source SHA-256 and field witnesses for
+Camera/mesh/Sprite/custom passes/animation/audio/input/UI/text/CPU particles.
+Explicit preserve roots remain distinct; required-disable conflicts reuse FC0a.
+Unknown packet metadata and unsupported profiles fail. See
+[FC1a](FC1A_MANAGED_SCENE_FEATURE_DISCOVERY.md). Advisory and incomplete:
+no script/Prefab/SO/remote package scan, compiler flag mapping, physical
+clipping or device qualification.

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 4db0c6532f3b3cbca3ac2bcf408ae1a03334cf60
+          ref: 355c71d19c959cd42304dda9580df3b029434b94
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -61,6 +61,18 @@ jobs:
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
           "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
+      - name: GD18 native Advanced Authoring publish action
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::advanced_tools::gd18_native_publish_button_writes_asset_not_scene'
+      - name: GD19 native Production Readiness audit action
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::production_readiness::gd19_native_audit_runs_read_only_and_never_claims_release_ready'
+      - name: GD18 generated terrain actual V2 Scene 3D pixel and picking oracle
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd18_generated_terrain_native_scene3d'
       - name: GD16 native Editor plugin SDK lifecycle and scoped guards
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -200,6 +212,9 @@ jobs:
           $editorContract = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializedSignals.ts).Hash
           $engineContract = (Get-FileHash engine-features/SerializedSignals.ts).Hash
           if ($editorContract -ne $engineContract) { throw 'Serialized Signals contract drift' }
+          $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
+          $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
+          if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1 contract drift' }
           $fixture = Join-Path $env:RUNNER_TEMP 'gd3d-signals-fixtures'
           cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml --example export_runtime_fixtures -- $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

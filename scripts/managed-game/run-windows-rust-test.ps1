@@ -5,6 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'presentation::panels::advanced_tools::gd18_native_publish_button_writes_asset_not_scene',
+    'presentation::panels::production_readiness::gd19_native_audit_runs_read_only_and_never_claims_release_ready',
     'infrastructure::project_git::tests::gd17_real_git_review_stage_unstage_and_stale_rejection',
     'infrastructure::project_git::tests::gd17_real_git_typed_conflict_reference_review',
     'presentation::panels::project_health::gd17_native_health_audit_button_reports_missing_startup_without_writes',
@@ -19,6 +21,7 @@ $normal = @(
     'infrastructure::game_live_qualification::tests::windows_host_death_requires_request_exact_exit_and_absent_shutdown_markers'
 )
 $ignored = @(
+    'presentation::app::managed_game::tests::editor_camera::actual_gd18_generated_terrain_native_scene3d',
     'infrastructure::build::export::actual_tests::actual_gd15_export_queue',
     'infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death',
     'infrastructure::game_runtime_stage::tests::actual_saved_layout_managed_artifact',
