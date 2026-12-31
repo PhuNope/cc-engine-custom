@@ -1,29 +1,15 @@
 // Explicit host command, read-only request and artifact inspection.
-import { lstat, open } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
+import { readBounded } from '../feature-clipping/bounded-input.mjs';
 import { planWebProfile, verifyProfilePhysicsPackage, inspectManagedWebExport } from './web-profile.mjs';
 
 async function readRequest(path) {
-    const st = await lstat(path);
-    if (!st.isFile() || st.size < 1 || st.size > 64 * 1024) throw Error('Invalid profile request file');
-    const f = await open(path, 'r');
-    try {
-        const opened = await f.stat();
-        if (!opened.isFile() || opened.size !== st.size || opened.dev !== st.dev || opened.ino !== st.ino) {
-            throw Error('Changed profile request');
-        }
-        const buffer = Buffer.alloc(st.size + 1);
-        let offset = 0;
-        while (offset < buffer.length) {
-            const { bytesRead } = await f.read(buffer, offset, buffer.length - offset, null);
-            if (!bytesRead) break;
-            offset += bytesRead;
-        }
-        const after = await f.stat();
-        if (offset !== st.size || after.size !== st.size || after.mtimeMs !== st.mtimeMs || after.ctimeMs !== st.ctimeMs) {
-            throw Error('Changed profile request');
-        }
-        return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, offset)));
-    } finally { await f.close(); }
+    // Same Windows by-name/handle volume serial distinction as FC1a.
+    // Shared bounded reader retains regular-file, canonical path, exact
+    // nanosecond metadata, same-domain volume and reopened witness checks.
+    const canonical = await realpath(path);
+    const bytes = await readBounded(path, 64 * 1024, canonical);
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
 
 try {

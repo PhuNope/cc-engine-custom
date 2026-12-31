@@ -175,4 +175,7 @@ test('CLI read-only machine output and nonzero conflict code', async t => {
         JSON.parse(e.stdout).status === 'candidate-artifact-conflict');
     assert.deepEqual(await readFile(join(root, 'export-receipt.json')), raw);
     assert.throws(() => run('inspect-export', req, root), /Usage/);
+    assert.throws(() => run('plan', root), e => e.status === 1 && /Invalid file type or byte budget/.test(e.stderr));
+    await writeFile(req, Buffer.alloc(64 * 1024 + 1, 65));
+    assert.throws(() => run('plan', req), e => e.status === 1 && /Invalid file type or byte budget/.test(e.stderr));
 });
