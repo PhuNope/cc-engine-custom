@@ -1,0 +1,7 @@
+# S7 managed runtime hardening
+
+The shared ManagedWireGuard, ManagedGraph and ManagedNativeRuntime are synchronized from Editor. Use ManagedGraphRegistry to prepare immutable field metadata and create separate ManagedGraphCodec instances per owner. Call decodeJson for serialized text; duplicate escaped members, unsafe keys, malformed Unicode, non-finite values and oversized graphs fail closed. Native startup receives the exact declared-host to Cocos ccclass mapping. Hydration checks before constructing managed instances, links all owners before callbacks, restores serialized host descriptors on failed callback and poisons failed owners. This cannot roll back arbitrary callback side effects or sandbox already-running JavaScript.
+
+Native Cocos smoke adds malformed header and host-binding mismatch, dependency hydration/rollback/blocked retry and measured actual compiled codec workload (4,000 objects / 12,000 Record / 4,000 Map, deterministic byte roundtrip). Paired Windows Editor job adds explicit same-class source migration with Undo/Save/Reopen. No new dependency or Node runtime in the player. S6 native artifact-only scope remains; GD15 arbitrary compiled scripts and physical cross-platform parity stay gated.
+
+Local real selected Cocos build and Chromium: 74 checks, seven S7, 1,531,288-byte graph, encode 77 ms / decode 153 ms. 145 selected Engine Node tests passed. Existing seven native/emscripten TS2688 declaration gaps remain in the broader engine build; selected feature compilation and execution succeeded. Windows paired gate remains distinct.

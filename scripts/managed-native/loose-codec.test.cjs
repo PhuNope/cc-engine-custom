@@ -5,7 +5,7 @@ const {test}=require('node:test'), assert=require('node:assert/strict'), fs=requ
 const ts=require('typescript'), babel=require('@babel/core');
 test('S6 Babel loose compiler preserves actual managed graph reachability and cycles',t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'managed-loose-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-    for(const name of ['ManagedGraph','SerializableMap','ExternalReference','ManagedNativeRuntime']){
+    for(const name of ['ManagedGraph','SerializableMap','ExternalReference','ManagedNativeRuntime','ManagedWireGuard']){
         const source=fs.readFileSync(path.join(__dirname,'../../engine-features',name+'.ts'),'utf8');
         const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
         const output=babel.transformSync(js,{configFile:false,babelrc:false,

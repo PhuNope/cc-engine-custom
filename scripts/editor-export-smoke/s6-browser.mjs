@@ -9,7 +9,7 @@ export async function verifyS6(cc,m,check,expectError,read) {
     class Config extends cc.ScriptableObject {constructor(){super();this.after=0;}onAfterDeserialize(){if(this.primary!==this.secondary||this.primary.next.next!==this.primary)throw Error('S6 config graph');this.after++;}}
     class Host extends cc.Component {
         constructor(){super();this.after=0;this.loaded=0;this.enabledCount=0;}
-        onAfterDeserialize(){if(this.primary!==this.secondary||this.primary.next.next!==this.primary||this.config!==this.configAgain||this.component.node!==this.target)throw Error('S6 host graph');this.after++;}
+        onAfterDeserialize(){if(this.failAfter)throw Error('S7 host callback rejected');if(this.primary!==this.secondary||this.primary.next.next!==this.primary||this.config!==this.configAgain||this.component.node!==this.target)throw Error('S6 host graph');this.after++;}
         onLoad(){if(this.after!==1||this.byNode.get(this.target)!==this.component||this.config.title!=='shared config')throw Error('S6 lifecycle before hydration');this.loaded++;}
         onEnable(){if(!this.loaded)throw Error('S6 onEnable before onLoad');this.enabledCount++;}
     }
@@ -64,4 +64,34 @@ export async function verifyS6(cc,m,check,expectError,read) {
     const missingHost=missing.scene.children[0].getComponent(nativeHost);
     expectError(()=>cc.director._nodeActivator.activateNode(missing.scene,true),'Unresolved','S6 unresolved external native dependency blocks activation');
     check(missingHost.loaded===0&&missingHost.after===0,'S6 failed graph no host lifecycle/callback');
+    const malformed=structuredClone(raw), row=malformed.find(r=>r.__type__==='Host');
+    row._managedGraphDocument=row._managedGraphDocument.replace('"version":1','"version":1,"version":1');
+    expectError(()=>cc.deserialize(malformed),'duplicate','S7 native duplicate header member rejected');
+    const wrong=structuredClone(raw), wrongRow=wrong.find(r=>r.__type__==='Host');
+    const env=JSON.parse(wrongRow._managedGraphDocument);env.host='Config';wrongRow._managedGraphDocument=JSON.stringify(env);
+    expectError(()=>cc.deserialize(wrong),'binding mismatch','S7 native declared/actual host mismatch');
+    const details=new cc.Details(), failed=cc.deserialize(structuredClone(raw),details);
+    for(let i=0;i<details.uuidList.length;i++){
+        const asset=details.uuidList[i]===m.config?cfg:details.uuidList[i]===m.data?data:null;
+        if(!asset)throw Error('Unexpected S7 fixture dependency '+details.uuidList[i]);
+        details.uuidObjList[i][details.uuidPropList[i]]=asset;
+    }
+    const failedHost=failed.scene.children[0].getComponent(nativeHost);
+    failedHost.primary='old';failedHost.failAfter=true;
+    expectError(()=>cc.director._nodeActivator.activateNode(failed.scene,true),'S7 host callback rejected','S7 native callback failure blocks scene activation');
+    check(failedHost.primary==='old'&&failedHost.loaded===0&&cfg.value===host.config,'S7 native rollback preserves owner descriptors and canonical shared asset');
+    expectError(()=>cc.director._nodeActivator.activateNode(failed.scene,true),'S7 host callback rejected','S7 failed owner cannot restart lifecycle');
+    const ref={kind:'managed-reference',classId:'Attack'};
+    const registry=new cc.ManagedGraphRegistry(bindings);
+    const field=registry.prepareFields({head:ref,record:{kind:'record',key:{kind:'string'},value:ref,partial:false},map:{kind:'map',key:ref,value:ref}});
+    const nodes=Array.from({length:4000},(_,i)=>Object.assign(new (constructors.get('Attack'))(),{damage:i}));
+    nodes.forEach((o,i)=>o.next=nodes[i^1]);
+    const record=Object.create(null);
+    for(let i=0;i<12000;i++)record['key'+String(i).padStart(5,'0')]=nodes[i%nodes.length];
+    const codec=new cc.ManagedGraphCodec(registry),start=performance.now();
+    const packed=JSON.stringify(codec.encode({head:nodes[0],record,map:new cc.SerializableMap(nodes.map(o=>[o,o.next]))},field));
+    const encode=performance.now()-start,begin=performance.now();
+    const copy=codec.decodeJson(packed,()=>({}),field),decode=performance.now()-begin;
+    check(Object.keys(copy.record).length===12000&&copy.map.size===4000&&copy.map.get(copy.head)===copy.head.next&&copy.head.next.next===copy.head,'S7 actual compiled codec 4000 objects/12000 Record/4000 Map');
+    check(JSON.stringify(codec.encode(copy,field))===packed&&packed.length<8388608&&encode<12000&&decode<12000,'S7 deterministic bounded large graph bytes='+packed.length+' encode='+Math.round(encode)+'ms decode='+Math.round(decode)+'ms');
 }

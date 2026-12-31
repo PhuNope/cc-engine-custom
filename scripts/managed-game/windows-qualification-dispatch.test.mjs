@@ -123,3 +123,8 @@ test('S5 exact managed prefab variant authoring gate',()=>{
     const name='application::managed_inspector::s5_tests::s5_create_prefab_edit_variant_clone_and_revert_one_history';
     assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
 });
+
+test('S7 exact managed migration reopen gate',()=>{
+    const name='application::managed_inspector::s7_tests::s7_hot_reload_same_class_script_move_review_undo_save_reopen';
+    assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
+});

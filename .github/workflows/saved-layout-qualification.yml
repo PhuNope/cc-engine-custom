@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 9f60d13e905977ab33d9d999346c7266cf4380cc
+          ref: 0a249a706cdc6d2f416f827399a47f1f0b4ca974
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -61,6 +61,10 @@ jobs:
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
           "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
+      - name: S7 explicit managed source migration, Undo and Save/Reopen
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'application::managed_inspector::s7_tests::s7_hot_reload_same_class_script_move_review_undo_save_reopen'
       - name: S5 native managed prefab and typed variant authoring
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -212,7 +216,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d signals and S6 managed graph from Rust native tables in actual Chromium
+      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -223,7 +227,7 @@ jobs:
           $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
           $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
           if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1 contract drift' }
-          foreach ($name in @('ManagedGraph.ts','ManagedNativeRuntime.ts','ScriptableObject.ts','ExternalReference.ts','SerializableMap.ts')) {
+          foreach ($name in @('ManagedGraph.ts','ManagedNativeRuntime.ts','ManagedWireGuard.ts','ScriptableObject.ts','ExternalReference.ts','SerializableMap.ts')) {
             $editorHash = (Get-FileHash ".game-editor/cocos-shared/engine-features/$name").Hash
             $engineHash = (Get-FileHash "engine-features/$name").Hash
             if ($editorHash -ne $engineHash) { throw "S6 runtime contract drift: $name" }
