@@ -1,6 +1,6 @@
 /** Real Cocos compiled engine + actual AssetManager import/UUID dependency
  * loading and native prefab/component lifecycle. No JSON emulator. */
-export async function verifyS6(cc,m,check,expectError,read) {
+export async function verifyS6(cc,m,check,expectError,read,extra) {
     if(!m?.schema) throw Error('S6 fixtures missing');
     const meta=await read(m.schema);
     const {ccclass}=cc._decorator;
@@ -21,7 +21,7 @@ export async function verifyS6(cc,m,check,expectError,read) {
     const schemas=new Map(meta.classes.map(c=>[c.classId,fields(c)]));
     const raw=await read(m.importBase+'/'+m.scene.slice(0,2)+'/'+m.scene+'.json');
     expectError(()=>cc.deserialize(structuredClone(raw)),'registry','S6 rejects native graph before generated registry');
-    cc.installNativeManagedRuntime(bindings,schemas);
+    cc.installNativeManagedRuntime(extra?bindings.concat(extra.managedBindings):bindings,extra?new Map([...schemas,...extra.hostSchemas]):schemas);
     const broken=structuredClone(raw);broken.find(row=>row.__type__==='Host').__type__='NonexistentS6Host';
     expectError(()=>cc.deserialize(broken),'unregistered serialized host','S6 missing native host fails before constructor');
     // Real Cocos AssetManager dynamically fetches native UUID tables and

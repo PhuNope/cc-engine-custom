@@ -33,7 +33,7 @@ import { NodeEventType } from './node-event';
 import { assertIsTrue } from '../core/data/utils/asserts';
 import type { Component } from './component';
 import type { Node } from './node';
-import { hydrateNativeTree, hydrateNativeComponent } from '../serialization/managed-native';
+import { hydrateNativeTree, hydrateNativeComponent, disposeNativeEvents } from '../serialization/managed-native';
 
 const MAX_POOL_SIZE = 4;
 
@@ -241,6 +241,7 @@ export default class NodeActivator {
      * @param comp Target component
      */
     public destroyComp (comp: Component): void {
+        disposeNativeEvents(comp);
         // ensure onDisable called
         legacyCC.director._compScheduler.disableComp(comp);
 
@@ -403,6 +404,7 @@ if (EDITOR) {
     };
 
     NodeActivator.prototype.destroyComp = (comp: Component): void => {
+        disposeNativeEvents(comp);
         // ensure onDisable called
         legacyCC.director._compScheduler.disableComp(comp);
 

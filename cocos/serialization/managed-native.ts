@@ -1,9 +1,10 @@
 // Native Cocos bridge for S6; actual references are assigned by Details and
 // assetManager, never found by a name/path or reloaded during activation.
 import { legacyCC } from '../core/global-exports';
+import { isValid } from '../core/data/object';
 import { getClassById, getClassByName } from '../core/utils/js';
 import { ScriptableObject } from '../../engine-features/ScriptableObject';
-import { hydrateNativeManagedOwners, NativeManagedCarrier, NativeManagedPort, getNativeManagedScriptable, validateNativeManagedHeader, captureNativeManagedClone } from '../../engine-features/ManagedNativeRuntime';
+import { hydrateNativeManagedOwners, NativeManagedCarrier, NativeManagedPort, getNativeManagedScriptable, validateNativeManagedHeader, captureNativeManagedClone, disposeNativeManagedEvents } from '../../engine-features/ManagedNativeRuntime';
 import type { Node } from '../scene-graph/node';
 import type { Component } from '../scene-graph/component';
 
@@ -29,7 +30,11 @@ const port: NativeManagedPort = {
     },
     assetUuid: value => (value as {_uuid?:string})._uuid,
     isDefaultAsset: value => !!(value as {isDefault?:boolean}).isDefault,
+    isEventOwnerLive: carrier => isValid(carrier,true),
+    isEventTargetLive: (value,kind,carrier) => isValid(carrier,true) && (kind!=='component'||(value as Component).enabled),
 };
+
+export function disposeNativeEvents(carrier:NativeManagedCarrier):void {disposeNativeManagedEvents(carrier);}
 
 export function hydrateNativeComponent(component: Component): void {
     if (component._managedGraphDocument) hydrateNativeManagedOwners([component],port);

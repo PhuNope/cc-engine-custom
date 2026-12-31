@@ -1,0 +1,5 @@
+# EV3 native event serialization
+
+Shared managed graph event wire consumes explicit generated EV2 callable registry factory. Native table dependencies are real Cocos object IDs and UUID assets. EV3 event port lives in the S6 owner-local graph: nested values, declaring event schema and exact listener targets, self, clone rehydrate before callbacks/lifecycle. Owner disposal and target validity/disabled state block stale calls; runtime subscriptions never enter wire. Native fixture uses Rust-exported Scene/Prefab/Variant/SO with actual AssetManager, compiled callable bridges and real NodeActivator. Scalar callable ABI remains EV1/EV2, no automatic old Button replacement or production gameplay bundle activation (EV4/EV5).
+
+Local actual compiled runtime Chromium: 104 checks, 19 dedicated EV3. EV1 runtime subscriber snapshot fixed for ccbuild loose Set spread (Array.from); actual transformed and native clone oracle now passes. Selected Engine Node suite 149/149. Windows qualification pending.

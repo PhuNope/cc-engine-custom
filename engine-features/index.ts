@@ -16,3 +16,5 @@ export type { ExternalReferenceKind, ExternalReferenceSchema, ExternalReferenceI
 export * from './SerializableEvent';
 
 export * from "./CallableRegistry";
+
+export * from "./ManagedEventRuntime";
