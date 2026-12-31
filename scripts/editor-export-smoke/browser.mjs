@@ -114,6 +114,7 @@ async function run(){
     const config=await (await fetch('/config.json')).json();
     const cc=await import(config.entry);
     check(typeof cc.deserialize==='function'&&typeof cc.instantiate==='function'&&typeof cc.Details==='function','actual engine APIs available');
+    if(config.ev5Only){const {verifyEV5}=await import('/ev5-browser.mjs');await verifyEV5(cc,check,read);return {status:'pass',checks:completed};}
     const {ProbeClass,StatsClass}=registerScripts(cc);
     const m=await read('manifest.json');
     check(m.version===1&&m.generator==='rust-export-runtime-fixtures','fixture contract v1');

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 8ad1e0ddb374761cca0e35758d285a62d098c84c
+          ref: c27554911042002e6b6aaff149aa684d06247ab5
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -216,7 +216,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables, EV3 native events and EV4 native UI
+      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables, EV3 native events, EV4 native UI and EV5 production
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -248,6 +248,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:COCOS_REQUIRE_S6 = '1'
           $env:COCOS_REQUIRE_EV2 = '1'
+          $env:COCOS_REQUIRE_EV5 = '1'
           node .game-editor/tools/semantic-index/ev3-native-fixture.cjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml --example export_ev3_fixtures -- $fixture
@@ -257,6 +258,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:COCOS_REQUIRE_EV3 = '1'
 
+          node scripts/editor-export-smoke/run.mjs $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_EV5_ONLY = '1'
           node scripts/editor-export-smoke/run.mjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload bounded fixture evidence on failure

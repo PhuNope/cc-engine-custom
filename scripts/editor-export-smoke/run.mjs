@@ -16,7 +16,8 @@ if (!fixtures) throw new Error('Usage: node scripts/editor-export-smoke/run.mjs 
 const manifest=JSON.parse(await readFile(resolve(fixtures,'manifest.json'),'utf8'));
 if(manifest.version!==1||manifest.generator!=='rust-export-runtime-fixtures') throw new Error('Run Rust fixture generator first');
 if(process.env.COCOS_REQUIRE_S6==='1'&&!manifest.s6)throw Error('Missing S6 Rust native fixture');
-const ev2=process.env.COCOS_REQUIRE_EV2==='1',ev3=process.env.COCOS_REQUIRE_EV3==='1';
+const ev2=process.env.COCOS_REQUIRE_EV2==='1',ev3=process.env.COCOS_REQUIRE_EV3==='1',ev5Only=process.env.COCOS_EV5_ONLY==='1';
+if(ev5Only){await stat(resolve(fixtures,'ev5-package/manifest.json'));await stat(resolve(fixtures,'ev5.json'));}
 if(ev3){await stat(resolve(fixtures,'ev3-runtime.mjs'));await stat(resolve(fixtures,'ev3.json'));await stat(resolve(fixtures,'ev4.json'));}
 if(ev2){await stat(resolve(fixtures,'ev2-runtime.mjs'));await stat(resolve(fixtures,'ev2-catalog.json'));}
 const temp=await mkdtemp(resolve(tmpdir(),'cocos-export-smoke-'));
@@ -40,8 +41,8 @@ try {
     await stat(inside(out,entry));
     const browserURL=(name)=>'/engine/'+name.replace(/^\.\//,'');
     const aliases=Object.fromEntries(Object.entries(build.chunkAliases||{}).map(([key,value])=>[key,browserURL(value)]));
-    if(ev2||ev3)aliases.cc=browserURL(entry);
-    const config=JSON.stringify({entry:browserURL(entry),ev2,ev3});
+    if(ev2||ev3||ev5Only)aliases.cc=browserURL(entry);
+    const config=JSON.stringify({entry:browserURL(entry),ev2,ev3,ev5Only});
     const html='<!doctype html><meta charset="utf-8"><title>Cocos export smoke</title><body><div id="GameDiv"><div id="Cocos3dGameContainer"><canvas id="GameCanvas" width="640" height="480"></canvas></div></div><p>Running engine smoke test</p></body>'
         +'<script type="importmap">'+JSON.stringify({imports:aliases}).replace(/</g,'\\u003c')+'</script>'
         +'<script type="module" src="/browser.mjs"></script>';
@@ -66,6 +67,7 @@ try {
             else if(url.pathname==='/ev2-browser.mjs')file=resolve(here,'ev2-browser.mjs');
             else if(url.pathname==='/ev3-browser.mjs')file=resolve(here,'ev3-browser.mjs');
             else if(url.pathname==='/ev4-browser.mjs')file=resolve(here,'ev4-browser.mjs');
+            else if(url.pathname==='/ev5-browser.mjs')file=resolve(here,'ev5-browser.mjs');
             else if(url.pathname.startsWith('/engine/'))file=inside(out,decodeURIComponent(url.pathname.slice(8)));
             else if(url.pathname.startsWith('/fixtures/'))file=inside(fixtures,decodeURIComponent(url.pathname.slice(10)));
             else {res.writeHead(404).end();return;}
