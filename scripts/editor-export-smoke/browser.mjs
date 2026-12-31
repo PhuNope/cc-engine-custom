@@ -114,6 +114,7 @@ async function run(){
     const config=await (await fetch('/config.json')).json();
     const cc=await import(config.entry);
     check(typeof cc.deserialize==='function'&&typeof cc.instantiate==='function'&&typeof cc.Details==='function','actual engine APIs available');
+    if(config.ev6Only){const {verifyEV6}=await import("/ev6-browser.mjs");await verifyEV6(cc,check,read);return {status:"pass",checks:completed};}
     if(config.ev5Only){const {verifyEV5}=await import('/ev5-browser.mjs');await verifyEV5(cc,check,read);return {status:'pass',checks:completed};}
     const {ProbeClass,StatsClass}=registerScripts(cc);
     const m=await read('manifest.json');

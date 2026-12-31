@@ -44,6 +44,8 @@
     "audio": {"requires":["content"]},
     "animation": {"requires":["core"]},
     "remote-content": {"requires":["content"],"capabilities":["remote-data"]},
+    "serialized-events": {"requires":["serialization"]},
+    "serialized-event-content": {"requires":["serialized-events","remote-content"]},
     "gameplay-update": {"requires":["remote-content"],"capabilities":["remote-code"]},
     "runtime-debug": {"requires":["core"]},
     "physics-debug-2d": {"requires":["runtime-debug","physics-2d","render-core"]}

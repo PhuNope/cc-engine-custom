@@ -4,7 +4,7 @@ import { legacyCC } from '../core/global-exports';
 import { isValid } from '../core/data/object';
 import { getClassById, getClassByName } from '../core/utils/js';
 import { ScriptableObject } from '../../engine-features/ScriptableObject';
-import { hydrateNativeManagedOwners, NativeManagedCarrier, NativeManagedPort, getNativeManagedScriptable, validateNativeManagedHeader, captureNativeManagedClone, disposeNativeManagedEvents } from '../../engine-features/ManagedNativeRuntime';
+import { hydrateNativeManagedOwners, NativeManagedCarrier, NativeManagedPort, getNativeManagedScriptable, validateNativeManagedHeader, validateNativeManagedContentCarrier, captureNativeManagedClone, disposeNativeManagedEvents } from '../../engine-features/ManagedNativeRuntime';
 import type { Node } from '../scene-graph/node';
 import type { Component } from '../scene-graph/component';
 import { disposeBuiltinEvents } from './builtin-event';
@@ -66,6 +66,59 @@ export function preflightNativeManagedTable(data:unknown):void {
         const id=value.__type__;
         if(typeof id!=='string'||!getClassById(id))throw Error('S6 unregistered serialized host class: '+String(id));
         validateNativeManagedHeader(value as NativeManagedCarrier,id);
+    }
+}
+
+/** EV6 validates the whole candidate closure against the installed actual
+ * native classes/managed schemas using prototype-only reference placeholders.
+ * Never deserialize a candidate before the remote content admission commits. */
+export function validateNativeEventContentTables(entries: readonly (readonly [string, readonly any[]])[]):void {
+    const tables=new Map<string,readonly any[]>();
+    for(const [id,table] of entries){
+        if(tables.has(id)||!Array.isArray(table)||!table.length||table.length>100000)throw Error('EV6 malformed/duplicate native table');
+        tables.set(id,table);
+    }
+    const placeholder=(id:string):object=>{
+        const ctor=classForId(id);if(!ctor)throw Error('EV6 unregistered native class '+id);
+        return Object.create(ctor.prototype) as object;
+    };
+    const assets=new Map<string,object>();
+    const assetObject=(uuid:string,kind:string):object=>{
+        const table=tables.get(uuid);if(!table)throw Error('EV6 missing native dependency '+uuid);
+        const root=table[0],type=root.__type__;
+        let runtime=type;
+        if(kind==='scriptable'){
+            if(type!=='cc.ManagedScriptableAsset'||typeof root._managedGraphDocument!=='string')throw Error('EV6 expected ScriptableObject carrier');
+            const env=JSON.parse(root._managedGraphDocument);runtime=env.runtimeClass;
+        }else if(type==='cc.ManagedScriptableAsset')throw Error('EV6 ScriptableObject requires explicit kind');
+        const key=kind+'|'+uuid;let value=assets.get(key);
+        if(!value){value=placeholder(runtime);assets.set(key,value);}
+        return value;
+    };
+    for(const [uuid,table] of tables){
+        const local=new Map<number,object>();
+        const at=(i:number):object=>{
+            if(!Number.isSafeInteger(i)||i<0||i>=table.length||typeof table[i]?.__type__!=='string')throw Error('EV6 invalid native object reference '+uuid);
+            let value=local.get(i);if(!value){value=placeholder(table[i].__type__);local.set(i,value);}return value;
+        };
+        for(let i=0;i<table.length;i++){
+            const record=table[i];
+            if(!record||typeof record!=='object'||typeof record.__type__!=='string'||!classForId(record.__type__))throw Error('EV6 unregistered native table record '+uuid+':'+i);
+            if(typeof record._managedGraphDocument!=='string'||!record._managedGraphDocument)continue;
+            const env=JSON.parse(record._managedGraphDocument);
+            const owner=env.scope==='asset'?assetObject(uuid,'scriptable'):at(i);
+            validateNativeManagedContentCarrier(record,record.__type__,owner,(row,j)=>{
+                const ref=record._managedGraphReferences[j];
+                if(!ref||typeof ref!=='object')throw Error('EV6 invalid native reference');
+                if(row.kind==='node'||row.kind==='component'){
+                    const value=at(ref.__id__);
+                    if(!port.isKind(value,row.kind))throw Error('EV6 wrong native reference kind');
+                    return value;
+                }
+                if(typeof ref.__uuid__!=='string'||row.runtimeUuid!==ref.__uuid__)throw Error('EV6 wrong native UUID identity');
+                return assetObject(ref.__uuid__,row.kind);
+            },port);
+        }
     }
 }
 

@@ -33,6 +33,7 @@ import { retry, RetryFunction, urlAppendTimestamp } from './utilities';
 import { IConfigOption } from './config';
 import { CCON, decodeCCONBinary } from '../../serialization/ccon';
 import type { AssetManager } from './asset-manager';
+import { verifiedNativeEventImport } from './native-event-imports';
 
 export type DownloadHandler = (url: string, options: Record<string, any>, onComplete: ((err: Error | null, data?: any) => void)) => void;
 
@@ -59,6 +60,10 @@ const downloadBlob = (url: string, options: Record<string, any>, onComplete: ((e
 };
 
 const downloadJson = (url: string, options: Record<string, any>, onComplete: ((err: Error | null, data?: Record<string, any> | null) => void)): void => {
+    try {
+        const verified=verifiedNativeEventImport(url);
+        if(verified.matched){Promise.resolve().then(()=>onComplete(null,verified.data));return;}
+    } catch(error){Promise.resolve().then(()=>onComplete(error as Error));return;}
     options.xhrResponseType = 'json';
     downloadFile(url, options, options.onFileProgress as FileProgressCallback, onComplete);
 };

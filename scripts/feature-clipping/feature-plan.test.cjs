@@ -47,3 +47,13 @@ test('2D physics debug is an explicit optional render dependency closure',()=>{
     assert.throws(()=>plan({enable:['physics-debug-2d'],disable:['runtime-debug']}),/physics-debug-2d.*runtime-debug/);
     assert.equal(debug.buildQualified,false);
 });
+
+test('EV6 clips generated event capability only without local/remote roots or preservation',()=>{
+    const {planNativeEvents}=require('./plan-native-events.cjs');
+    const empty={target:'web-webgl2',authoredRoots:[],remoteBundleRoots:[],preserveRemoteEvents:false};
+    assert(!planNativeEvents(empty).included.includes('serialized-events'));
+    assert(planNativeEvents({...empty,authoredRoots:['scene']}).included.includes('serialized-events'));
+    assert(planNativeEvents({...empty,remoteBundleRoots:['bundle']}).included.includes('serialized-event-content'));
+    assert(planNativeEvents({...empty,preserveRemoteEvents:true}).included.includes('serialized-event-content'));
+    assert.throws(()=>planNativeEvents({...empty,preserveRemoteEvents:true,disable:['serialized-events']}),/Disabled required/);
+});
