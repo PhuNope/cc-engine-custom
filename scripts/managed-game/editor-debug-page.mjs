@@ -49,7 +49,7 @@ export function installDebugPage(cc,authoredIds){
             draws:count(device.numDrawCalls),triangles:count(device.numTris),instances:count(device.numInstances),
             buffer_bytes:count(device.memoryStatus?.bufferSize),texture_bytes:count(device.memoryStatus?.textureSize),heap_bytes:count(performance.memory?.usedJSHeapSize),
             trace:trace.slice(),trace_truncated:traceTruncated,sample_frame:frame};
-        if(breakpoint!==null&&frame>=breakpoint){breakHit=frame;breakpoint=null;cc.game.pause();paused=true;lastBegin=null;}
+        if(breakpoint!==null&&frame>=breakpoint){breakHit=frame;breakpoint=null;director.getSystem("managed-editor-audio-v1")?.stopAll();cc.game.pause();paused=true;lastBegin=null;}
     });
     wrap(cmd,'beginRenderPass','begin_pass');wrap(cmd,'endRenderPass','end_pass');wrap(cmd,'draw','draw');
     wrap(queue,'submit','submit');wrap(device,'present','present');
@@ -77,10 +77,10 @@ export function installDebugPage(cc,authoredIds){
         });
         return {rows,map,critical};
     };
-    const snapshot=()=>{readGpu();const rows=mapNodes().rows;return {paused:cc.game.isPaused(),frame:director.getTotalFrames(),breakpoint,break_hit:breakHit,nodes:rows,metrics:{...metrics,gpu_ms:gpuMs},errors:errors.slice(),controls:director.getSystem("managed-editor-controls-v1")?.snapshot()??[],panels:director.getSystem("managed-editor-panels-v1")?.snapshot()??[],texts:director.getSystem("managed-editor-text-v1")?.snapshot()??[],language:director.getSystem("managed-editor-text-v1")?.locale()??null,particles:director.getSystem("managed-editor-particles-v1")?.snapshot()??[],rendering:director.getSystem("managed-editor-rendering-v1")?.snapshot()??null,...(director.getSystem("managed-editor-systems-v1")?{systems:director.getSystem("managed-editor-systems-v1").snapshot()}:{})};};
+    const snapshot=()=>{readGpu();const rows=mapNodes().rows;return {paused:cc.game.isPaused(),frame:director.getTotalFrames(),breakpoint,break_hit:breakHit,nodes:rows,metrics:{...metrics,gpu_ms:gpuMs},errors:errors.slice(),controls:director.getSystem("managed-editor-controls-v1")?.snapshot()??[],panels:director.getSystem("managed-editor-panels-v1")?.snapshot()??[],texts:director.getSystem("managed-editor-text-v1")?.snapshot()??[],language:director.getSystem("managed-editor-text-v1")?.locale()??null,particles:director.getSystem("managed-editor-particles-v1")?.snapshot()??[],rendering:director.getSystem("managed-editor-rendering-v1")?.snapshot()??null,...(director.getSystem("managed-editor-systems-v1")?{systems:director.getSystem("managed-editor-systems-v1").snapshot()}:{}),...(director.getSystem("managed-editor-audio-v1")?{audio:director.getSystem("managed-editor-audio-v1").snapshot()}:{})};};
     const apply=op=>{
         const before=director.getTotalFrames();
-        if(op.type==='pause'){if(paused)return {ok:false,message:'already paused'};cc.game.pause();paused=true;lastBegin=null;}
+        if(op.type==='pause'){if(paused)return {ok:false,message:'already paused'};director.getSystem('managed-editor-audio-v1')?.stopAll();cc.game.pause();paused=true;lastBegin=null;}
         else if(op.type==='resume'){if(!paused)return {ok:false,message:'not paused'};paused=false;lastBegin=null;cc.game.resume();}
         else if(op.type==='step'){
             if(!paused||!cc.game.isPaused()||director.isPaused())return {ok:false,message:'step requires paused Game'};
@@ -89,6 +89,12 @@ export function installDebugPage(cc,authoredIds){
         }else if(op.type==='break_frame'){
             if(op.frame!==null&&op.frame<=before)return {ok:false,message:'breakpoint frame already passed'};
             breakpoint=op.frame;breakHit=null;
+        }else if(op.type==='audio_play'){
+            if(paused||!director.getSystem('managed-editor-audio-v1')?.play(op.source,op.offset))return {ok:false,message:'Click Game View to unlock audio; source unavailable'};
+        }else if(op.type==='audio_stop'){
+            if(!director.getSystem('managed-editor-audio-v1')?.stop(op.source))return {ok:false,message:'Source not playing'};
+        }else if(op.type==='audio_bus'){
+            if(!director.getSystem('managed-editor-audio-v1')?.setBus(op.bus,op.gain_db,op.mute,op.solo))return {ok:false,message:'Invalid mixer bus'};
         }else if(op.type==='service_set'){
             if(!paused||!cc.game.isPaused())return {ok:false,message:'Service edit requires Pause'};
             const service=director.getSystem('managed-editor-systems-v1')?.service(op.name);

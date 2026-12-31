@@ -39,6 +39,7 @@ $ignored = @(
     'presentation::app::managed_game::tests::editor_camera::actual_gd12a_material_pass_preview',
     'presentation::app::managed_game::tests::editor_camera::actual_gd12_full_shader_particles_frame_debugger',
     'presentation::app::managed_game::tests::editor_camera::actual_gd13_runtime_systems',
+    'presentation::app::managed_game::tests::editor_camera::actual_gd14_audio_mixer_pcm_native_meters',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_stop',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite',
     'presentation::app::managed_game::tests::editor_camera::actual_editor_camera_sprite_layers',

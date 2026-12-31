@@ -186,7 +186,21 @@ test('managed project systems sealed only for Camera, reject duplicate action bi
     assert.throws(()=>validateScene(data),/require Camera|requires Sprite|Unsupported/);
     const bad=structuredClone(table);bad[0].systemsV1.actions.push({name:'Other',dead_zone:0,bindings:['KeyJ']});
     assert.throws(()=>validateScene(Buffer.from(JSON.stringify(bad)),CAMERA_PROFILE),/runtime systems/);
-    await stageGame({...request,profile:CAMERA_PROFILE},fakeCompiler);
+    await stageGame({...request,profile:CAMERA_PROFILE},fakeCompiler,async out=>writeFile(join(out,'builtin.mjs'),'// compiler fixture'));
     assert.deepEqual(await readFile(join(request.assets,'scene.json')),data);
     assert.match(await readFile(join(request.assets,'runtime-systems.mjs'),'utf8'),/addPersistRootNode/);
+});
+
+test('managed audio packet verified before compiler and sealed with companion Web Audio runtime',async t=>{
+    const request=await fixture(t);const table=JSON.parse(await readFile(new URL('./fixtures/camera.scene.json',import.meta.url),'utf8'));
+    const id='12345678-1234-1234-1234-123456789abc',source='12345678-1234-1234-1234-123456789abd';
+    table[0].audioV1={version:1,mixer:{version:1,buses:[{id:'Master',label:'Master',parent:null,gain_db:0,mute:false,solo:false,sends:[],effects:[]}],routes:{[id]:'Master'}},sources:[{id:source,owner:null,clip:id,bus:'Master',volume:1,looping:false,autoplay:false}]};
+    const bytes=Buffer.from(JSON.stringify(table));await writeFile(request.scenePath,bytes);assert.throws(()=>validateScene(bytes),/Audio requires Camera/);
+    const audioPath=join(request.assets,'..','audio.wavpack');await writeFile(audioPath,Buffer.from('bad'));
+    await assert.rejects(stageGame({...request,profile:CAMERA_PROFILE,audioPath},()=>assert.fail()),/audio packet/);
+    const wav=Buffer.alloc(46);wav.write('RIFF');wav.writeUInt32LE(38,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(2,40);
+    const h=Buffer.alloc(46);h.write('AUV1');h.writeUInt16LE(1,4);h.write(id,6);h.writeUInt32LE(wav.length,42);const packet=Buffer.concat([h,wav]);await writeFile(audioPath,packet);
+    await stageGame({...request,profile:CAMERA_PROFILE,audioPath},fakeCompiler,async out=>writeFile(join(out,'builtin.mjs'),'// fixture'));
+    assert.deepEqual(await readFile(join(request.assets,'audio.wavpack')),packet);
+    assert.match(await readFile(join(request.assets,'runtime-audio.mjs'),'utf8'),/createAnalyser/);
 });

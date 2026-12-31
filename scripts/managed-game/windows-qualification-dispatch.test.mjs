@@ -78,3 +78,10 @@ test('GD13 full managed systems has independent exact native Windows gate',()=>{
     assert.equal(workflow.split(name).length-1,1);
     assert.equal(runner.split(name).length-1,1);
 });
+
+
+test('GD14 actual PCM graph and analyser gate is exact and independent',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_gd14_audio_mixer_pcm_native_meters';
+    assert.equal(workflow.split(name).length-1,1);assert.equal(runner.split(name).length-1,1);
+    assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
+});

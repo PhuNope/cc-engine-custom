@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 42
+    timeout-minutes: 45
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 113d2c74845f0e68ed2a60722cce8b78988cbaed
+          ref: 1e0047fb94aa3dd4bd53ff9073025437d80e69b4
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs scripts/managed-game/runtime-ui.test.mjs scripts/managed-game/runtime-systems.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs scripts/managed-game/runtime-ui.test.mjs scripts/managed-game/runtime-systems.test.mjs scripts/managed-game/runtime-audio.test.mjs
       - name: Setup Windows host
         id: host_setup
         if: runner.os == 'Windows'
@@ -160,6 +160,10 @@ jobs:
       - name: GD13 actual Director persistent root transfer
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         run: node --test scripts/managed-game/runtime-systems.actual.test.mjs
+      - name: GD14 actual Web Audio PCM bus routing effects and meters
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd14_audio_mixer_pcm_native_meters'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

@@ -10,6 +10,7 @@ const phase = name => { document.body.dataset.gamePhase = name; };
 function fail() {
     document.body.dataset.gameFailed = 'true';
     pipeline?.stopCameraPasses();
+    cc?.director?.getSystem("managed-editor-audio-v1")?.dispose();
     cc?.director?.getSystem("managed-editor-systems-v1")?.dispose();
     if (cc?.game?.inited) cc.game.pause();
 }
@@ -43,7 +44,13 @@ async function boot() {
     }
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
-    let attach, bindMesh, animate, startSystems;
+    let attach, bindMesh, animate, startSystems,startAudio;
+    if(Object.hasOwn(table[0],'audioV1')){
+        const {validateAudio,decodeAudioPacket,installAudio}=await import('/runtime-audio.mjs');
+        const audio=validateAudio(table[0].audioV1,table);delete table[0].audioV1;
+        const clips=decodeAudioPacket(new Uint8Array(await (await read('/audio.wavpack')).arrayBuffer()),audio);
+        startAudio=scene=>installAudio(cc,scene,audio,clips);
+    }
     if(Object.hasOwn(table[0],'systemsV1')){
         const {validateSystems,installRuntimeSystems}=await import('/runtime-systems.mjs');
         const systems=validateSystems(table[0].systemsV1);delete table[0].systemsV1;
@@ -92,6 +99,7 @@ async function boot() {
             }
             animate?.(asset.scene);
             startSystems?.(asset.scene);
+            startAudio?.(asset.scene);
             phase('scene-active');
         } catch {
             fail();

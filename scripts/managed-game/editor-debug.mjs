@@ -12,6 +12,9 @@ function value(v,field){
 export function validDebugOperation(o){
     if(o?.type==='pause'||o?.type==='resume'||o?.type==='step')return exact(o,['type']);
     if(o?.type==='break_frame')return exact(o,['type','frame'])&&(o.frame===null||(safe(o.frame)&&o.frame>0));
+    if(o?.type==='audio_play')return exact(o,['type','source','offset'])&&typeof o.source==='string'&&/^[0-9a-f-]{36}$/.test(o.source)&&Number.isFinite(o.offset)&&o.offset>=0&&o.offset<=120;
+    if(o?.type==='audio_stop')return exact(o,['type','source'])&&typeof o.source==='string'&&/^[0-9a-f-]{36}$/.test(o.source);
+    if(o?.type==='audio_bus')return exact(o,['type','bus','gain_db','mute','solo'])&&typeof o.bus==='string'&&o.bus.trim()===o.bus&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(o.bus)&&Number.isFinite(o.gain_db)&&o.gain_db>=-80&&o.gain_db<=12&&typeof o.mute==='boolean'&&typeof o.solo==='boolean'&&(o.bus!=='Master'||!o.solo);
     if(o?.type==='service_set')return exact(o,['type','name','expected','value'])&&typeof o.name==='string'&&o.name.trim()===o.name&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(o.name)&&[o.expected,o.value].every(v=>Number.isInteger(v)&&v>=-2147483648&&v<=2147483647);
     if(o?.type==='navigation_query')return exact(o,['type','start','goal'])&&[o.start,o.goal].every(p=>Array.isArray(p)&&p.length===2&&p.every(v=>Number.isInteger(v)&&v>=0&&v<32));
     return o?.type==='set' &&exact(o,['type','node','field','expected','value'])&&typeof o.node==='string'&&o.node.length>0&&o.node.length<=128&&!o.node.includes('\0')

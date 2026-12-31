@@ -88,7 +88,7 @@ export function installRuntimeSystems(cc,scene,config){
             if(!d.isPersistRootNode(node))throw Error('Persistent startup root rejected');
         }
         system.update=()=>{
-            if(!active||typing()||document.hidden){clear();return;}
+            if(!active||typing()){clear();return;} // Managed offscreen view is governed by explicit Editor capture/reset.
             // Actual browser Gamepad API; no fabricated connection. Tests use
             // actionRouter.sample separately for deterministic synthetic inputs.
             let p=null;try{p=Array.from(navigator.getGamepads?.()??[]).find(p=>p?.connected===true)??null;}catch{}
@@ -102,9 +102,10 @@ export function installRuntimeSystems(cc,scene,config){
         };
         system.path=(start,goal)=>gridPath(c.navigation,start,goal);
         system.worldPath=(start,goal)=>gridPath(c.navigation,start,goal)?.map(([x,y])=>[(x+.5)*c.navigation.cell_size,(y+.5)*c.navigation.cell_size])??null;
-        system.reset=reset;
+        system.capture=()=>{active=true;};
+    system.reset=reset;
         system.dispose=dispose;
-        system.snapshot=()=>({actions:router.snapshot(),gamepad,services:[...roots].map(([name,{node,api}])=>({name,id:node.uuid,value:api.value,persistent:d.isPersistRootNode(node),in_scene:node.parent===d.getScene()})),
+        system.snapshot=()=>({actions:router.snapshot(),gamepad,captured:active,text_focused:typing(),hidden:document.hidden,services:[...roots].map(([name,{node,api}])=>({name,id:node.uuid,value:api.value,persistent:d.isPersistRootNode(node),in_scene:node.parent===d.getScene()})),
             navigation:nav?{width:c.navigation.width,height:c.navigation.height,start:nav.start.slice(),goal:nav.goal.slice(),path:nav.path?.map(p=>p.slice())??null}:null});
         d.registerSystem(SYSTEM,system,85);registered=true;
         globalThis.addEventListener('pointerdown',focus,true);globalThis.addEventListener('keydown',key,true);globalThis.addEventListener('keyup',key,true);

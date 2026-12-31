@@ -159,3 +159,13 @@ test('bounded Unicode committed and preedit events reach only text transport',as
     for(const bad of [{...commit,text:'a\nb'},{...commit,text:'x'.repeat(257)},{...pre,selection_end:3},{...commit,text:'\ud800'}])await assert.rejects(send([bad]));
     await send([pre,commit]);assert.deepEqual(calls,[pre,commit]);
 });
+
+test('managed capture admits only after native primary press; reset precedes held-key release',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'managed-action-capture-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const calls=[];
+    const input=new EditorInput(dir,15n,{bounds:async()=>({x:0,y:0,width:100,height:100}),mouse:async e=>calls.push(e.type),key:async e=>calls.push(e.type+':'+e.code),captureActions:async()=>calls.push('capture'),resetActions:async()=>calls.push('reset')});
+    const send=async(events,sequence)=>{await writeFile(join(dir,'editor-input.json'),JSON.stringify({session:'15',sequence,events}));await input.poll(async()=>false);};
+    await send([press,{...press,down:false},{type:'key',code:'KeyJ',down:true}],1);
+    await send([{type:'reset'}],2);
+    assert.deepEqual(calls,['mousePressed','capture','mouseReleased','rawKeyDown:KeyJ','reset','keyUp:KeyJ']);
+});

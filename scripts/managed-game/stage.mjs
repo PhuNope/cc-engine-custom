@@ -3,6 +3,7 @@
 // require typed, bounded image packets and a separate explicit option.
 import { validateUi,validateTextureSlices } from './runtime-ui.mjs';
 import { decodeTextures } from './sprite-layout.mjs';
+import { validateAudio,decodeAudioPacket } from './runtime-audio.mjs';
 import { validateSystems } from './runtime-systems.mjs';
 import { validateAnimation } from './animation.mjs';
 import { validateMesh } from './camera-mesh.mjs';
@@ -44,6 +45,7 @@ export function validateScene(bytes, profile = PROFILE) {
         validateFeatures(table[0]);
     }
     validateAnimation(table[0].animationV1,table);
+    if(validateAudio(table[0].audioV1,table))check(cameraProfile,"Audio requires Camera");
     if(validateSystems(table[0].systemsV1))check(cameraProfile,"Runtime systems require Camera");
     const ui=validateUi(table);if(ui)check(isSpriteProfile(profile),"Managed UI requires Sprite profile");
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
@@ -176,12 +178,16 @@ async function packageCamera(assets, mesh) {
     await stageCameraPipeline(assets, mesh);
 }
 
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath },
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath, audioPath },
     compiler = compile, packagePipeline = packageCamera) {
     width = dimension(width); height = dimension(height);
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
     const table = JSON.parse(scene);
+    const audioMeta=validateAudio(table[0].audioV1,table);
+    check(!!audioMeta===(typeof audioPath==='string'),'Audio packet/profile mismatch');
+    let audio;
+    if(audioMeta){const info=await lstat(audioPath);check(info.isFile()&&info.size>=6&&info.size<=16*1024*1024,'Invalid audio packet file');audio=await readFile(audioPath);decodeAudioPacket(audio,audioMeta);}
     if (uuids) compileSpriteResources(spriteGroups(spriteLayout(table), table[0]));
     const features = projectFeatures(table[0]);
     const material = await readProjectMaterial(materialPath, features);
@@ -224,6 +230,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
+    if(audio){await writeFile(resolve(assets,'runtime-audio.mjs'),await readFile(resolve(here,'runtime-audio.mjs')),{flag:'wx'});await writeFile(resolve(assets,'audio.wavpack'),audio,{flag:'wx'});}
     if(table[0].systemsV1!==undefined)await writeFile(resolve(assets,'runtime-systems.mjs'),await readFile(resolve(here,'runtime-systems.mjs')),{flag:'wx'});
     if (table[0].animationV1 !== undefined) await writeFile(resolve(assets,'animation.mjs'),await readFile(resolve(here,'animation.mjs')),{flag:'wx'});
     if (material) {
@@ -246,13 +253,15 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     // full staged inventory after successful producer completion.
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    check(process.argv.length === 6 || (process.argv.length === 7 && process.argv[6] === '--camera')
-        || (process.argv.length === 8 && ['--camera-sprite', '--camera-sprites'].includes(process.argv[6]))
-        || (process.argv.length === 10 && process.argv[6] === '--camera-sprites' && process.argv[8] === '--material'),
-        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera | --camera-sprite <packet> | --camera-sprites <packet> [--material <json>]]');
-    const [scenePath, assets, width, height, camera, spritePath, , materialPath] = process.argv.slice(2);
-    const modes = new Map([['--camera', CAMERA_PROFILE], ['--camera-sprite', SPRITE_PROFILE],
-        ['--camera-sprites', STACK_PROFILE]]);
+    const args=process.argv.slice(2);
+    let audioPath;
+    if(args.length>=6&&args[args.length-2]==='--audio'){audioPath=args.pop();args.pop();}
+    check(args.length === 4 || (args.length === 5 && args[4] === '--camera')
+        || (args.length === 6 && ['--camera-sprite', '--camera-sprites'].includes(args[4]))
+        || (args.length === 8 && args[4] === '--camera-sprites' && args[6] === '--material'),
+        'Usage: stage.mjs <native-scene> <empty-assets-dir> <width> <height> [--camera | --camera-sprite <packet> | --camera-sprites <packet> [--material <json>]] [--audio <packet>]');
+    const [scenePath, assets, width, height, camera, spritePath, , materialPath] = args;
+    const modes = new Map([['--camera', CAMERA_PROFILE], ['--camera-sprite', SPRITE_PROFILE], ['--camera-sprites', STACK_PROFILE]]);
     await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
-        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath });
+        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath,audioPath });
 }

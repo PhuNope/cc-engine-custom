@@ -128,6 +128,10 @@ export class EditorInput {
             ...this.#point, type: move ? 'mouseMoved' : down ? 'mousePressed' : 'mouseReleased',
             button: move ? 'none' : 'left', buttons: this.#pressed ? 1 : 0, clickCount: move ? 0 : 1,
         });
+        // The Editor already validated that the primary press is inside the
+        // visible Game View. Admit capture after the actual native click,
+        // not solely via DOM pointer targeting in a headless embedded tab.
+        if(!move&&down)await this.#transport.captureActions?.();
     }
 
     async release() {

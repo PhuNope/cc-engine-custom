@@ -288,6 +288,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             '/builtin-meta.json', '/effects.json', '/effect-settings.bin']) {
             assert.ok(requests.has(path), 'Missing Builtin request: ' + path);
         }
+        if(sceneMetadata.audioV1)for(const path of ['/runtime-audio.mjs','/audio.wavpack'])assert.ok(requests.has(path),'Missing managed audio request');
         if(sceneMetadata.systemsV1)assert.ok(requests.has('/runtime-systems.mjs'),'Missing managed runtime systems request');
         if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
         if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs', '/runtime-ui.mjs']) {
@@ -333,7 +334,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             let capture,debugDimensions,stepImage;
             const transport = {
                 bounds,
-                ...(sceneMetadata.systemsV1?{resetActions:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-systems-v1")?.reset();return true;})()',true);}}:{}),
+                ...(sceneMetadata.systemsV1?{captureActions:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-systems-v1")?.capture();return true;})()',true);},resetActions:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-systems-v1")?.reset();return true;})()',true);}}:{}),
                 ...(sceneMetadata.uiV1?.controls?.length?{cancelControls:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-controls-v1")?.cancel();return true;})()',true);}}:{}),
                 ...(sceneMetadata.uiV1?.texts?.some(r=>r.text.kind==='input')?{text:async event=>{
                     const allowed=await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');return cc.director.getSystem("managed-editor-text-v1")?.canReceive()===true;})()',true);
@@ -491,7 +492,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 // Invoke actual Engine pause, not a page readiness marker.
                 const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
                     + JSON.stringify(config.entry) + ');(await import("/camera-pipeline.mjs")).stopCameraPasses();'
-                    + 'cc.director.getSystem("managed-editor-systems-v1")?.dispose();globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
+                    + 'await cc.director.getSystem("managed-editor-audio-v1")?.dispose();cc.director.getSystem("managed-editor-systems-v1")?.dispose();globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
                 const paused = await evaluate(pause, true);
                 phase = 'stop-pause-state';
                 assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');
