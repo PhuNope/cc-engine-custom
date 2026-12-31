@@ -15,6 +15,7 @@ const fixtures=process.argv[2]&&resolve(process.argv[2]);
 if (!fixtures) throw new Error('Usage: node scripts/editor-export-smoke/run.mjs <fixture-dir>');
 const manifest=JSON.parse(await readFile(resolve(fixtures,'manifest.json'),'utf8'));
 if(manifest.version!==1||manifest.generator!=='rust-export-runtime-fixtures') throw new Error('Run Rust fixture generator first');
+if(process.env.COCOS_REQUIRE_S6==='1'&&!manifest.s6)throw Error('Missing S6 Rust native fixture');
 const temp=await mkdtemp(resolve(tmpdir(),'cocos-export-smoke-'));
 let server,browser;
 let deadline;
@@ -57,6 +58,7 @@ try {
             if(url.pathname==='/config.json'){res.setHeader('Content-Type','application/json');res.end(config);return;}
             let file;
             if(url.pathname==='/browser.mjs')file=resolve(here,'browser.mjs');
+            else if(url.pathname==='/s6-browser.mjs')file=resolve(here,'s6-browser.mjs');
             else if(url.pathname.startsWith('/engine/'))file=inside(out,decodeURIComponent(url.pathname.slice(8)));
             else if(url.pathname.startsWith('/fixtures/'))file=inside(fixtures,decodeURIComponent(url.pathname.slice(10)));
             else {res.writeHead(404).end();return;}

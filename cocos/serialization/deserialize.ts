@@ -37,6 +37,7 @@ import type { MapEnum, TupleSlice } from './deserialize-type-utilities';
 const FORCE_COMPILED = false; // TODO: BUILD;
 
 import { deserializeBuiltinValueType, deserializeBuiltinValueTypeInto } from './compiled/builtin-value-type';
+import { preflightNativeManagedTable } from './managed-native';
 
 /** **************************************************************************
  * BUILT-IN TYPES / CONSTAINTS
@@ -939,6 +940,8 @@ export function deserialize (data: IDeserializeInput | string | any, details?: D
     if (typeof data === 'string') {
         data = JSON.parse(data);
     }
+
+    if (!FORCE_COMPILED && !isCompiledJson(data)) preflightNativeManagedTable(data);
 
     let isBorrowedDetails = false;
     if (!details) {

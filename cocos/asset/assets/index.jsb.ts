@@ -38,3 +38,5 @@ export { TextureCube } from './texture-cube';
 export { EffectAsset } from './effect-asset';
 export { Material } from './material';
 export { RenderTexture } from './render-texture';
+
+export { ManagedScriptableAsset } from './managed-scriptable-asset';

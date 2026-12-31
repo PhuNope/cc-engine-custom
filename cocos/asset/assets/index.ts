@@ -39,3 +39,5 @@ export { EffectAsset } from './effect-asset';
 export type { IMaterialInfo } from './material';
 export { Material } from './material';
 export { RenderTexture } from './render-texture';
+
+export { ManagedScriptableAsset } from './managed-scriptable-asset';

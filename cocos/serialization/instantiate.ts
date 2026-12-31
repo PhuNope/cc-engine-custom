@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { hydrateNativeClone } from './managed-native';
 import { DEV, JSB } from 'internal:constants';
 import {
     CCObject,
@@ -130,6 +131,7 @@ export function instantiate (original: any, internalForce?: boolean): any {
             if (JSB) {
                 updateChildrenForDeserialize(clone as Node);
             }
+            hydrateNativeClone(original,clone);
             // eslint-disable-next-line @typescript-eslint/no-unsafe-return
             return clone;
         } else if (original instanceof cclegacy.Asset) {
@@ -143,6 +145,7 @@ export function instantiate (original: any, internalForce?: boolean): any {
     if (JSB) {
         updateChildrenForDeserialize(clone as Node);
     }
+    hydrateNativeClone(original,clone);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return clone;
 }

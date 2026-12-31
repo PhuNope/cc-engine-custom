@@ -27,6 +27,7 @@
 
 /* spell-checker:words COORD, Quesada, INITED, Renerer */
 
+import { hydrateNativeTree } from '../serialization/managed-native';
 import { DEBUG, EDITOR, BUILD, TEST, EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { SceneAsset } from '../asset/assets/scene-asset';
 import { System, EventTarget, Scheduler, js, errorID, error, assertID, warnID, macro, CCObject, CCObjectFlags, cclegacy, isValid } from '../core';
@@ -404,6 +405,8 @@ export class Director extends EventTarget {
             console.time('InitScene');
         }
         scene._load();  // ensure scene initialized
+        // Fail before unloading the previous scene or invoking any lifecycle.
+        hydrateNativeTree(scene);
         if (BUILD && DEBUG) {
             // eslint-disable-next-line no-console
             console.timeEnd('InitScene');

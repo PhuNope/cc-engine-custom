@@ -36,11 +36,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 6d9b7297ac26648dff41e67d4118e02edaaab327
+          ref: 9f60d13e905977ab33d9d999346c7266cf4380cc
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
-        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs scripts/managed-game/runtime-ui.test.mjs scripts/managed-game/runtime-systems.test.mjs scripts/managed-game/runtime-audio.test.mjs scripts/managed-game/export-server.test.mjs
+        run: node --test scripts/managed-game/saved-layout-pixels.test.mjs scripts/managed-game/windows-qualification-dispatch.test.mjs scripts/managed-game/camera-readback.test.mjs scripts/managed-game/camera-readback-projection.test.mjs scripts/managed-game/editor-frame.test.mjs scripts/managed-game/editor-stream.test.mjs scripts/managed-game/editor-input.test.mjs scripts/managed-game/animation.test.mjs scripts/managed-game/stage.test.mjs scripts/managed-game/runtime-ui.test.mjs scripts/managed-game/runtime-systems.test.mjs scripts/managed-game/runtime-audio.test.mjs scripts/managed-game/export-server.test.mjs scripts/managed-native/loose-codec.test.cjs
       - name: Setup Windows host
         id: host_setup
         if: runner.os == 'Windows'
@@ -212,7 +212,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d native typed signals from Rust prefab in actual Chromium
+      - name: GD3d signals and S6 managed graph from Rust native tables in actual Chromium
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -223,10 +223,16 @@ jobs:
           $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
           $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
           if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1 contract drift' }
+          foreach ($name in @('ManagedGraph.ts','ManagedNativeRuntime.ts','ScriptableObject.ts','ExternalReference.ts','SerializableMap.ts')) {
+            $editorHash = (Get-FileHash ".game-editor/cocos-shared/engine-features/$name").Hash
+            $engineHash = (Get-FileHash "engine-features/$name").Hash
+            if ($editorHash -ne $engineHash) { throw "S6 runtime contract drift: $name" }
+          }
           $fixture = Join-Path $env:RUNNER_TEMP 'gd3d-signals-fixtures'
           cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml --example export_runtime_fixtures -- $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CHROMIUM_BIN = $env:COCOS_TEST_CHROME
+          $env:COCOS_REQUIRE_S6 = '1'
           node scripts/editor-export-smoke/run.mjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload bounded fixture evidence on failure

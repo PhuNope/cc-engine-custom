@@ -199,6 +199,13 @@ class Component extends CCObject {
     @serializable
     public __prefab: CompPrefabInfo | null = null;
 
+    /** @engineInternal Native S6 wire graph; resolved references are native serialized objects. */
+    @serializable
+    public _managedGraphDocument = '';
+    /** @engineInternal */
+    @serializable
+    public _managedGraphReferences: CCObject[] = [];
+
     /**
      * @internal
      */

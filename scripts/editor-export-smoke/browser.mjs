@@ -148,6 +148,7 @@ async function run(){
     const broken=structuredClone(sceneTable);
     broken.find(r=>r.__type__==='E2Probe').__type__='UnregisteredE2Probe';
     expectError(()=>decode(cc,broken,assets),'Unregistered serialized class','missing class fails');
+    if(m.s6){const {verifyS6}=await import('/s6-browser.mjs');await verifyS6(cc,m.s6,check,expectError,read);}
     return {status:'pass',checks:completed};
 }
 let result;

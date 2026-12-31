@@ -33,6 +33,7 @@ import { NodeEventType } from './node-event';
 import { assertIsTrue } from '../core/data/utils/asserts';
 import type { Component } from './component';
 import type { Node } from './node';
+import { hydrateNativeTree, hydrateNativeComponent } from '../serialization/managed-native';
 
 const MAX_POOL_SIZE = 4;
 
@@ -157,6 +158,7 @@ export default class NodeActivator {
      */
     public activateNode (node: Node, active: boolean): void {
         if (active) {
+            hydrateNativeTree(node);
             const task = activateTasksPool.get();
             if (task) {
                 this._activatingStack.push(task);
@@ -197,6 +199,7 @@ export default class NodeActivator {
             // destroyed before activating
             return;
         }
+        hydrateNativeComponent(comp);
         if (!(comp._objFlags & IsPreloadStarted)) {
             comp._objFlags |= IsPreloadStarted;
             if (comp.internalPreload) {
@@ -362,6 +365,7 @@ if (EDITOR) {
         }
         // NOTE: _executeInEditMode is dynamically injected on Editor environment
         if (legacyCC.GAME_VIEW || (comp.constructor as any)._executeInEditMode) {
+            hydrateNativeComponent(comp);
             if (!(comp._objFlags & IsPreloadStarted)) {
                 comp._objFlags |= IsPreloadStarted;
                 if (comp.internalPreload) {
