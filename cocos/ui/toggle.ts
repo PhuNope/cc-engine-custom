@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, requireComponent, executionOrder, menu, tooltip, displayOrder, type, serializable } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { EventHandler as ComponentEventHandler } from '../scene-graph/component-event-handler';
@@ -128,6 +129,9 @@ export class Toggle extends Button {
     @serializable
     @tooltip('i18n:toggle.check_events')
     public checkEvents: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public checkEvent = createBuiltinEvent<[checked: boolean]>(this);
     @serializable
     protected _isChecked = true;
     @serializable
@@ -199,9 +203,9 @@ export class Toggle extends Button {
 
     protected _emitToggleEvents (): void {
         this.node.emit(Toggle.EventType.TOGGLE, this);
-        if (this.checkEvents) {
-            ComponentEventHandler.emitEvents(this.checkEvents, this);
-        }
+        dispatchBuiltinEvent(this.checkEvent, () => {
+            if (this.checkEvents) ComponentEventHandler.emitEvents(this.checkEvents, this);
+        }, this.isChecked);
     }
 }
 

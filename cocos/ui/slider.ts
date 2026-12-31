@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, executionOrder, menu, requireComponent, tooltip, type, slide, range, serializable } from 'cc.decorator';
 import { EDITOR, USE_XR } from 'internal:constants';
 import { Component, EventHandler } from '../scene-graph';
@@ -160,6 +161,9 @@ export class Slider extends Component {
     @serializable
     @tooltip('i18n:slider.slideEvents')
     public slideEvents: EventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public slideEvent = createBuiltinEvent<[progress: number]>(this);
     @serializable
     private _handle: Sprite | null = null;
     @serializable
@@ -290,7 +294,7 @@ export class Slider extends Component {
     }
 
     protected _emitSlideEvent (): void {
-        EventHandler.emitEvents(this.slideEvents, this);
+        dispatchBuiltinEvent(this.slideEvent, () => EventHandler.emitEvents(this.slideEvents, this), this.progress);
         this.node.emit('slide', this);
     }
 

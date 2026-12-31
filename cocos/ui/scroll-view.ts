@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, displayOrder, executionOrder, help, menu, range, requireComponent, serializable, tooltip, type } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW, USE_XR } from 'internal:constants';
 import { UITransform } from '../2d/framework';
@@ -425,6 +426,9 @@ export class ScrollView extends ViewGroup {
     @displayOrder(10)
     @tooltip('i18n:scrollview.scrollEvents')
     public scrollEvents: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public scrollEvent = createBuiltinEvent<[eventType: string]>(this);
 
     /**
      * @en The display view in the scroll view component.
@@ -1428,7 +1432,7 @@ export class ScrollView extends ViewGroup {
             }
         }
 
-        ComponentEventHandler.emitEvents(this.scrollEvents, this, eventMap[event]);
+        dispatchBuiltinEvent(this.scrollEvent, () => ComponentEventHandler.emitEvents(this.scrollEvents, this, eventMap[event]), event);
         this.node.emit(event, this);
     }
 

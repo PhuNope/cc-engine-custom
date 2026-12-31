@@ -17,7 +17,7 @@ const manifest=JSON.parse(await readFile(resolve(fixtures,'manifest.json'),'utf8
 if(manifest.version!==1||manifest.generator!=='rust-export-runtime-fixtures') throw new Error('Run Rust fixture generator first');
 if(process.env.COCOS_REQUIRE_S6==='1'&&!manifest.s6)throw Error('Missing S6 Rust native fixture');
 const ev2=process.env.COCOS_REQUIRE_EV2==='1',ev3=process.env.COCOS_REQUIRE_EV3==='1';
-if(ev3){await stat(resolve(fixtures,'ev3-runtime.mjs'));await stat(resolve(fixtures,'ev3.json'));}
+if(ev3){await stat(resolve(fixtures,'ev3-runtime.mjs'));await stat(resolve(fixtures,'ev3.json'));await stat(resolve(fixtures,'ev4.json'));}
 if(ev2){await stat(resolve(fixtures,'ev2-runtime.mjs'));await stat(resolve(fixtures,'ev2-catalog.json'));}
 const temp=await mkdtemp(resolve(tmpdir(),'cocos-export-smoke-'));
 let server,browser;
@@ -65,6 +65,7 @@ try {
             else if(url.pathname==='/s6-browser.mjs')file=resolve(here,'s6-browser.mjs');
             else if(url.pathname==='/ev2-browser.mjs')file=resolve(here,'ev2-browser.mjs');
             else if(url.pathname==='/ev3-browser.mjs')file=resolve(here,'ev3-browser.mjs');
+            else if(url.pathname==='/ev4-browser.mjs')file=resolve(here,'ev4-browser.mjs');
             else if(url.pathname.startsWith('/engine/'))file=inside(out,decodeURIComponent(url.pathname.slice(8)));
             else if(url.pathname.startsWith('/fixtures/'))file=inside(fixtures,decodeURIComponent(url.pathname.slice(10)));
             else {res.writeHead(404).end();return;}

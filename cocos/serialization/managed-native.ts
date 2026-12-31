@@ -7,6 +7,8 @@ import { ScriptableObject } from '../../engine-features/ScriptableObject';
 import { hydrateNativeManagedOwners, NativeManagedCarrier, NativeManagedPort, getNativeManagedScriptable, validateNativeManagedHeader, captureNativeManagedClone, disposeNativeManagedEvents } from '../../engine-features/ManagedNativeRuntime';
 import type { Node } from '../scene-graph/node';
 import type { Component } from '../scene-graph/component';
+import { disposeBuiltinEvents } from './builtin-event';
+import { nativeBuiltinEventCallables } from './builtin-event-callables';
 
 const classForId = (id: string): (new () => object) | undefined => {
     if (id === 'cc.ScriptableObject' || id === 'ScriptableObject') return ScriptableObject as unknown as new () => object;
@@ -30,11 +32,12 @@ const port: NativeManagedPort = {
     },
     assetUuid: value => (value as {_uuid?:string})._uuid,
     isDefaultAsset: value => !!(value as {isDefault?:boolean}).isDefault,
+    nativeEventCallables: nativeBuiltinEventCallables,
     isEventOwnerLive: carrier => isValid(carrier,true),
     isEventTargetLive: (value,kind,carrier) => isValid(carrier,true) && (kind!=='component'||(value as Component).enabled),
 };
 
-export function disposeNativeEvents(carrier:NativeManagedCarrier):void {disposeNativeManagedEvents(carrier);}
+export function disposeNativeEvents(carrier:NativeManagedCarrier):void {disposeNativeManagedEvents(carrier);disposeBuiltinEvents(carrier);}
 
 export function hydrateNativeComponent(component: Component): void {
     if (component._managedGraphDocument) hydrateNativeManagedOwners([component],port);

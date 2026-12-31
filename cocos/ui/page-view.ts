@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, executionOrder, menu, tooltip, type, slide, range, visible, override, serializable, editable } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW } from 'internal:constants';
 import { EventHandler as ComponentEventHandler, Node } from '../scene-graph';
@@ -347,6 +348,9 @@ export class PageView extends ScrollView {
     @serializable
     @tooltip('i18n:pageview.pageEvents')
     public pageEvents: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public pageEvent = createBuiltinEvent<[pageIndex: number]>(this);
 
     @serializable
     protected _sizeMode = SizeMode.Unified;
@@ -694,7 +698,7 @@ export class PageView extends ScrollView {
     protected _dispatchPageTurningEvent (): void {
         if (this._lastPageIdx === this._curPageIdx) { return; }
         this._lastPageIdx = this._curPageIdx;
-        ComponentEventHandler.emitEvents(this.pageEvents, this, PageViewEventType.PAGE_TURNING);
+        dispatchBuiltinEvent(this.pageEvent, () => ComponentEventHandler.emitEvents(this.pageEvents, this, PageViewEventType.PAGE_TURNING), this.getCurrentPageIndex());
         this.node.emit(PageViewEventType.PAGE_TURNING, this);
     }
 

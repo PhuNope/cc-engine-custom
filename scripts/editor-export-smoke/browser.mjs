@@ -151,7 +151,7 @@ async function run(){
     const ev3=config.ev3?await import('/fixtures/ev3-runtime.mjs'):undefined;
     if(m.s6){const {verifyS6}=await import('/s6-browser.mjs');await verifyS6(cc,m.s6,check,expectError,read,ev3);}
     if(config.ev2){const {verifyEV2}=await import('/ev2-browser.mjs');await verifyEV2(cc,check,expectError,read);}
-    if(ev3){const {verifyEV3}=await import('/ev3-browser.mjs');await verifyEV3(cc,ev3,check,expectError,read);}
+    if(ev3){const {verifyEV3}=await import('/ev3-browser.mjs');await verifyEV3(cc,ev3,check,expectError,read);const {verifyEV4}=await import('/ev4-browser.mjs');await verifyEV4(cc,ev3,check,expectError,read);}
     return {status:'pass',checks:completed};
 }
 let result;

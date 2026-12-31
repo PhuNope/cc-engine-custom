@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../serialization/builtin-event';
 import { ccclass, help, executionOrder, menu, requireComponent, tooltip, displayOrder, type, rangeMin,
     rangeMax, serializable, executeInEditMode } from 'cc.decorator';
 import { DEBUG, EDITOR, EDITOR_NOT_IN_PREVIEW, USE_XR } from 'internal:constants';
@@ -545,6 +546,9 @@ export class Button extends Component {
     @displayOrder(20)
     @tooltip('i18n:button.click_events')
     public clickEvents: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public clickEvent = createBuiltinEvent<[]>(this);
     /** Persistent typed Button Click connections authored by the Rust Editor. */
     @type([SerializedSignalBinding])
     @serializable
@@ -897,8 +901,10 @@ export class Button extends Component {
         }
 
         if (this._pressed) {
-            ComponentEventHandler.emitEvents(this.clickEvents, event);
-            if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
+            dispatchBuiltinEvent(this.clickEvent, () => {
+                ComponentEventHandler.emitEvents(this.clickEvents, event);
+                if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
+            });
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;
@@ -1088,8 +1094,10 @@ export class Button extends Component {
         }
 
         if (this._pressed) {
-            ComponentEventHandler.emitEvents(this.clickEvents, this);
-            if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
+            dispatchBuiltinEvent(this.clickEvent, () => {
+                ComponentEventHandler.emitEvents(this.clickEvents, this);
+                if (!EDITOR_NOT_IN_PREVIEW) emitSerializedButtonSignals(this.serializedClickSignals, Button);
+            });
             this.node.emit(ButtonEventType.CLICK, this);
         }
         this._pressed = false;

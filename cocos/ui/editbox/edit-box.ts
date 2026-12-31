@@ -23,6 +23,7 @@
  THE SOFTWARE.
 */
 
+import { createBuiltinEvent, dispatchBuiltinEvent } from '../../serialization/builtin-event';
 import { ccclass, help, executeInEditMode, executionOrder, menu, requireComponent, tooltip, displayOrder, type, serializable } from 'cc.decorator';
 import { EDITOR_NOT_IN_PREVIEW, JSB, MINIGAME, RUNTIME_BASED, USE_XR } from 'internal:constants';
 import { UITransform } from '../../2d/framework';
@@ -340,6 +341,9 @@ export class EditBox extends Component {
     @tooltip('i18n:editbox.editing_began')
     public editingDidBegan: ComponentEventHandler[] = [];
 
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public editingBeganEvent = createBuiltinEvent<[]>(this);
+
     /**
      * @en
      * The event handler to be called when EditBox text changes.
@@ -352,6 +356,9 @@ export class EditBox extends Component {
     @displayOrder(12)
     @tooltip('i18n:editbox.text_changed')
     public textChanged: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public textChangedEvent = createBuiltinEvent<[text: string]>(this);
 
     /**
      * @en
@@ -366,6 +373,9 @@ export class EditBox extends Component {
     @tooltip('i18n:editbox.editing_ended')
     public editingDidEnded: ComponentEventHandler[] = [];
 
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public editingEndedEvent = createBuiltinEvent<[text: string]>(this);
+
     /**
      * @en
      * The event handler to be called when return key is pressed. Windows is not supported.
@@ -378,6 +388,9 @@ export class EditBox extends Component {
     @displayOrder(14)
     @tooltip('i18n:editbox.editing_return')
     public editingReturn: ComponentEventHandler[] = [];
+
+    /** EV4 typed persistent/runtime notification. Native managed graph owns serialized data. */
+    public editingReturnEvent = createBuiltinEvent<[text: string]>(this);
 
     /**
      * @deprecated since v3.5.0, this is an engine private interface that will be removed in the future.
@@ -496,7 +509,7 @@ export class EditBox extends Component {
      * @deprecated since v3.5.0, this is an engine private interface that will be removed in the future.
      */
     public _editBoxEditingDidBegan (): void {
-        ComponentEventHandler.emitEvents(this.editingDidBegan, this);
+        dispatchBuiltinEvent(this.editingBeganEvent, () => ComponentEventHandler.emitEvents(this.editingDidBegan, this));
         this.node.emit(EditBoxEventType.EDITING_DID_BEGAN, this);
     }
 
@@ -507,7 +520,7 @@ export class EditBox extends Component {
      * Now only ByteDance minigame platform
      */
     public _editBoxEditingDidEnded (text?: string): void {
-        ComponentEventHandler.emitEvents(this.editingDidEnded, this);
+        dispatchBuiltinEvent(this.editingEndedEvent, () => ComponentEventHandler.emitEvents(this.editingDidEnded, this), text ?? this.string);
         this.node.emit(EditBoxEventType.EDITING_DID_ENDED, this, text);
     }
 
@@ -517,7 +530,7 @@ export class EditBox extends Component {
     public _editBoxTextChanged (text: string): void {
         text = this._updateLabelStringStyle(text, true);
         this.string = text;
-        ComponentEventHandler.emitEvents(this.textChanged, text, this);
+        dispatchBuiltinEvent(this.textChangedEvent, () => ComponentEventHandler.emitEvents(this.textChanged, text, this), text);
         this.node.emit(EditBoxEventType.TEXT_CHANGED, this);
     }
 
@@ -528,7 +541,7 @@ export class EditBox extends Component {
      * Now only ByteDance minigame platform
      */
     public _editBoxEditingReturn (text?: string): void {
-        ComponentEventHandler.emitEvents(this.editingReturn, this);
+        dispatchBuiltinEvent(this.editingReturnEvent, () => ComponentEventHandler.emitEvents(this.editingReturn, this), text ?? this.string);
         this.node.emit(EditBoxEventType.EDITING_RETURN, this, text);
     }
 
