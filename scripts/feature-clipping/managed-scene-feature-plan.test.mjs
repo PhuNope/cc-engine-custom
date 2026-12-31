@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { CAMERA_PROFILE } from '../managed-game/stage.mjs';
 import { STACK_PROFILE, SPRITE_PROFILE } from '../managed-game/sprite-source.mjs';
+import { samePathToHandle, sameSnapshot, readBounded } from './bounded-input.mjs';
 import { planManagedScenes, MAX_SCENE_BYTES } from './managed-scene-feature-plan.mjs';
 
 const cameraBytes = await readFile(new URL('../managed-game/fixtures/camera.scene.json', import.meta.url));
@@ -156,4 +157,32 @@ test('CLI reads manifest-relative scene only, bytes unchanged and rejects escape
     assert.deepEqual((await readdir(dir)).sort(), ['camera.json', 'request.json']);
     await writeFile(manifest, JSON.stringify({ ...options, scenes: [{ ...options.scenes[0], scene: '../camera.json' }] }));
     assert.throws(execute, /Invalid relative scene path/);
+});
+
+test('Windows cross-API volume representation never bypasses same-domain identity', () => {
+    const path = { isFile: () => true, dev: 0n, ino: 9007199254740993n, size: 21n, mtimeNs: 5n, ctimeNs: 6n };
+    const opened = { ...path, dev: 321n };
+    assert.equal(samePathToHandle(path, opened, 'win32'), true);
+    assert.equal(samePathToHandle(path, opened, 'linux'), false);
+    assert.equal(sameSnapshot(path, opened), false);
+    assert.equal(sameSnapshot(opened, { ...opened }), true);
+    for (const changed of [{ ino: 9007199254740992n }, { size: 22n }, { ctimeNs: 8n }, { mtimeNs: 8n }, { isFile: () => false }]) {
+        assert.equal(samePathToHandle(path, { ...opened, ...changed }, 'win32'), false);
+        assert.equal(sameSnapshot(opened, { ...opened, ...changed }), false);
+    }
+    assert.equal(sameSnapshot(opened, { ...opened, dev: 322n }), false);
+});
+
+test('bounded reader checks actual bytes, canonical path, final symlink and size', async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'feature-plan-input-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const p=join(dir,'source.json'), q=join(dir,'other.json');
+    await writeFile(p,cameraBytes); await writeFile(q,cameraBytes);
+    assert.deepEqual(await readBounded(p,cameraBytes.length,await realpath(p)),cameraBytes);
+    await assert.rejects(readBounded(p,cameraBytes.length-1,await realpath(p)), /byte budget/);
+    await assert.rejects(readBounded(p,cameraBytes.length,await realpath(q)), /path changed/);
+    const link=join(dir,'alias.json');
+    try { await symlink(p, link, 'file'); }
+    catch(error) { if(process.platform==='win32' && ['EPERM','EACCES'].includes(error.code)) return; throw error; }
+    await assert.rejects(readBounded(link,cameraBytes.length,await realpath(p)), /file type/);
 });

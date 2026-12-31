@@ -113,3 +113,8 @@ test('GD18 and GD19 have separate exact native authoring/evidence gates',()=>{
         assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
     }
 });
+
+test('S4 managed inspector exact native owner graph gate',()=>{
+    const name='presentation::panels::inspector::managed_dialog::s4_native_managed_graph_review_apply_button_one_undo';
+    assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
+});

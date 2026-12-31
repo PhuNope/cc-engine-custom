@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 355c71d19c959cd42304dda9580df3b029434b94
+          ref: 4f3bf00405ae225ce8ea3bd0a3e690f10f40a479
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -61,6 +61,10 @@ jobs:
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
           "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
+      - name: S4 native Managed Graph Inspector review and atomic Apply
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::inspector::managed_dialog::s4_native_managed_graph_review_apply_button_one_undo'
       - name: GD18 native Advanced Authoring publish action
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
