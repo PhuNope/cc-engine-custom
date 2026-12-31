@@ -71,3 +71,10 @@ test('GD12 whole phase actual graph particle report has exact gate',()=>{
     assert.equal(runner.split("'"+name+"'").length,2);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+
+test('GD13 full managed systems has independent exact native Windows gate',()=>{
+    const name='presentation::app::managed_game::tests::editor_camera::actual_gd13_runtime_systems';
+    assert.equal(workflow.split(name).length-1,1);
+    assert.equal(runner.split(name).length-1,1);
+});

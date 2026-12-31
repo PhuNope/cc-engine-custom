@@ -176,3 +176,17 @@ test('only animation-bearing scene compiles native animation feature and seals r
     assert.deepEqual(await readFile(join(request.assets,'scene.json')),bytes);
     assert.match(await readFile(join(request.assets,'animation.mjs'),'utf8'),/new cc.AnimationClip/);
 });
+
+
+test('managed project systems sealed only for Camera, reject duplicate action bindings before compiler',async t=>{
+    const request=await fixture(t);
+    const table=JSON.parse(await readFile(new URL('./fixtures/camera.scene.json',import.meta.url),'utf8'));
+    table[0].systemsV1={version:1,actions:[{name:'Jump',dead_zone:.2,bindings:['KeyJ']}],services:[{name:'Score',initial:7}],navigation:null};
+    const data=Buffer.from(JSON.stringify(table));await writeFile(request.scenePath,data);
+    assert.throws(()=>validateScene(data),/require Camera|requires Sprite|Unsupported/);
+    const bad=structuredClone(table);bad[0].systemsV1.actions.push({name:'Other',dead_zone:0,bindings:['KeyJ']});
+    assert.throws(()=>validateScene(Buffer.from(JSON.stringify(bad)),CAMERA_PROFILE),/runtime systems/);
+    await stageGame({...request,profile:CAMERA_PROFILE},fakeCompiler);
+    assert.deepEqual(await readFile(join(request.assets,'scene.json')),data);
+    assert.match(await readFile(join(request.assets,'runtime-systems.mjs'),'utf8'),/addPersistRootNode/);
+});

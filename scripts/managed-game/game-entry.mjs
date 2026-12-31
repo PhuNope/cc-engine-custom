@@ -10,6 +10,7 @@ const phase = name => { document.body.dataset.gamePhase = name; };
 function fail() {
     document.body.dataset.gameFailed = 'true';
     pipeline?.stopCameraPasses();
+    cc?.director?.getSystem("managed-editor-systems-v1")?.dispose();
     if (cc?.game?.inited) cc.game.pause();
 }
 addEventListener('error', fail);
@@ -42,7 +43,12 @@ async function boot() {
     }
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
-    let attach, bindMesh, animate;
+    let attach, bindMesh, animate, startSystems;
+    if(Object.hasOwn(table[0],'systemsV1')){
+        const {validateSystems,installRuntimeSystems}=await import('/runtime-systems.mjs');
+        const systems=validateSystems(table[0].systemsV1);delete table[0].systemsV1;
+        startSystems=scene=>installRuntimeSystems(cc,scene,systems);
+    }
     if(Object.hasOwn(table[0],'animationV1')){
         const {validateAnimation,attachAnimation}=await import('/animation.mjs');
         const animation=validateAnimation(table[0].animationV1,table);
@@ -85,6 +91,7 @@ async function boot() {
                 pipeline.setCameraPasses(cc, asset.scene.getComponentInChildren(cc.Camera), []);
             }
             animate?.(asset.scene);
+            startSystems?.(asset.scene);
             phase('scene-active');
         } catch {
             fail();

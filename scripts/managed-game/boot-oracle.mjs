@@ -54,7 +54,7 @@ export async function snapshot(root) {
     return assets;
 }
 
-export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false, sceneCamera = false,gameDebug=false } = {}) {
+export async function qualifyBoot(cameraProfile, authored, whileLive, stopRequested = async () => false, { linuxScope = false, onFailure = () => {}, editorFrame, editorCI = false, inputCI = false, sceneCamera = false,gameDebug=false,systemsTransitionCI=false } = {}) {
     const chrome = editorFrame ? process.env.COCOS_MANAGED_GAME_CHROME : process.env.COCOS_TEST_CHROME;
     assert.ok(chrome && isAbsolute(chrome), 'Explicit absolute Chromium path required');
     const root = await mkdtemp(join(tmpdir(), 'cocos-managed-boot-'));
@@ -288,6 +288,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             '/builtin-meta.json', '/effects.json', '/effect-settings.bin']) {
             assert.ok(requests.has(path), 'Missing Builtin request: ' + path);
         }
+        if(sceneMetadata.systemsV1)assert.ok(requests.has('/runtime-systems.mjs'),'Missing managed runtime systems request');
         if (features.length) assert.ok(requests.has('/sprite-pass.json'), 'Missing Material pass request');
         if (sprite) for (const path of ['/sprite.rgba', '/sprite-layout.mjs', '/camera-sprite.mjs', '/sprite-resources.mjs', '/sprite-events.mjs', '/runtime-ui.mjs']) {
             assert.ok(requests.has(path), 'Missing Sprite request: ' + path);
@@ -297,6 +298,22 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
         }
         assert.deepEqual([...missing].filter(path => path !== '/favicon.ico'), [], 'Unexpected missing game resources');
         if (await stopRequested()) return;
+        if(systemsTransitionCI){
+            // Explicit test-only fixture, no CLI/runtime request selects this.
+            // Use actual Director scene transfers and observe object identity.
+            assert.ok(!whileLive&&!editorFrame&&sceneMetadata.systemsV1?.services?.length===2);
+            const probeTransition='(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');'
+                +'const d=cc.director,s=d.getSystem("managed-editor-systems-v1"),before=s.snapshot().services;'
+                +'if(before.length!==2||before.map(r=>r.name).join(",")!=="Score,Clock"||!before.every(r=>r.persistent&&r.in_scene))return false;'
+                +'const value=s.service("Score");if(value.value!==7||!value.set(19))return false;'
+                +'const old=d.getScene(),nodes=before.map(r=>old.children.find(n=>n.uuid===r.id));'
+                +'if(nodes.some(n=>!n))return false;'
+                +'for(const name of ["GD13SceneB","GD13SceneC"]){const next=new cc.Scene(name);d.runSceneImmediate(next);'
+                +'const after=s.snapshot().services;if(d.getScene()!==next||after.length!==2||!after.every((r,i)=>r.id===before[i].id&&r.persistent&&r.in_scene&&nodes[i].parent===next&&next.children.filter(n=>n.uuid===r.id).length===1)||s.service("Score")!==value||value.value!==19)return false;}'
+                +'s.dispose();if(d.getSystem("managed-editor-systems-v1")||nodes.some(n=>d.isPersistRootNode(n)))return false;cc.game.pause();return true;})()';
+            assert.equal(await evaluate(probeTransition,true),true,'Native startup root scene transfer or teardown mismatch');
+            console.log('GD13 native Director retained both ordered root identities and state through A → B → C, then cleared ownership');
+        }
         if (whileLive !== undefined) {
             if (scope) {
                 scopeWasPopulated = await scope.populated();
@@ -316,6 +333,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
             let capture,debugDimensions,stepImage;
             const transport = {
                 bounds,
+                ...(sceneMetadata.systemsV1?{resetActions:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-systems-v1")?.reset();return true;})()',true);}}:{}),
                 ...(sceneMetadata.uiV1?.controls?.length?{cancelControls:async()=>{await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');cc.director.getSystem("managed-editor-controls-v1")?.cancel();return true;})()',true);}}:{}),
                 ...(sceneMetadata.uiV1?.texts?.some(r=>r.text.kind==='input')?{text:async event=>{
                     const allowed=await evaluate('(async()=>{if(!('+onPage+'))return false;const cc=await import('+JSON.stringify(config.entry)+');return cc.director.getSystem("managed-editor-text-v1")?.canReceive()===true;})()',true);
@@ -473,7 +491,7 @@ export async function qualifyBoot(cameraProfile, authored, whileLive, stopReques
                 // Invoke actual Engine pause, not a page readiness marker.
                 const pause = '(async()=>{if(!(' + onPage + '))return null;const cc=await import('
                     + JSON.stringify(config.entry) + ');(await import("/camera-pipeline.mjs")).stopCameraPasses();'
-                    + 'globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
+                    + 'cc.director.getSystem("managed-editor-systems-v1")?.dispose();globalThis.__managedDebug?.dispose();cc.game.pause();return {paused:cc.game.isPaused(),frames:cc.director.getTotalFrames()};})()';
                 const paused = await evaluate(pause, true);
                 phase = 'stop-pause-state';
                 assert.ok(paused?.paused && Number.isSafeInteger(paused.frames), 'Engine pause failed');

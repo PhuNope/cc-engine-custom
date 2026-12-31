@@ -12,7 +12,9 @@ function value(v,field){
 export function validDebugOperation(o){
     if(o?.type==='pause'||o?.type==='resume'||o?.type==='step')return exact(o,['type']);
     if(o?.type==='break_frame')return exact(o,['type','frame'])&&(o.frame===null||(safe(o.frame)&&o.frame>0));
-    return o?.type==='set'&&exact(o,['type','node','field','expected','value'])&&typeof o.node==='string'&&o.node.length>0&&o.node.length<=128&&!o.node.includes('\0')
+    if(o?.type==='service_set')return exact(o,['type','name','expected','value'])&&typeof o.name==='string'&&o.name.trim()===o.name&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(o.name)&&[o.expected,o.value].every(v=>Number.isInteger(v)&&v>=-2147483648&&v<=2147483647);
+    if(o?.type==='navigation_query')return exact(o,['type','start','goal'])&&[o.start,o.goal].every(p=>Array.isArray(p)&&p.length===2&&p.every(v=>Number.isInteger(v)&&v>=0&&v<32));
+    return o?.type==='set' &&exact(o,['type','node','field','expected','value'])&&typeof o.node==='string'&&o.node.length>0&&o.node.length<=128&&!o.node.includes('\0')
         &&['position','scale','rotation','active'].includes(o.field)&&value(o.expected,o.field)&&value(o.value,o.field);
 }
 async function stat(path){try{const info=await lstat(path);assert.ok(info.isFile(),'Invalid debug slot');return info;}catch(e){if(e.code==='ENOENT')return null;throw e;}}

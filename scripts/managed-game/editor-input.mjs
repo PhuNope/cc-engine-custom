@@ -7,6 +7,8 @@ const keys = new Map([
     ['ArrowLeft', ['ArrowLeft', 37]], ['ArrowUp', ['ArrowUp', 38]],
     ['ArrowRight', ['ArrowRight', 39]], ['ArrowDown', ['ArrowDown', 40]], ['Space', [' ', 32]], ['Tab',['Tab',9]], ['Enter',['Enter',13]], ['ShiftLeft',['Shift',16]],['Backspace',['Backspace',8]],['Delete',['Delete',46]],['Home',['Home',36]],['End',['End',35]],
 ]);
+for(let code=65;code<=90;code++){const letter=String.fromCharCode(code);keys.set('Key'+letter,[letter.toLowerCase(),code]);}
+for(let id=0;id<=9;id++)keys.set('Digit'+id,[String(id),48+id]);
 const coordinate = n => Number.isInteger(n) && n >= 0 && n <= 65535;
 function valid(event) {
     if (!event || typeof event !== 'object') return false;
@@ -130,6 +132,7 @@ export class EditorInput {
 
     async release() {
         // Cancel armed UI action before emitting native cleanup release edges.
+        await this.#transport.resetActions?.();
         await this.#transport.cancelControls?.();
         for (const code of this.#held) await this.#key(code, false);
         if (this.#pressed) await this.#mouse(false);

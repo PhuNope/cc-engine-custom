@@ -3,6 +3,7 @@
 // require typed, bounded image packets and a separate explicit option.
 import { validateUi,validateTextureSlices } from './runtime-ui.mjs';
 import { decodeTextures } from './sprite-layout.mjs';
+import { validateSystems } from './runtime-systems.mjs';
 import { validateAnimation } from './animation.mjs';
 import { validateMesh } from './camera-mesh.mjs';
 import { createRequire } from 'node:module';
@@ -43,6 +44,7 @@ export function validateScene(bytes, profile = PROFILE) {
         validateFeatures(table[0]);
     }
     validateAnimation(table[0].animationV1,table);
+    if(validateSystems(table[0].systemsV1))check(cameraProfile,"Runtime systems require Camera");
     const ui=validateUi(table);if(ui)check(isSpriteProfile(profile),"Managed UI requires Sprite profile");
     const sprite = isSpriteProfile(profile) ? spriteSource(table, profile) : null;
     const spriteRecords = new Set(Array.from(sprite?.ids ?? [], id => table[id]));
@@ -222,6 +224,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
+    if(table[0].systemsV1!==undefined)await writeFile(resolve(assets,'runtime-systems.mjs'),await readFile(resolve(here,'runtime-systems.mjs')),{flag:'wx'});
     if (table[0].animationV1 !== undefined) await writeFile(resolve(assets,'animation.mjs'),await readFile(resolve(here,'animation.mjs')),{flag:'wx'});
     if (material) {
         await writeFile(resolve(assets, 'sprite-material.json'), material.packet, { flag: 'wx' });
