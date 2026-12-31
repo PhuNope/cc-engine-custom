@@ -91,3 +91,9 @@ test('GD15 standalone queue is separately allowlisted',()=>{
     assert.ok(workflow.includes("-TestName '"+name+"'"));
     assert.ok(runner.includes("'"+name+"'"));
 });
+
+test('GD16 editor-only SDK has native exact lifecycle qualification',()=>{
+    const name='extension::sdk_activation::tests::gd16_live_lifecycle_scoped_undo_import_build_and_remove';
+    assert.ok(workflow.includes("-TestName '"+name+"'"));
+    assert.ok(runner.includes("'"+name+"'"));
+});

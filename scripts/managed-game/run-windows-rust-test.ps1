@@ -5,6 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'presentation::panels::extensions::gd16_review_install_enable_via_native_panel',
+    'extension::sdk_activation::tests::gd16_live_lifecycle_scoped_undo_import_build_and_remove',
     'infrastructure::game_windows_job::owner_death::actual_nested_job_drains_after_rust_owner_death',
     'infrastructure::game_windows_job::tests::windows_private_temp_retries_only_contention_errors',
     'infrastructure::game_windows_job::tests::windows_private_temp_cleanup_verifies_absence_and_preserves_sibling',

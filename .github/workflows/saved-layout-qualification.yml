@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: f499d2df8082710d2ac7cf74b4d5cf8cbc4be4bb
+          ref: 00c35136dfd667b9e1318d0a93740da91e867ad6
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -61,6 +61,14 @@ jobs:
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
           "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
+      - name: GD16 native Editor plugin SDK lifecycle and scoped guards
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'extension::sdk_activation::tests::gd16_live_lifecycle_scoped_undo_import_build_and_remove'
+      - name: GD16 native Plugin Manager file review and enable controls
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::extensions::gd16_review_install_enable_via_native_panel'
       - name: Cold reopen and actual staged game (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
