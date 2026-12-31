@@ -14,3 +14,5 @@ export * from './ManagedNativeRuntime';
 export type { ExternalReferenceKind, ExternalReferenceSchema, ExternalReferenceId, ExternalReferenceResolver, ExternalReferenceOptions } from './ExternalReference';
 
 export * from './SerializableEvent';
+
+export * from "./CallableRegistry";

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c0e84e1a097ff51b40aba5f9353bcab374158fa1
+          ref: 153219fa3438b2da4a77c425be76fbfd5c8b8b11
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -216,7 +216,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium
+      - name: GD3d signals and S6/S7 managed graph from Rust native tables in actual Chromium + EV2 callables
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -226,7 +226,10 @@ jobs:
           if ($editorContract -ne $engineContract) { throw 'Serialized Signals contract drift' }
           $evEditor = (Get-FileHash .game-editor/cocos-shared/engine-features/SerializableEvent.ts).Hash
           $evEngine = (Get-FileHash engine-features/SerializableEvent.ts).Hash
-          if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1 contract drift' }
+          if ($evEditor -ne $evEngine) { throw 'SerializableEvent EV1/EV2 contract drift' }
+          $ev2Editor = (Get-FileHash .game-editor/cocos-shared/engine-features/CallableRegistry.ts).Hash
+          $ev2Engine = (Get-FileHash engine-features/CallableRegistry.ts).Hash
+          if ($ev2Editor -ne $ev2Engine) { throw 'CallableRegistry EV2 contract drift' }
           foreach ($name in @('ManagedGraph.ts','ManagedNativeRuntime.ts','ManagedWireGuard.ts','ScriptableObject.ts','ExternalReference.ts','SerializableMap.ts')) {
             $editorHash = (Get-FileHash ".game-editor/cocos-shared/engine-features/$name").Hash
             $engineHash = (Get-FileHash "engine-features/$name").Hash
@@ -236,7 +239,15 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml --example export_runtime_fixtures -- $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:CHROMIUM_BIN = $env:COCOS_TEST_CHROME
+          npm ci --prefix .game-editor/tools/semantic-index --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node .game-editor/tools/semantic-index/ev2-native-fixture.cjs $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_EV2_CATALOG = Join-Path $fixture 'ev2-catalog.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::signals::callable_catalog::tests::generated_fixture_catalog_exact_contract -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:COCOS_REQUIRE_S6 = '1'
+          $env:COCOS_REQUIRE_EV2 = '1'
           node scripts/editor-export-smoke/run.mjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload bounded fixture evidence on failure

@@ -24,8 +24,8 @@ jobs:
       - run: node --experimental-strip-types --test scripts/serialized-signals/contract.test.mjs
       - name: Install pinned TypeScript for EV1
         run: npm install --prefix .ev1-host --no-package-lock --ignore-scripts --no-audit --no-fund typescript@5.8.3
-      - name: EV1 typed SerializableEvent contract
-        run: node --test scripts/serialized-events/runtime.test.cjs
+      - name: EV1/EV2 typed SerializableEvent and CallableRegistry contract
+        run: node --test scripts/serialized-events/runtime.test.cjs scripts/serialized-events/registry.test.cjs
         env:
           COCOS_EVENT_TSC: ${{ github.workspace }}/.ev1-host/node_modules/typescript/bin/tsc
       - run: node --test scripts/physics/physics-debug-lines.test.cjs scripts/physics/physics-debug-wire.test.cjs scripts/physics/physics-debug-stream.test.cjs scripts/physics/physics-debug-node-peer.test.cjs scripts/physics/physics-debug-sampler.test.cjs scripts/physics/physics-debug-browser.test.cjs
