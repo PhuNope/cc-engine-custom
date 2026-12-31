@@ -97,3 +97,9 @@ test('GD16 editor-only SDK has native exact lifecycle qualification',()=>{
     assert.ok(workflow.includes("-TestName '"+name+"'"));
     assert.ok(runner.includes("'"+name+"'"));
 });
+
+test('GD17 has exact real Git stage/conflict and native health gates',()=>{
+    for(const name of ['infrastructure::project_git::tests::gd17_real_git_review_stage_unstage_and_stale_rejection','infrastructure::project_git::tests::gd17_real_git_typed_conflict_reference_review','presentation::panels::project_health::gd17_native_health_audit_button_reports_missing_startup_without_writes']){
+        assert.ok(workflow.includes("-TestName '"+name+"'"));assert.ok(runner.includes("'"+name+"'"));
+    }
+});

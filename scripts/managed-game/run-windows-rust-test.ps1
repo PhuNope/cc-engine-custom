@@ -5,6 +5,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $normal = @(
+    'infrastructure::project_git::tests::gd17_real_git_review_stage_unstage_and_stale_rejection',
+    'infrastructure::project_git::tests::gd17_real_git_typed_conflict_reference_review',
+    'presentation::panels::project_health::gd17_native_health_audit_button_reports_missing_startup_without_writes',
     'presentation::panels::extensions::gd16_review_install_enable_via_native_panel',
     'extension::sdk_activation::tests::gd16_live_lifecycle_scoped_undo_import_build_and_remove',
     'infrastructure::game_windows_job::owner_death::actual_nested_job_drains_after_rust_owner_death',

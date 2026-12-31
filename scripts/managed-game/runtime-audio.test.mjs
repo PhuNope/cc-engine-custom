@@ -33,3 +33,11 @@ test('typed live audio ops reject unknown fields and unsafe values',()=>{
     assert.ok(validDebugOperation({type:'audio_stop',source:S}));
     for(const o of [{type:'audio_play',source:S,offset:-1},{type:'audio_bus',bus:'Master',gain_db:0,mute:false,solo:true},{type:'audio_stop',source:S,script:'x'}])assert.equal(validDebugOperation(o),false);
 });
+
+test('native compressor gain-reduction meter preserves ordered actual parameter readings',async()=>{
+ const {compressorReductions}=await import('./runtime-audio.mjs');
+ assert.deepEqual(compressorReductions([{reduction:-24.5},{reduction:0}]),[-24.5,0]);
+ assert.deepEqual(compressorReductions([]),[]);
+ assert.throws(()=>compressorReductions([{reduction:NaN}]),/reduction/);
+ assert.throws(()=>compressorReductions([{reduction:2}]),/reduction/);
+});

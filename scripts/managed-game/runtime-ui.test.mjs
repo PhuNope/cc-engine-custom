@@ -145,3 +145,11 @@ test('GD12 CPU emitter deterministic fixed steps and bounded pool / curves',asyn
     assert.throws(()=>validateEmitter({...spec,capacity:65}),/Particle recipe/);
     const once=emitterState({...spec,looped:false});for(let i=0;i<60;i++)advanceEmitter(once,1/60);assert.equal(once.particles.length,0);assert.equal(once.emitted,4);
 });
+
+test('unfocused gameplay Space, Enter and arrows never acquire managed text/control focus; Tab does',()=>{
+ const c=controlState({kind:'text_input',enabled:true,tab_order:0,checked:false,value:50,step:10},0,null);
+ c.target='field';let focused=null;const router=controlRouter(new Map([['field',c]]),()=>({full:{x0:0,y0:0,x1:10,y1:10},clip:{x0:0,y0:0,x1:10,y1:10}}),()=>assert.fail('unexpected activation'),s=>{focused=s?.target??null});
+ router.down({x:30,y:30});router.up({x:30,y:30});
+ for(const key of [32,13,37,38,39,40]){router.key(key,true);router.key(key,false);assert.equal(focused,null);assert.equal(router.snapshot()[0].focused,false);}
+ router.key(9,true);assert.equal(focused,'field');router.blur();assert.equal(focused,null);assert.equal(router.snapshot()[0].focused,false);
+});

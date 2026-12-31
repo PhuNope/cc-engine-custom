@@ -239,20 +239,20 @@ export function controlRouter(states,project,emit,onFocus=()=>{}){
     const cycle=reverse=>{const list=ordered.filter(s=>s.enabled);if(!list.length){focus(null);return;}
         const at=list.indexOf(focused);focus(list[at<0?(reverse?list.length-1:0):(at+(reverse?-1:1)+list.length)%list.length]);};
     const directional=(dx,dy)=>{
-        if(!focused){cycle(false);return;}
+        if(!focused)return;
         const p=center(project(focused).clip);
         const candidates=ordered.filter(s=>s.enabled&&s!==focused).map(s=>{const q=center(project(s).clip),x=q.x-p.x,y=q.y-p.y;return {s,forward:x*dx+y*dy,side:Math.abs(x*dy-y*dx)};})
             .filter(c=>c.forward>1e-6).sort((a,b)=>(a.forward+a.side*2)-(b.forward+b.side*2)||a.s.control.tab_order-b.s.control.tab_order||a.s.child-b.s.child);
         if(candidates.length)focus(candidates[0].s);
     };
     return {
-        sync,cancel,
+        sync,cancel,blur(){cancel();focus(null);},
         down(p){sync();cancel();const s=hit(p);focus(s);if(!s)return;armed=s;s.pressed=true;if(s.control.kind==='slider')drag(s,p);},
         move(p){sync();if(armed?.control.kind==='slider')drag(armed,p);},
         up(p){sync();const s=armed;if(!s)return;armed=null;s.pressed=false;if(s.control.kind==='slider'){drag(s,p);return;}if(hit(p)===s){if(s.control.kind==="text_input")onFocus(s);else activate(s);}},
         key(code,down){sync();if(code===16||code===2000){shift=down;return;}if(!down)return;
             if(code===9){cycle(shift);return;}
-            if(code===13||code===32){if(!focused)cycle(false);activate(focused);return;}
+            if(code===13||code===32){activate(focused);return;}
             if((code===37||code===39)&&focused?.control.kind==='slider'){change(focused,clamp(focused.value+(code===39?1:-1)*focused.control.step,0,100));return;}
             const dirs={37:[-1,0],38:[0,1],39:[1,0],40:[0,-1]};if(dirs[code])directional(...dirs[code]);
         },
@@ -279,7 +279,7 @@ export function installControls(cc,scene,camera,states,panels=new Map()){
     let router;
     const textSystem=()=>cc.director.getSystem(TEXT_SYSTEM);
     router=controlRouter(states,project,(s,event,value)=>{s.owner.emit(event,value);if(event==='managed-ui-click')textSystem()?.switchByButton(s.target);},s=>textSystem()?.focusControl(s?.target??null,router));
-    const system=new cc.System();system.targetIds=new Set(states.keys());system.snapshot=router.snapshot;system.cancel=()=>{router.cancel();textSystem()?.cancel();};system.update=router.sync;
+    const system=new cc.System();system.targetIds=new Set(states.keys());system.snapshot=router.snapshot;system.cancel=()=>{router.blur();};system.update=router.sync;
     require(!cc.director.getSystem(CONTROL_SYSTEM),'duplicate controls system');
     const listeners=[],on=(type,fn)=>{cc.input.on(type,fn);listeners.push(()=>cc.input.off(type,fn));};
     const running=()=>cc.director.getScene()===scene&&!cc.game.isPaused();
@@ -289,10 +289,10 @@ export function installControls(cc,scene,camera,states,panels=new Map()){
         on(cc.Input.EventType.MOUSE_UP,e=>{if(running()&&e.getButton()===0)router.up(point(e));});
         on(cc.Input.EventType.KEY_DOWN,e=>{if(running())router.key(e.keyCode,true);});
         on(cc.Input.EventType.KEY_UP,e=>{if(running())router.key(e.keyCode,false);});
-        globalThis.addEventListener('blur',router.cancel);
+        globalThis.addEventListener('blur',router.blur);
         cc.director.registerSystem(CONTROL_SYSTEM,system,92);router.sync();
-    }catch(error){for(const off of listeners)off();globalThis.removeEventListener('blur',router.cancel);throw error;}
-    return ()=>{router.cancel();for(const off of listeners)off();globalThis.removeEventListener('blur',router.cancel);cc.director.unregisterSystem(system);};
+    }catch(error){for(const off of listeners)off();globalThis.removeEventListener('blur',router.blur);throw error;}
+    return ()=>{router.blur();for(const off of listeners)off();globalThis.removeEventListener('blur',router.blur);cc.director.unregisterSystem(system);};
 }
 
 // Nested native Node panels; clipping is geometric, never a shared GL scissor.
@@ -448,7 +448,7 @@ export function installTexts(cc,scene,states,initialLanguage,switches){
             if(!focused||!running())return;
             if(e.key==='Tab'){e.preventDefault();activeRouter?.key(16,e.shiftKey);activeRouter?.key(9,true);activeRouter?.key(16,false);}
             else if(e.key==='Enter'&&!e.isComposing&&!focused.composing){e.preventDefault();commit();if(focused){focused.submits=Math.min(Number.MAX_SAFE_INTEGER,focused.submits+1);focused.owner.emit('managed-ui-text-submit',focused.value);}}
-            else if(e.key==='Escape'){e.preventDefault();cancel();}
+            else if(e.key==='Escape'){e.preventDefault();if(activeRouter?.blur)activeRouter.blur();else cancel();}
         });
         on('blur',()=>{if(focused){focused.display=focused.value;focused.composing=false;focused.focused=false;focused=null;}});
     }

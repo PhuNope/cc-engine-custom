@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 00c35136dfd667b9e1318d0a93740da91e867ad6
+          ref: 4db0c6532f3b3cbca3ac2bcf408ae1a03334cf60
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -69,6 +69,29 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::extensions::gd16_review_install_enable_via_native_panel'
+      - name: GD17 real Git exact index review and stage
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::project_git::tests::gd17_real_git_review_stage_unstage_and_stale_rejection'
+      - name: GD17 real Git typed conflict reference review
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::project_git::tests::gd17_real_git_typed_conflict_reference_review'
+      - name: GD17 native Project Health audit action
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::panels::project_health::gd17_native_health_audit_button_reports_missing_startup_without_writes'
+      - name: GD13 actual input rebind native startup roots and grid routes (Windows Job)
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd13_runtime_systems'
+      - name: GD13 actual Director persistent root transfer
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        run: node --test scripts/managed-game/runtime-systems.actual.test.mjs
+      - name: GD14 actual Web Audio PCM bus routing effects and meters
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd14_audio_mixer_pcm_native_meters'
       - name: Cold reopen and actual staged game (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -165,17 +188,6 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd12_full_shader_particles_frame_debugger'
-      - name: GD13 actual input rebind native startup roots and grid routes (Windows Job)
-        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
-        shell: pwsh
-        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd13_runtime_systems'
-      - name: GD13 actual Director persistent root transfer
-        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
-        run: node --test scripts/managed-game/runtime-systems.actual.test.mjs
-      - name: GD14 actual Web Audio PCM bus routing effects and meters
-        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
-        shell: pwsh
-        run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'presentation::app::managed_game::tests::editor_camera::actual_gd14_audio_mixer_pcm_native_meters'
       - name: GD4a moved stable mesh UUID cold-reopen and actual Chromium artifact
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh

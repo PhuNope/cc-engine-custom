@@ -81,6 +81,11 @@ export function meter(samples){
     let peak=0,sum=0;for(const v of samples){if(!Number.isFinite(v))throw Error('Nonfinite audio sample');peak=Math.max(peak,Math.abs(v));sum+=v*v;}
     return {peak,rms:Math.sqrt(sum/samples.length)};
 }
+// Native DynamicsCompressorNode.reduction is gain reduction BEFORE the
+// Web Audio mandated makeup gain. Post-fader RMS is a separate measurement.
+export function compressorReductions(compressors){
+    return compressors.map(n=>{const v=n.reduction;if(!range(v,-160,0))throw Error('Invalid native compressor reduction');return v;});
+}
 // Real Web Audio only, context created synchronously inside a trusted click.
 export function installAudio(cc,scene,meta,clips){
     const director=cc.director;if(director.getSystem(AUDIO_SYSTEM))throw Error('Duplicate audio mixer');
@@ -115,20 +120,20 @@ export function installAudio(cc,scene,meta,clips){
             for(let c=0;c<w.channels;c++){const dst=b.getChannelData(c);for(let i=0;i<w.frames;i++)dst[i]=w.sample(c,i);}buffers.set(clip,b);
         }
         for(const b of configs){
-            const input=keep(context.createGain());let last=input;
+            const input=keep(context.createGain()),compressors=[];let last=input;
             for(const e of b.effects){
                 if(e.kind==='delay'){
                     const wet=keep(context.createGain()),dry=keep(context.createGain()),delay=keep(context.createDelay(2)),sum=keep(context.createGain());
                     dry.gain.value=1-e.wet;wet.gain.value=e.wet;delay.delayTime.value=e.seconds;
                     last.connect(dry);dry.connect(sum);last.connect(delay);delay.connect(wet);wet.connect(sum);last=sum;
                 }else if(e.kind==='compressor'){
-                    const n=keep(context.createDynamicsCompressor());n.threshold.value=e.threshold;n.ratio.value=e.ratio;n.attack.value=e.attack;n.release.value=e.release;last.connect(n);last=n;
+                    const n=keep(context.createDynamicsCompressor());n.threshold.value=e.threshold;n.ratio.value=e.ratio;n.attack.value=e.attack;n.release.value=e.release;compressors.push(n);last.connect(n);last=n;
                 }else{
                     const n=keep(context.createBiquadFilter());n.type=e.kind==='low_pass'?'lowpass':'highpass';n.frequency.value=Math.min(e.frequency,context.sampleRate/2);n.Q.value=e.q;last.connect(n);last=n;
                 }
             }
             const fader=keep(context.createGain()),analyser=keep(context.createAnalyser());analyser.fftSize=1024;
-            last.connect(fader);fader.connect(analyser);nodes.set(b.id,{input,fader,analyser,samples:new Float32Array(1024)});
+            last.connect(fader);fader.connect(analyser);nodes.set(b.id,{input,fader,analyser,compressors,samples:new Float32Array(1024)});
         }
         // Actual master output limiter; meters remain post-fader before
         // this safety stage, so overload and clipping risk are visible.
@@ -165,7 +170,7 @@ export function installAudio(cc,scene,meta,clips){
     system.snapshot=()=>({state,buses:configs.map(b=>{
         const r=nodes.get(b.id);let sample=null;
         if(state==='running'&&context?.state==='running'&&r){r.analyser.getFloatTimeDomainData(r.samples);sample=meter(r.samples);}
-        return {id:b.id,gain_db:b.gain_db,mute:b.mute,solo:b.solo,peak:sample?.peak??null,rms:sample?.rms??null};}),
+        return {id:b.id,gain_db:b.gain_db,mute:b.mute,solo:b.solo,peak:sample?.peak??null,rms:sample?.rms??null,compressor_reduction_db:sample?compressorReductions(r.compressors):[]};}),
         sources:meta.sources.map(s=>{const v=voices.get(s.id),d=clips.get(s.clip).duration;return {id:s.id,clip:s.clip,bus:s.bus,owner:s.owner,playing:!!v,looping:s.looping,duration:d,position:v?(s.looping?(v.offset+context.currentTime-v.start)%d:Math.min(d,v.offset+context.currentTime-v.start)):0};})});
     director.registerSystem(AUDIO_SYSTEM,system,85);director.on(cc.Director.EVENT_BEFORE_SCENE_LAUNCH,releaseEvent);
     globalThis.addEventListener('pointerdown',unlock,true);globalThis.addEventListener('mousedown',unlock,true);globalThis.addEventListener('pagehide',releaseEvent);return system;
