@@ -1,0 +1,46 @@
+// Paired GD15 actual standalone output launch through its verified HTTP server.
+// Fixture Camera solid clear is sampled from the real browser screenshot.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp,rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join,isAbsolute } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import pipeModule from '../physics/physics-debug-chromium-pipe.cjs';
+import { openGamePage } from './open-game-page.mjs';
+import { stopChromiumChild } from './child-shutdown.mjs';
+import { serveExport } from './export-server.mjs';
+import png from 'pngjs';
+const { PNG }=png;
+const {ChromiumDebugPipe}=pipeModule;
+const root=process.argv[2];
+assert.ok(root&&isAbsolute(root));
+const chrome=process.env.COCOS_TEST_CHROME;
+assert.ok(chrome&&isAbsolute(chrome));
+const profile=await mkdtemp(join(tmpdir(),'gd15-export-chrome-'));
+const {server,url,receipt}=await serveExport(root);
+let child,exited,pipe;
+try{
+    child=spawn(chrome,['--headless','--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--disable-background-networking','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.COCOS_CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox']:[]),'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
+    exited=new Promise(resolve=>{child.once('exit',(code,signal)=>resolve({code,signal}));child.once('error',()=>resolve({code:1}));});
+    pipe=new ChromiumDebugPipe(child.stdio[3],child.stdio[4]);
+    const {sessionId,deadline}=await openGamePage(pipe,url,{stopRequested:async()=>false,onPhase:()=>{}});
+    let frames=0,last;
+    while(performance.now()<deadline){
+        const r=await pipe.command('Runtime.evaluate',{expression:'({phase:document.body?.dataset.gamePhase,failed:document.body?.dataset.gameFailed})',returnByValue:true},sessionId,4000);
+        last=r.result?.value;
+        if(last?.failed==='true')throw Error('Exported runtime failed: '+JSON.stringify(last));
+        if(last?.phase==='scene-active'){
+            const snap=await pipe.command('Page.captureScreenshot',{format:'png',fromSurface:true},sessionId,4000);
+            const {data}=PNG.sync.read(Buffer.from(snap.data,'base64'));
+            let count=0;for(let i=0;i<data.length;i+=4)if(Math.abs(data[i]-83)<=2&&Math.abs(data[i+1]-101)<=2&&Math.abs(data[i+2]-149)<=2)count++;
+            if(count>1000&&++frames===2)break;
+        }
+        await delay(100);
+    }
+    assert.equal(frames,2,'Standalone Camera screenshot did not contain authored clear pixels: '+JSON.stringify(last));
+    console.log('GD15 actual standalone '+receipt.preset.mode+' scene-active / two Camera screenshots at '+url);
+}finally{
+    try{if(child)await stopChromiumChild(child,exited,pipe);}
+    finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));await rm(profile,{recursive:true,force:true});}
+}

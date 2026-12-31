@@ -14,6 +14,7 @@ $normal = @(
     'infrastructure::game_live_qualification::tests::windows_host_death_requires_request_exact_exit_and_absent_shutdown_markers'
 )
 $ignored = @(
+    'infrastructure::build::export::actual_tests::actual_gd15_export_queue',
     'infrastructure::game_runtime_stage::tests::actual_managed_camera_restart_after_host_death',
     'infrastructure::game_runtime_stage::tests::actual_saved_layout_managed_artifact',
     'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact',

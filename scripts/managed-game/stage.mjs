@@ -178,9 +178,10 @@ async function packageCamera(assets, mesh) {
     await stageCameraPipeline(assets, mesh);
 }
 
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath, audioPath },
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath, audioPath, exportRelease = false },
     compiler = compile, packagePipeline = packageCamera) {
     width = dimension(width); height = dimension(height);
+    check(typeof exportRelease === "boolean", "Invalid export optimization mode");
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
     const table = JSON.parse(scene);
@@ -203,7 +204,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     const out = resolve(assets, 'engine');
     await mkdir(out);
     const result = await compiler({ engine, out, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
-        features: [...(profile === PROFILE ? FEATURES : CAMERA_FEATURES), ...(table[0].animationV1?.clips.length ? ['animation'] : [])], split: false, compress: false, sourceMap: false });
+        features: [...(profile === PROFILE ? FEATURES : CAMERA_FEATURES), ...(table[0].animationV1?.clips.length ? ['animation'] : [])], split: false, compress: exportRelease, sourceMap: false });
     check(result && !result.hasCriticalWarns, 'Engine compile critical warnings');
     const inventory = await verifyCompilerOutput(out);
     const url = (name) => {
@@ -255,6 +256,8 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const args=process.argv.slice(2);
     let audioPath;
+    const exportRelease = args.at(-1) === "--export-release";
+    if (exportRelease) args.pop();
     if(args.length>=6&&args[args.length-2]==='--audio'){audioPath=args.pop();args.pop();}
     check(args.length === 4 || (args.length === 5 && args[4] === '--camera')
         || (args.length === 6 && ['--camera-sprite', '--camera-sprites'].includes(args[4]))
@@ -263,5 +266,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [scenePath, assets, width, height, camera, spritePath, , materialPath] = args;
     const modes = new Map([['--camera', CAMERA_PROFILE], ['--camera-sprite', SPRITE_PROFILE], ['--camera-sprites', STACK_PROFILE]]);
     await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
-        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath,audioPath });
+        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath,audioPath,exportRelease });
 }

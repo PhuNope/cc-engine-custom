@@ -204,3 +204,9 @@ test('managed audio packet verified before compiler and sealed with companion We
     assert.deepEqual(await readFile(join(request.assets,'audio.wavpack')),packet);
     assert.match(await readFile(join(request.assets,'runtime-audio.mjs'),'utf8'),/createAnalyser/);
 });
+
+test('GD15 release option reaches trusted compiler without changing native packet',async t=>{
+    const request=await fixture(t);
+    await stageGame({...request,exportRelease:true},async o=>{assert.equal(o.compress,true);return fakeCompiler(o);});
+    assert.deepEqual(await readFile(join(request.assets,'scene.json')),scene);
+});

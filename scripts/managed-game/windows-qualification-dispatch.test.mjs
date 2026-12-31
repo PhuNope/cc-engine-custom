@@ -85,3 +85,9 @@ test('GD14 actual PCM graph and analyser gate is exact and independent',()=>{
     assert.equal(workflow.split(name).length-1,1);assert.equal(runner.split(name).length-1,1);
     assert.throws(()=>assertDispatch(workflow,runner.replace("    '"+name+"',\n",'')),/not allowlisted/);
 });
+
+test('GD15 standalone queue is separately allowlisted',()=>{
+    const name='infrastructure::build::export::actual_tests::actual_gd15_export_queue';
+    assert.ok(workflow.includes("-TestName '"+name+"'"));
+    assert.ok(runner.includes("'"+name+"'"));
+});
