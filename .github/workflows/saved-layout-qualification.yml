@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 49b8c8a647ccf5641340b3373c443c6c9433d1de
+          ref: 90e0fb4af89a1c72e03a1e3ba5a42774e9e1e2de
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -216,7 +216,7 @@ jobs:
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: ./scripts/managed-game/run-windows-rust-test.ps1 -TestName 'infrastructure::game_runtime_stage::tests::actual_moved_mesh_identity_managed_artifact'
-      - name: Typed GD3d successor and S6/S7 managed graph + EV2–EV8 actual Chromium native qualification
+      - name: Typed GD3d successor and S6/S7 managed graph + EV2–EV9 actual Chromium native qualification
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         run: |

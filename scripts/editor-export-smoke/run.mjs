@@ -97,7 +97,7 @@ try {
     if(process.env.COCOS_SMOKE_REPORT)await writeFile(resolve(process.env.COCOS_SMOKE_REPORT),JSON.stringify(result,null,2)+'\n');
     // Independent production gates have their own exact assertion budgets.
     // The legacy >=20 threshold incorrectly failed EV5 (12) and EV6 (17 before the EV8 negative) after every assertion passed.
-    const exact=ev5Only?12:ev6Only?18:ev2&&ev3&&manifest.s6?132:null;
+    const exact=ev5Only?12:ev6Only?18:ev2&&ev3&&manifest.s6?136:null;
     if(result.status!=='pass'||(exact===null?result.checks.length<20:result.checks.length!==exact))process.exitCode=1;
 } finally {
     clearTimeout(deadline);

@@ -20,7 +20,11 @@ export async function verifyEV8(cc,check,expectError,read){
     check(aLabel.string===caption&&bLabel.string===caption&&aLabel.fontSize===24,kind+': EV8 no dispatch on deserialize/instantiate');
     aButton.transition=0;aButton.interactable=true;a._activeInHierarchy=true;
     let clicks=0;a.on('click',()=>clicks++);
-    aButton._onTouchBegan();aButton._onTouchEnded();
+    cc.startEventProfile();aButton._onTouchBegan();aButton._onTouchEnded();
+    const captured=cc.stopEventProfile();
+    const observed=captured.rows.filter(r=>r.eventId===doc.declaration.eventId);
+    check(observed.length===6&&observed.reduce((n,r)=>n+r.called,0)===4&&observed.reduce((n,r)=>n+r.disabled,0)===2&&doc.bindings.every(b=>observed.some(r=>r.listenerId===b.listenerId&&r.called===Number(b.enabled)&&r.disabled===Number(!b.enabled)&&r.failed===0&&r.unresolved===0))&&captured.dropped===0,kind+': EV9 real native Button listener profile');
+    check(cc.eventProfileSnapshot()===undefined&&observed.every(r=>r.totalMs>=r.maxMs&&r.maxMs>=0&&!('payload' in r)),kind+': EV9 stopped detached timing snapshot');
     check(aLabel.string==='Signal last'&&aLabel.fontSize===32&&!aButton.interactable&&clicks===1,kind+': EV8 real Button typed ordered string/number/bool and Node click once');
     check(bLabel.string===caption&&bLabel.fontSize===24&&root.children[0].getComponent(cc.Label).string===caption&&!doc.bindings.find(x=>x.listenerId==='missing-reviewed').enabled,kind+': EV8 isolated prefabs and disabled migrated rows inert');
     aLabel.string='after';aButton._onTouchBegan();aButton._onTouchEnded();
