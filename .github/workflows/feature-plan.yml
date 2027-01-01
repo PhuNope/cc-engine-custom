@@ -28,6 +28,10 @@ jobs:
         run: node --test scripts/feature-clipping/project-feature-plan.test.cjs scripts/feature-clipping/full-project-discovery.test.cjs
         env:
           COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
+      - name: FC2 Engine Build Profiles, dependency reasons and exact snapshot verification
+        run: node --test scripts/feature-clipping/feature-profiles.test.cjs
+        env:
+          COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
       - name: EV1/EV2 typed SerializableEvent and CallableRegistry contract
         run: node --test scripts/serialized-events/runtime.test.cjs scripts/serialized-events/registry.test.cjs scripts/serialized-events/ev7-source.test.cjs
         env:

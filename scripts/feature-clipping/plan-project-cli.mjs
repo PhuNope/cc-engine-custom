@@ -1,5 +1,5 @@
 import {lstat,realpath,readdir} from 'node:fs/promises';
-import {resolve,relative,join,sep,dirname,basename} from 'node:path';
+import {resolve,relative,join,sep,dirname,basename,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 import {readBounded} from './bounded-input.mjs';
@@ -8,12 +8,30 @@ const {assertSameSnapshot,MAX_FILES,MAX_TOTAL,MAX_FILE,settings}=model;
 import full from './full-project-discovery.cjs';
 import semantic from './full-project-semantic.cjs';
 const {fullProject}=full;
+import profiles from './feature-profiles.cjs';
+const {profileCatalog,normalizeProfile,evaluateProfile}=profiles;
 const require=createRequire(import.meta.url);
 const order=(a,b)=>a<b?-1:a>b?1:0;
-const cwd=process.argv[2],compiler=process.argv[3],target=process.argv[4]??'web-webgl2';
-if(!cwd||!compiler||process.argv.length>5||!resolve(compiler)||!resolve(cwd))throw Error('Usage: node plan-project-cli.mjs <project-directory> <trusted absolute TypeScript module> [target]');
-if(!/^([A-Za-z]:[\\/]|\/)/.test(compiler))throw Error('TypeScript path must be trusted and absolute');
+const args=process.argv.slice(2);
+if(args[0]==='--catalog'){
+ if(args.length!==1)throw Error('Usage: node plan-project-cli.mjs --catalog');
+ process.stdout.write(JSON.stringify(profileCatalog())+'\n');process.exit(0);
+}
+const profileMode=args[0]==='--profile';
+const cwd=args[profileMode?1:0],compiler=args[profileMode?2:1],requestPath=profileMode?args[3]:null,expected=profileMode?(args[4]??null):null;
+let profile=null,requestBytes=null,requestCanonical=null;
+if(profileMode){
+ if(args.length<4||args.length>5||!isAbsolute(requestPath)||expected!==null&&!/^[a-f0-9]{64}$/.test(expected))throw Error('Usage: --profile <project> <trusted TypeScript module> <absolute request.json> [expected cache key]');
+ const absolute=resolve(requestPath);
+ requestCanonical=await realpath(absolute);
+ requestBytes=await readBounded(absolute,128*1024,requestCanonical);
+ // Use the pinned compiler after resolving only the trusted host path.
+}else if(args.length<2||args.length>3)throw Error('Usage: node plan-project-cli.mjs <project-directory> <trusted absolute TypeScript module> [target]');
+if(!cwd||!compiler||!isAbsolute(compiler))throw Error('TypeScript path must be trusted and absolute');
 const ts=require(resolve(compiler));
+if(ts.version!=='5.8.3')throw Error('Pinned TS 5.8.3 required');
+if(profileMode)profile=normalizeProfile(model.strictJson(requestBytes.toString('utf8'),ts));
+const target=profile?.target??args[2]??'web-webgl2';
 const root=await realpath(resolve(cwd));
 const fileToken=path=>relative(root,path).split(sep).join('/');
 async function plain(path,kind){
@@ -124,4 +142,10 @@ const report=fullProject(snapshot,ts);
 // releasing the report. No writes, no publication/authorization.
 const second=await capture();
 assertSameSnapshot(snapshot,second);
-process.stdout.write(JSON.stringify(report)+'\n');
+if(profileMode){
+ const path=resolve(requestPath);const current=await readBounded(path,128*1024,requestCanonical);
+ if(!requestBytes.equals(current))throw Error('FC2 profile request changed during evaluation');
+ const global=snapshot.files.find(f=>f.path==='settings/feature-preserve.json');
+ const result=evaluateProfile(profile,report,global?model.strictJson(global.bytes.toString('utf8'),ts):{},expected);
+ process.stdout.write(JSON.stringify(result)+'\n');
+}else process.stdout.write(JSON.stringify(report)+'\n');

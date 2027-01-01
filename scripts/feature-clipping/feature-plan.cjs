@@ -1,6 +1,7 @@
 'use strict';
 const {createHash} = require('node:crypto');
 const catalog = require('./feature-catalog.json');
+const mandatoryFeatures=Object.freeze(['core','serialization','content']);
 const order = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const sorted = values => [...new Set(values)].sort(order);
 const own = (value,key) => Object.hasOwn(value,key);
@@ -23,7 +24,7 @@ function planFeatures(request) {
     const capabilities = new Set(catalog.targets[request.target]);
     const disabled = new Set(inputs.disable);
     const included = new Set(), reasons = new Map();
-    const roots = [['core','mandatory'],['serialization','mandatory'],['content','mandatory'],
+    const roots = [...mandatoryFeatures.map(id=>[id,'mandatory']),
         ...groups.slice(0,3).flatMap(kind=>inputs[kind].map(id=>[id,kind]))];
     // Walk separately per root to retain a deterministic dependency witness for each source.
     for (const [root,kind] of roots) {
@@ -53,4 +54,4 @@ function planFeatures(request) {
         reasons:Object.fromEntries(ids.map(id=>[id,reasons.get(id)]))};
     return {...result,fingerprint:digest(result)};
 }
-module.exports = {planFeatures};
+module.exports = {planFeatures,mandatoryFeatures};
