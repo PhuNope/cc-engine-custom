@@ -19,6 +19,7 @@ export async function readInstalledPackage(root){
  const pkg=await loadExport(await plainDirectory(await realpath(root)));
  const read=p=>{const b=pkg.files.get(p);check(b,'Rebuild archived package with FC5: '+p);return b;};
  const raw=read('fc5-installed.json'),actual=JSON.parse(raw),physical=JSON.parse(read('fc3-receipt.json')),plan=JSON.parse(read('fc4-plan.json'));
+ check(physical.fullBaseline!==true,'FC6 full baseline is measurement-only, not an FC5 deployable archive');
  const expected=buildInstalled(physical,plan,pkg.receipt.files,sha(read('resource-manifest.json')),sha(read('fc4-plan.json')));
  check(same(actual,expected),'installed metadata differs from actual archive');
  const checked=validateInstalled(actual);

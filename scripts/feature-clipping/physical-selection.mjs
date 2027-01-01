@@ -34,7 +34,7 @@ export const mapping=Object.freeze(Object.fromEntries(Object.keys(catalog.featur
  host:retained[id]??[],add:optional[id]??[],
 }])));
 export const expandedFeatures=Object.freeze(sorted([...HOST_FEATURES,...Object.values(optional).flat()]));
-export function physicalSelection(receipt,ccConfig,{release,table,profile}={}){
+export function physicalSelection(receipt,ccConfig,{release,table,profile,fullBaseline=false}={}){
  fail(receipt&&typeof receipt==='object'&&receipt.version===1&&receipt.status==='profile-advisory'&&receipt.buildQualified===false,'expected FC2 advisory receipt');
  const {fingerprint,...body}=receipt;
  fail(digest(body)===fingerprint,'receipt fingerprint mismatch');
@@ -60,7 +60,8 @@ export function physicalSelection(receipt,ccConfig,{release,table,profile}={}){
   if(header.meshV1||header.meshV2||header.meshV3)needs.push('renderer-3d');
   for(const id of needs)fail(plan.included.includes(id),'staged scene packet not covered by snapshot: '+id);
  }
- const features=sorted([...HOST_FEATURES,...plan.included.flatMap(id=>mapping[id].add)]);
+ fail(typeof fullBaseline==="boolean","invalid FC6 full baseline");
+ const features=fullBaseline?[...expandedFeatures]:sorted([...HOST_FEATURES,...plan.included.flatMap(id=>mapping[id].add)]);
  fail(features.length>0&&features.every(id=>Object.hasOwn(ccConfig.features,id)),'cc.config feature mapping drift');
  const modules=sorted(features.flatMap(id=>ccConfig.features[id].modules??[]));
  const retainedFeatures=Object.keys(retained).sort();
@@ -69,7 +70,7 @@ export function physicalSelection(receipt,ccConfig,{release,table,profile}={}){
  // never counted as removed. Only independent modules are asserted absent.
  return {version:1,profileId:p.id,cacheKey:key,profileSha256:receipt.profileSha256,
   discoveryFingerprint:receipt.discovery.fingerprint,catalogFingerprint:c.fingerprint,planFingerprint:plan.fingerprint,
-  target:p.target,architecture:p.architecture,distribution:p.distribution,remoteContent:plan.included.includes('remote-content'),mode:p.mode,features,modules,requested:plan.included,retained:retainedFeatures,unrequestedRetained,
+  target:p.target,architecture:p.architecture,distribution:p.distribution,remoteContent:plan.included.includes('remote-content'),fullBaseline,quality:p.quality,mode:p.mode,features,modules,requested:plan.included,retained:retainedFeatures,unrequestedRetained,
   omittedCompilerFeatures:Object.keys(ccConfig.features).filter(id=>!features.includes(id)).sort(),
   // Pinned ccbuild 2.3.16 normalizes nativeCodeBundleMode='both' to 2.
   // Bind that effective value before passing the compiler its mutable options.

@@ -28,7 +28,7 @@ async function compilerSourceDigest(engine){
  for(const rel of roots)await walk(join(engine,rel));
  return digest(records);
 }
-export async function readSelection({engine,requestPath,typescript,release,table,profile}){
+export async function readSelection({engine,requestPath,typescript,release,table,profile,fullBaseline=false}){
  check(isAbsolute(requestPath)&&isAbsolute(typescript),'absolute trusted request and compiler required');
  const info=await lstat(requestPath);
  check(info.isFile()&&!info.isSymbolicLink()&&info.size>0&&info.size<=2*1024*1024,'invalid snapshot input');
@@ -36,7 +36,7 @@ export async function readSelection({engine,requestPath,typescript,release,table
  check(bytes.length===info.size,'snapshot input changed');
  const configBytes=await readFile(resolve(engine,'cc.config.json'));
  const config=JSON.parse(configBytes),receipt=JSON.parse(bytes);
- const selection=physicalSelection(receipt,config,{release,table,profile});
+ const selection=physicalSelection(receipt,config,{release,table,profile,fullBaseline});
  return {selection,bytes,configBytes,requestPath,typescript,compilerSourceSha256:await compilerSourceDigest(engine)};
 }
 const checkSymbols={

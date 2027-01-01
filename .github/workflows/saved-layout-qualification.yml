@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 85
+    timeout-minutes: 110
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 1c7021d93dd600959a6a0d2069922527d516804a
+          ref: 8336ed342114e58298d990ab9f7d7c0087bd6630
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -117,6 +117,22 @@ jobs:
           }
           if ($fc5Status -ne 0) { exit $fc5Status }
 
+      - name: FC6 actual same-content full baseline, compressed bodies, memory and budget rollback
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $env:COCOS_SEMANTIC_NODE = $env:COCOS_MANAGED_GAME_NODE
+          $env:COCOS_SEMANTIC_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_FEATURE_TYPESCRIPT = $env:COCOS_SEMANTIC_TYPESCRIPT
+          $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
+          New-Item -ItemType Directory -Force layout-evidence | Out-Null
+          $env:COCOS_FC6_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc6-chromium-comparison.json'
+          $env:COCOS_FC6_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc6-editor-comparison.json'
+          node --test scripts/feature-clipping/size-report.test.mjs scripts/feature-clipping/size-build.actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc6_full_baseline_budget_queue -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC2 native Build Profiles, exact Engine plan, stale save and Build gate
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -379,6 +395,15 @@ jobs:
             layout-evidence/fc5-chromium.json
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
+          if-no-files-found: ignore
+      - name: Upload FC6 measured comparison evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc6-size-evidence-windows
+          path: |
+            layout-evidence/fc6-chromium-comparison.json
+            layout-evidence/fc6-editor-comparison.json
           if-no-files-found: ignore
       - name: Upload FC2 advisory profile evidence
         if: ${{ !cancelled() }}

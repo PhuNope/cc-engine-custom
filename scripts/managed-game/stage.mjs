@@ -179,15 +179,16 @@ async function packageCamera(assets, mesh) {
     await stageCameraPipeline(assets, mesh);
 }
 
-export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath, audioPath, exportRelease = false, featureProfilePath, featureTypeScript },
+export async function stageGame({ scenePath, assets, width, height, profile = PROFILE, spritePath, materialPath, audioPath, exportRelease = false, featureProfilePath, featureTypeScript, fullBaseline=false },
     compiler = compile, packagePipeline = packageCamera) {
     width = dimension(width); height = dimension(height);
     check(typeof exportRelease === "boolean", "Invalid export optimization mode");
     const { bytes: scene, uuids } = await readScene(scenePath, profile);
     check(isSpriteProfile(profile) === (typeof spritePath === 'string'), 'Sprite packet/profile mismatch');
     const table = JSON.parse(scene);
-    const clipping=featureProfilePath ? await readSelection({engine,requestPath:featureProfilePath,typescript:featureTypeScript,release:exportRelease,table,profile}) : null;
+    const clipping=featureProfilePath ? await readSelection({engine,requestPath:featureProfilePath,typescript:featureTypeScript,release:exportRelease,table,profile,fullBaseline}) : null;
     check(!!featureProfilePath===!!featureTypeScript,'FC3 requires both snapshot and trusted TypeScript');
+    check(typeof fullBaseline==='boolean'&&(!fullBaseline||clipping),'FC6 baseline requires checked clipped intent');
     const audioMeta=validateAudio(table[0].audioV1,table);
     check(!!audioMeta===(typeof audioPath==='string'),'Audio packet/profile mismatch');
     let audio;
@@ -266,6 +267,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     let audioPath,featureProfilePath,featureTypeScript;
     const exportRelease = args.at(-1) === "--export-release";
     if (exportRelease) args.pop();
+    const fullBaseline=args.at(-1)==='--full-baseline';if(fullBaseline)args.pop();
     if(args.length>=7&&args[args.length-3]==='--feature-profile'){featureTypeScript=args.pop();featureProfilePath=args.pop();args.pop();}
     if(args.length>=6&&args[args.length-2]==='--audio'){audioPath=args.pop();args.pop();}
     check(args.length === 4 || (args.length === 5 && args[4] === '--camera')
@@ -275,5 +277,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [scenePath, assets, width, height, camera, spritePath, , materialPath] = args;
     const modes = new Map([['--camera', CAMERA_PROFILE], ['--camera-sprite', SPRITE_PROFILE], ['--camera-sprites', STACK_PROFILE]]);
     await stageGame({ scenePath: resolve(scenePath), assets: resolve(assets), width: Number(width), height: Number(height),
-        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath,audioPath,exportRelease,featureProfilePath,featureTypeScript });
+        profile: modes.get(camera) ?? PROFILE, spritePath, materialPath,audioPath,exportRelease,featureProfilePath,featureTypeScript,fullBaseline });
 }

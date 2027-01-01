@@ -2,7 +2,7 @@
 // Fixture Camera solid clear is sampled from the real browser screenshot.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp,rm,readFile,readdir } from 'node:fs/promises';
+import { mkdtemp,rm,readFile,readdir,writeFile } from 'node:fs/promises';
 import {createServer} from 'node:http';
 import { tmpdir } from 'node:os';
 import { join,isAbsolute } from 'node:path';
@@ -11,6 +11,7 @@ import pipeModule from '../physics/physics-debug-chromium-pipe.cjs';
 import { openGamePage } from './open-game-page.mjs';
 import { stopChromiumChild } from './child-shutdown.mjs';
 import { serveExport } from './export-server.mjs';
+import {sampleMemory,memoryEvidence} from './size-memory.mjs';
 import png from 'pngjs';
 const { PNG }=png;
 const {ChromiumDebugPipe}=pipeModule;
@@ -19,13 +20,15 @@ assert.ok(root&&isAbsolute(root));
 const chrome=process.env.COCOS_TEST_CHROME;
 assert.ok(chrome&&isAbsolute(chrome));
 const profile=await mkdtemp(join(tmpdir(),'gd15-export-chrome-'));
-const {server,url,receipt}=await serveExport(root);
+const {server,url,receipt,receiptSha256}=await serveExport(root);
 let child,exited,pipe;
 try{
     child=spawn(chrome,['--headless','--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--disable-background-networking','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.COCOS_CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox']:[]),'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
     exited=new Promise(resolve=>{child.once('exit',(code,signal)=>resolve({code,signal}));child.once('error',()=>resolve({code:1}));});
     pipe=new ChromiumDebugPipe(child.stdio[3],child.stdio[4]);
     const {sessionId,deadline}=await openGamePage(pipe,url,{stopRequested:async()=>false,onPhase:()=>{}});
+    const measureMemory=!!process.env.COCOS_FC6_MEMORY_EVIDENCE;let browserVersion=null;
+    if(measureMemory){try{const version=await pipe.command('Browser.getVersion',{},undefined,4000);browserVersion=version.product??null;await pipe.command('Performance.enable',{},sessionId,4000);}catch{}}
     let frames=0,last;
     while(performance.now()<deadline){
         const r=await pipe.command('Runtime.evaluate',{expression:'({phase:document.body?.dataset.gamePhase,failed:document.body?.dataset.gameFailed})',returnByValue:true},sessionId,4000);
@@ -69,6 +72,13 @@ try{
             assert.match(result.replay,/replay/);assert.match(result.missing,/NEW_APP_REQUIRED/);
             console.log('FC5 Chromium signed install, replay and missing feature rejection PASS');
         }finally{patchServer.closeAllConnections();await new Promise(ok=>patchServer.close(ok));}
+    }
+    if(measureMemory){
+        const samples=[];for(let n=0;n<3;n++){samples.push(await sampleMemory(pipe,sessionId));await delay(100);}
+        const evidence=memoryEvidence(receiptSha256,browserVersion,samples);
+        if(evidence.jsHeapPeakSampledBytes===null&&evidence.residentPeakSampledBytes===null)throw Error('FC6 memory sample unavailable');
+        await writeFile(process.env.COCOS_FC6_MEMORY_EVIDENCE,JSON.stringify(evidence));
+        console.log('FC6 measured memory '+JSON.stringify({sampleCount:evidence.sampleCount,residentPeakSampledBytes:evidence.residentPeakSampledBytes,jsHeapPeakSampledBytes:evidence.jsHeapPeakSampledBytes,gpuAllocationBytes:null}));
     }
     console.log('GD15 actual standalone '+receipt.preset.mode+' scene-active / two Camera screenshots at '+url);
 }finally{
