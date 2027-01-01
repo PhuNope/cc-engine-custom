@@ -14,6 +14,13 @@ const safePath=s=>typeof s==='string'&&s.length<=512&&!s.includes('\\')&&!s.incl
 const scriptFile=f=>/\.(?:[cm]?[jt]sx?)$/i.test(f)&&!/\.d\.[cm]?ts$/i.test(f);
 const settings=new Set(['settings/feature-discovery.json','settings/interface-ids.json','settings/project.json','settings/asset-identities.json','settings/asset-bundles.json','settings/feature-preserve.json','settings/physics-web.json','settings/runtime-systems.json','settings/audio-mixer.json','tsconfig.json','package.json','package-lock.json']);
 const MAX_FILES=4096,MAX_TOTAL=256*1024*1024,MAX_FILE=32*1024*1024,MAX_EVIDENCE=12000,MAX_NODES=200000,MAX_DEPTH=64;
+// Match Rust Mixer::default exactly. An inert default does not establish
+// audio demand; any changed/unknown setting remains conservative.
+function defaultMixer(v){
+ if(!object(v)||Object.keys(v).length!==3||v.version!==1||!Array.isArray(v.buses)||v.buses.length!==1||!object(v.routes)||Object.keys(v.routes).length!==0)return false;
+ const b=v.buses[0];
+ return object(b)&&Object.keys(b).length===8&&b.id==='Master'&&b.label==='Master'&&b.parent===null&&b.gain_db===0&&b.mute===false&&b.solo===false&&Array.isArray(b.sends)&&!b.sends.length&&Array.isArray(b.effects)&&!b.effects.length;
+}
 function legacyUuid(url){
  let a=0xcbf29ce484222325n,b=0x84222325cbf29ce4n;
  for(const n of Buffer.from(url)){a=BigInt.asUintN(64,(a^BigInt(n))*0x100000001b3n);b=BigInt.asUintN(64,(b^BigInt(n))*0x1000193000001b3n);}
@@ -245,7 +252,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
    if(v.game_start_scene!=null)ref(v.game_start_scene,projectPath,'game_start_scene');
    for(const preset of v.export_presets?.presets??[])ref(preset.scene_uuid,projectPath,'export_presets:'+preset.id);
    if(v.runtime_systems&&(v.runtime_systems.actions?.length||v.runtime_systems.services?.length||v.runtime_systems.navigation))witness('input',projectPath,'runtime_systems','settings');
-   if(v.audio_mixer){witness('audio',projectPath,'audio_mixer','settings');for(const id of Object.keys(v.audio_mixer.routes??{}))ref(id,projectPath,'audio_mixer.routes');}
+   if(v.audio_mixer){if(!defaultMixer(v.audio_mixer))witness('audio',projectPath,'audio_mixer','settings');for(const id of Object.keys(v.audio_mixer.routes??{}))ref(id,projectPath,'audio_mixer.routes');}
   }catch(e){issue('invalid-project-settings',projectPath,'$',e.message);}
  }
  const bundlePath='settings/asset-bundles.json';
@@ -262,7 +269,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
    witness('content',bundlePath,'bundles','settings');
   }catch(e){issue('invalid-bundles',bundlePath,'$',e.message);}
  }
- for(const [p,f] of [['settings/physics-web.json','physics-2d'],['settings/runtime-systems.json','input'],['settings/audio-mixer.json','audio']])if(byPath.has(p)){try{if(!object(read(p)))throw Error('Expected settings object');witness(f,p,'$','settings');}catch(e){issue('invalid-settings',p,'$',e.message);}}
+ for(const [p,f] of [['settings/physics-web.json','physics-2d'],['settings/runtime-systems.json','input'],['settings/audio-mixer.json','audio']])if(byPath.has(p)){try{const v=read(p);if(!object(v))throw Error('Expected settings object');if(f!=='audio'||!defaultMixer(v))witness(f,p,'$','settings');}catch(e){issue('invalid-settings',p,'$',e.message);}}
  for(const [source,review] of reviews){
   if(digests.get(source)!==review.sha256){issue('stale-review','settings/feature-preserve.json',source,'Source hash changed or missing');continue;}
   if(!issues.some(i=>i.source===source&&i.reviewable)){issue('unused-review','settings/feature-preserve.json',source,'No matching reviewable finding');continue;}

@@ -39,6 +39,16 @@ try{
         await delay(100);
     }
     assert.equal(frames,2,'Standalone Camera screenshot did not contain authored clear pixels: '+JSON.stringify(last));
+    if(receipt.feature_profile){
+        const r=await pipe.command('Runtime.evaluate',{expression:`(async()=>{const cc=await import('/engine/cc.js'),m=await(await fetch('/fc3-receipt.json')).json();return {status:m.status,actual:Object.keys(cc).sort(),expected:m.publicExports,registered:Object.fromEntries(['Node','Camera','AudioSource','Animation','RigidBody','RigidBody2D','VideoPlayer','WebView'].map(n=>[n,!!cc.js.getClassByName('cc.'+n)]))}})()`,awaitPromise:true,returnByValue:true},sessionId,8000);
+        const result=r.result?.value;
+        assert.equal(result?.status,'compiled-selected-webgl2','Missing physical browser evidence');
+        assert.deepEqual(result.actual,result.expected,'Actual Chromium ESM exports differ');
+        assert.equal(result.registered.Node,true);assert.equal(result.registered.Camera,true);
+        for(const n of ['AudioSource','Animation','VideoPlayer','WebView'])assert.equal(result.registered[n],result.actual.includes(n),n+' side-effect registration mismatch');
+        for(const n of ['RigidBody','RigidBody2D'])assert.equal(result.registered[n],false,n+' unexpectedly registered');
+        console.log('FC3 Chromium: exact public export set and side-effect class witnesses '+JSON.stringify(result.registered));
+    }
     console.log('GD15 actual standalone '+receipt.preset.mode+' scene-active / two Camera screenshots at '+url);
 }finally{
     try{if(child)await stopChromiumChild(child,exited,pipe);}

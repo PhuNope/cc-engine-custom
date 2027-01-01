@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 52
+    timeout-minutes: 85
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 9ea772c65eff3b0cc4e6e7789a74edf38f4374ed
+          ref: effca7647ddef0b1f41ea44fdee5a49758e8417d
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -81,6 +81,24 @@ jobs:
           if ($json.version -ne 2 -or !$json.semantic -or !$json.closure -or $json.buildQualified -or $json.complete -or $json.files.Count -lt 20 -or $json.required -notcontains 'renderer-3d' -or $json.required -notcontains 'serialized-events') { throw 'FC1 full sample project evidence mismatch' }
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           $report | Set-Content -Encoding utf8 layout-evidence/fc1-full-project-feature-report.json
+      - name: FC3 physical selected WebGL2 compiler, paired Editor queue and Chromium
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          npm ci --prefix .game-editor/tools/semantic-index --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_SEMANTIC_NODE = $env:COCOS_MANAGED_GAME_NODE
+          $env:COCOS_SEMANTIC_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_FEATURE_TYPESCRIPT = $env:COCOS_SEMANTIC_TYPESCRIPT
+          $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
+          New-Item -ItemType Directory -Force layout-evidence | Out-Null
+          $env:COCOS_FC3_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-comparison.json'
+          $env:COCOS_FC3_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-editor-receipt.json'
+          node --test scripts/feature-clipping/physical-build.actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc3_clipped_export_queue -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC2 native Build Profiles, exact Engine plan, stale save and Build gate
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -315,6 +333,15 @@ jobs:
           $fc1 = node scripts/feature-clipping/plan-project-cli.mjs (Join-Path $fixture 'ev5-project') (Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript') web-webgl2 | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($fc1.version -ne 2 -or $fc1.buildQualified -or $fc1.semantic.classes.id -notcontains 'EV5.ListenerOnly' -or $fc1.semantic.converters.id -notcontains 'EV5.Format' -or $fc1.required -notcontains 'serialized-events') { throw 'FC1 real generated EV5 declarations and registry roots mismatch' }
+      - name: Upload FC3 actual compiler and Editor evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc3-physical-evidence-windows
+          path: |
+            layout-evidence/fc3-comparison.json
+            layout-evidence/fc3-editor-receipt.json
+          if-no-files-found: ignore
       - name: Upload FC2 advisory profile evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
