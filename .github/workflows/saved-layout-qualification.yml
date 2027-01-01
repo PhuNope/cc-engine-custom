@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 3ae04b44bfaf17f143d36c0c914e5cb0992b7982
+          ref: 67a5660f59a626401c327b5f584b55fdeef785ee
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -81,7 +81,7 @@ jobs:
           if ($json.version -ne 2 -or !$json.semantic -or !$json.closure -or $json.buildQualified -or $json.complete -or $json.files.Count -lt 20 -or $json.required -notcontains 'renderer-3d' -or $json.required -notcontains 'serialized-events') { throw 'FC1 full sample project evidence mismatch' }
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           $report | Set-Content -Encoding utf8 layout-evidence/fc1-full-project-feature-report.json
-      - name: FC3 physical selected WebGL2 compiler, paired Editor queue and Chromium
+      - name: FC3/FC4 physical WebGL2 compiler, resources, paired Editor queue and Chromium
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 30
@@ -95,6 +95,9 @@ jobs:
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           $env:COCOS_FC3_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-comparison.json'
           $env:COCOS_FC3_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-editor-receipt.json'
+          $env:COCOS_FC4_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc4-resource-plan.json'
+          node --test scripts/feature-clipping/resource-plan.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test scripts/feature-clipping/physical-build.actual.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc3_clipped_export_queue -- --ignored --exact
@@ -341,6 +344,16 @@ jobs:
           path: |
             layout-evidence/fc3-comparison.json
             layout-evidence/fc3-editor-receipt.json
+          if-no-files-found: ignore
+      - name: Upload FC4 physical resource evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc4-resource-evidence-windows
+          path: |
+            layout-evidence/fc4-resource-plan.json
+            layout-evidence/fc4-export-receipt.json
+            layout-evidence/fc4-resource-manifest.json
           if-no-files-found: ignore
       - name: Upload FC2 advisory profile evidence
         if: ${{ !cancelled() }}

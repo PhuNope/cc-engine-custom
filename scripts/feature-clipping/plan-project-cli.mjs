@@ -9,6 +9,7 @@ import full from './full-project-discovery.cjs';
 import semantic from './full-project-semantic.cjs';
 const {fullProject}=full;
 import profiles from './feature-profiles.cjs';
+import {planResources} from './resource-plan.mjs';
 const {profileCatalog,normalizeProfile,evaluateProfile}=profiles;
 const require=createRequire(import.meta.url);
 const order=(a,b)=>a<b?-1:a>b?1:0;
@@ -17,20 +18,21 @@ if(args[0]==='--catalog'){
  if(args.length!==1)throw Error('Usage: node plan-project-cli.mjs --catalog');
  process.stdout.write(JSON.stringify(profileCatalog())+'\n');process.exit(0);
 }
-const profileMode=args[0]==='--profile';
+const resourceMode=args[0]==='--resources';
+const profileMode=args[0]==='--profile'||resourceMode;
 const cwd=args[profileMode?1:0],compiler=args[profileMode?2:1],requestPath=profileMode?args[3]:null,expected=profileMode?(args[4]??null):null;
-let profile=null,requestBytes=null,requestCanonical=null;
+let profile=null,resourceRequest=null,requestBytes=null,requestCanonical=null;
 if(profileMode){
- if(args.length<4||args.length>5||!isAbsolute(requestPath)||expected!==null&&!/^[a-f0-9]{64}$/.test(expected))throw Error('Usage: --profile <project> <trusted TypeScript module> <absolute request.json> [expected cache key]');
+ if(resourceMode&&args.length!==5||args.length<4||args.length>5||!isAbsolute(requestPath)||expected!==null&&!/^[a-f0-9]{64}$/.test(expected))throw Error('Usage: --profile <project> <trusted TypeScript module> <absolute request.json> [expected cache key]');
  const absolute=resolve(requestPath);
  requestCanonical=await realpath(absolute);
- requestBytes=await readBounded(absolute,128*1024,requestCanonical);
+ requestBytes=await readBounded(absolute,resourceMode?4*1024*1024:128*1024,requestCanonical);
  // Use the pinned compiler after resolving only the trusted host path.
 }else if(args.length<2||args.length>3)throw Error('Usage: node plan-project-cli.mjs <project-directory> <trusted absolute TypeScript module> [target]');
 if(!cwd||!compiler||!isAbsolute(compiler))throw Error('TypeScript path must be trusted and absolute');
 const ts=require(resolve(compiler));
 if(ts.version!=='5.8.3')throw Error('Pinned TS 5.8.3 required');
-if(profileMode)profile=normalizeProfile(model.strictJson(requestBytes.toString('utf8'),ts));
+if(profileMode){const raw=model.strictJson(requestBytes.toString('utf8'),ts);if(resourceMode)resourceRequest=raw;profile=normalizeProfile(resourceMode?raw.profile:raw);}
 const target=profile?.target??args[2]??'web-webgl2';
 const root=await realpath(resolve(cwd));
 const fileToken=path=>relative(root,path).split(sep).join('/');
@@ -143,9 +145,9 @@ const report=fullProject(snapshot,ts);
 const second=await capture();
 assertSameSnapshot(snapshot,second);
 if(profileMode){
- const path=resolve(requestPath);const current=await readBounded(path,128*1024,requestCanonical);
+ const path=resolve(requestPath);const current=await readBounded(path,resourceMode?4*1024*1024:128*1024,requestCanonical);
  if(!requestBytes.equals(current))throw Error('FC2 profile request changed during evaluation');
  const global=snapshot.files.find(f=>f.path==='settings/feature-preserve.json');
  const result=evaluateProfile(profile,report,global?model.strictJson(global.bytes.toString('utf8'),ts):{},expected);
- process.stdout.write(JSON.stringify(result)+'\n');
+ process.stdout.write(JSON.stringify(resourceMode?planResources(snapshot,report,result,resourceRequest,ts):result)+'\n');
 }else process.stdout.write(JSON.stringify(report)+'\n');

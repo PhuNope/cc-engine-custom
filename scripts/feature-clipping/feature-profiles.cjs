@@ -36,7 +36,7 @@ const schema={version:1,targets:targetDetails,architectureDistributions:Object.f
 const schemaSha256=digest(schema),catalogSha256=digest(catalog);
 // Hash exact trusted source and catalog files, including the FC1 resolver;
 // future edits change the cache namespace, not just feature/profile inputs.
-const toolFiles=['feature-catalog.json','feature-plan.cjs','feature-profiles.cjs','project-feature-map.cjs','project-feature-plan.cjs','full-project-semantic.cjs','full-project-discovery.cjs','plan-project-cli.mjs','bounded-input.mjs'];
+const toolFiles=['feature-catalog.json','feature-plan.cjs','feature-profiles.cjs','project-feature-map.cjs','project-feature-plan.cjs','full-project-semantic.cjs','full-project-discovery.cjs','plan-project-cli.mjs','bounded-input.mjs','resource-plan.mjs'];
 function toolsDigest(){return digest(toolFiles.map(name=>[name,sha(fs.readFileSync(path.join(__dirname,name)))]));}
 function seal(value){return {...value,fingerprint:digest(value)};}
 const loadedToolSha256=toolsDigest();

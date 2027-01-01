@@ -70,3 +70,6 @@ feature-profiles.cjs exposes a versioned Engine catalog (OS/backend/architecture
 
 ## FC3 physical WebGL2 managed output
 The Engine maps FC2 closure to actual ccbuild features, explicitly retains existing Builtin Camera host side-effect units and rejects unavailable mappings. Selected ESM and Debug/Release flags, exact compiler source/config/lock identity, actual public export and strict source-derived declaration facade, sealed byte receipts and same-mode actual Chromium comparison. No full engine fallback, arbitrary gameplay scripts, resource pruning, native/mobile/device or GPU compute qualification.
+
+## FC4 managed WebGL2 physical resource boundary
+`plan-project-cli.mjs --resources` binds the exact FC2 cache key and FC1 capture to selected scene, declared packs, preserve and dependency roots. Emits per-file keep/prune decisions and SHA-256 content objects, deduplicates physical objects while retaining distinct UUID aliases, and rejects native/wasm payloads in the admitted WebGL2 output. The paired GD15 transaction validates and materializes this plan and validates actual browser/queue output. Reached effect variants and full fonts/glyphs remain conservative, unused whole sources/pages are omitted. Native CMake/linker/JSB/SDK per-target work and intra-file variant/glyph qualification are not provided by the managed WebGL2 adapter.
