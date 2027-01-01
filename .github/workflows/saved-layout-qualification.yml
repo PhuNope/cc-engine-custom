@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ffd2ca12ac1c9a31b42fa34a365170c66ae31813
+          ref: 25f2999002a36234b9692e5ea7ce11fc419198a6
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -129,10 +129,19 @@ jobs:
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           $env:COCOS_FC6_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc6-chromium-comparison.json'
           $env:COCOS_FC6_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc6-editor-comparison.json'
+          $env:COCOS_FC8_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc8-production-package.json'
           node --test scripts/feature-clipping/size-report.test.mjs scripts/feature-clipping/size-build.actual.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc6_full_baseline_budget_queue -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: FC8 native exact production package readback and rollback
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node --test scripts/feature-clipping/production-package.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $m = Get-Content -Raw layout-evidence/fc8-production-package.json | ConvertFrom-Json
+          if ($m.status -ne 'local-production-candidate' -or $m.qualification.device -ne 'not-qualified' -or $m.qualification.deployment -ne 'not-authorized') { throw 'FC8 native package evidence missing or invalid' }
       - name: FC7 clipped Release actual mesh, managed text, particles, IME and negative probes
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -408,6 +417,12 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload FC8 local production package evidence
+        if: ${{ always() && hashFiles('layout-evidence/fc8-production-package.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc8-production-package-windows
+          path: layout-evidence/fc8-production-package.json
       - name: Upload FC7 actual qualification matrix
         if: ${{ always() && hashFiles('layout-evidence/fc7-smoke.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

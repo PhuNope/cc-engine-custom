@@ -82,3 +82,6 @@ Explicit full baseline uses all admitted independent managed compiler features w
 
 ## FC7 — clipped Release smoke qualification (2027-01-01)
 Managed WebGL2 fixture gate: exact FC2 source review, actual ccbuild ESM and strict declarations, verified archive and Chromium camera + mesh, Sprite text, CPU UI particles, W keyboard action and Vietnamese IME, excluded class/import/feature rejection and V2 Release admission. Separate FC5 actual signed data-only DLC installation/replay/missing feature gate. Report is receipt-bound fixture evidence, not an arbitrary game or platform certification. Native SDK/device, WebGPU, true no-camera UI, TMP/SDF text, 2D lit/shadows, GPU VFX and executable hot-update are explicitly unqualified; no fallback or fabricated result.
+
+## FC8 — local production package
+[FC8 implementation](FC8_PRODUCTION_PACKAGING_PLAN.md): local clipped managed WebGL2 Release, Engine-owned SDK/device matrix, pinned receipt/compiler/ABI/capability/policy check, staged readback/rollback, optional offline Ed25519 manifest signature. Native SDK/device/packager and remote deployment remain gated. No tag/release/deploy.
