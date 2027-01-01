@@ -12,7 +12,7 @@ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safePath=s=>typeof s==='string'&&s.length<=512&&!s.includes('\\')&&!s.includes(':')&&!s.split('/').some(x=>!x||x==='.'||x==='..'||/[\u0000-\u001f]/.test(x));
 const scriptFile=f=>/\.(?:[cm]?[jt]sx?)$/i.test(f)&&!/\.d\.[cm]?ts$/i.test(f);
-const settings=new Set(['settings/feature-discovery.json','settings/interface-ids.json','settings/project.json','settings/asset-identities.json','settings/asset-bundles.json','settings/feature-preserve.json','settings/physics-web.json','settings/runtime-systems.json','settings/audio-mixer.json','tsconfig.json','package.json','package-lock.json']);
+const settings=new Set(['settings/feature-discovery.json','settings/feature-future-content.json','settings/interface-ids.json','settings/project.json','settings/asset-identities.json','settings/asset-bundles.json','settings/feature-preserve.json','settings/physics-web.json','settings/runtime-systems.json','settings/audio-mixer.json','tsconfig.json','package.json','package-lock.json']);
 const MAX_FILES=4096,MAX_TOTAL=256*1024*1024,MAX_FILE=32*1024*1024,MAX_EVIDENCE=12000,MAX_NODES=200000,MAX_DEPTH=64;
 // Match Rust Mixer::default exactly. An inert default does not establish
 // audio demand; any changed/unknown setting remains conservative.

@@ -25,7 +25,7 @@ const optional=Object.freeze({
  'text-ui':['rich-text'],
  'input-ui':['video','webview'],
  animation:['animation','skeletal-animation','tween'],audio:['audio'],
- 'particle-core':[],'particle-ui':[],
+ 'particle-core':[],'particle-ui':[],'remote-content':[],
 });
 // Every unlisted demand has no admitted FC3 managed-player adapter. Do not
 // guess a physics implementation, native backend, compute or remote code.
@@ -69,7 +69,7 @@ export function physicalSelection(receipt,ccConfig,{release,table,profile}={}){
  // never counted as removed. Only independent modules are asserted absent.
  return {version:1,profileId:p.id,cacheKey:key,profileSha256:receipt.profileSha256,
   discoveryFingerprint:receipt.discovery.fingerprint,catalogFingerprint:c.fingerprint,planFingerprint:plan.fingerprint,
-  mode:p.mode,features,modules,requested:plan.included,retained:retainedFeatures,unrequestedRetained,
+  target:p.target,architecture:p.architecture,distribution:p.distribution,remoteContent:plan.included.includes('remote-content'),mode:p.mode,features,modules,requested:plan.included,retained:retainedFeatures,unrequestedRetained,
   omittedCompilerFeatures:Object.keys(ccConfig.features).filter(id=>!features.includes(id)).sort(),
   // Pinned ccbuild 2.3.16 normalizes nativeCodeBundleMode='both' to 2.
   // Bind that effective value before passing the compiler its mutable options.

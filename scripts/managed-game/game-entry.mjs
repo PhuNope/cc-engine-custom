@@ -23,6 +23,11 @@ async function boot() {
     if (config.version !== 1 || (!sprite && !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile))) {
         throw new Error('Unsupported game profile');
     }
+    if(config.fc5InstalledSha256){
+        const {openInstalledSession,browserJournal}=await import('/fc5-resource-loader.mjs');
+        const session=await openInstalledSession({base:new URL('/',location.href).href,expectedSha256:config.fc5InstalledSha256,journal:browserJournal()});
+        Object.defineProperty(globalThis,'CocosFeatureContent',{value:session,writable:false,configurable:false});
+    }
     phase('engine-import');
     cc = await import(config.entry);
     phase('game-init');

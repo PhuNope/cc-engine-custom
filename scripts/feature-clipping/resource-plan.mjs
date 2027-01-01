@@ -86,19 +86,20 @@ export function planResources(snapshot,report,advisory,request,ts){
  for(const w of report.witnesses)if(advisory.inputs.preserve.includes(w.feature)&&assets.has(w.source))root(w.source,'preserved-feature');
  // A reviewed opaque/dynamic source is permission to keep feature roots,
  // never permission to guess which resource it might load. Keep all assets.
- const conservative=report.issues.some(i=>i.reviewed&&!i.resolved)||advisory.inputs.preserve.includes('remote-content')||advisory.inputs.preserve.includes('remote-code');
+ const conservative=report.issues.some(i=>i.reviewed&&!i.resolved)||advisory.inputs.preserve.includes('gameplay-update');
  if(conservative)for(const p of assets.keys())root(p,'reviewed-dynamic-preserve');
  for(let i=0;i<queue.length;i++){const p=queue[i];for(const e of (adj.get(p)??[]).sort((a,b)=>order(a.to,b.to)||order(a.kind,b.kind)))root(e.to,e.kind,p);}
  const fontPages=new Set(report.closure.edges.filter(e=>e.kind==='font-page').map(e=>e.target));
  const rows=[...assets.values()].sort((a,b)=>order(a.path,b.path)).map(a=>{
   const reason=reached.get(a.path),kind=shader.test(a.path)?'shader':font.test(a.path)?'font':fontPages.has(a.path)?'font-page':'asset';
   if(reason)check(!nativeArtifact(a.path,bytes.get(a.path)),'native/JSB/WASM asset unavailable in WebGL2: '+a.path);
-  return {...a,kind,decision:reason?'keep':'prune',reason:reason??{kind:'unreachable',via:null,root:null},artifact:reason?'resources/shared/'+a.sha256+'.bin':null};
+  const dependencies=reason?sorted((adj.get(a.path)??[]).filter(e=>assets.has(e.to)).map(e=>assets.get(e.to).uuid)):[];
+  return {...a,kind,decision:reason?'keep':'prune',reason:reason??{kind:'unreachable',via:null,root:null},artifact:reason?'resources/shared/'+a.sha256+'.bin':null,dependencies};
  });
  const kept=rows.filter(a=>a.decision==='keep'),objects=new Map(kept.map(a=>[a.sha256,a.bytes]));
  const sum=xs=>xs.reduce((n,x)=>n+x.bytes,0),sourceBytes=sum(rows),retainedBytes=sum(kept),physicalBytes=[...objects.values()].reduce((a,b)=>a+b,0);
  check(kept.length<=4096&&kept.every(a=>a.bytes<=16*1024*1024)&&physicalBytes<=128*1024*1024,'physical resource budget');
  const summary={sourceBytes,retainedBytes,physicalBytes,prunedBytes:sourceBytes-retainedBytes,deduplicatedBytes:retainedBytes-physicalBytes,sourceCount:rows.length,retainedCount:kept.length,objectCount:objects.size};
- const body={version:1,status:'physical-resource-plan',target:'web-webgl2',profileId:advisory.profile.id,cacheKey:advisory.cacheKey,discoveryFingerprint:report.fingerprint,scene:request.scene,packs:sorted(packs),conservative,rows,summary,policies:{shaderVariants:'retain-all-within-reached-source',fontGlyphs:'retain-all-within-reached-font',native:'unqualified-no-native-artifacts',remote:'unqualified-preserve-declared-roots'}};
+ const body={version:1,status:'physical-resource-plan',target:'web-webgl2',profileId:advisory.profile.id,cacheKey:advisory.cacheKey,discoveryFingerprint:report.fingerprint,scene:request.scene,packs:sorted(packs),conservative,rows,summary,policies:{shaderVariants:'retain-all-within-reached-source',fontGlyphs:'retain-all-within-reached-font',native:'unqualified-no-native-artifacts',remote:'data-only-preserve-declared-roots'}};
  return {...body,fingerprint:digest(body)};
 }

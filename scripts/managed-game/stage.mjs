@@ -238,6 +238,7 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
     await writeFile(resolve(assets, 'config.json'), JSON.stringify(config), { flag: 'wx' });
     await writeFile(resolve(assets, 'index.html'), html, { flag: 'wx' });
     await writeFile(resolve(assets, 'game-entry.mjs'), await readFile(resolve(here, 'game-entry.mjs')), { flag: 'wx' });
+    if(clipping?.selection.remoteContent)for(const file of ['fc5-contract.mjs','fc5-resource-loader.mjs'])await writeFile(resolve(assets,file),await readFile(resolve(here,file)),{flag:'wx'});
     if(audio){await writeFile(resolve(assets,'runtime-audio.mjs'),await readFile(resolve(here,'runtime-audio.mjs')),{flag:'wx'});await writeFile(resolve(assets,'audio.wavpack'),audio,{flag:'wx'});}
     if(table[0].systemsV1!==undefined)await writeFile(resolve(assets,'runtime-systems.mjs'),await readFile(resolve(here,'runtime-systems.mjs')),{flag:'wx'});
     if (table[0].animationV1 !== undefined) await writeFile(resolve(assets,'animation.mjs'),await readFile(resolve(here,'animation.mjs')),{flag:'wx'});

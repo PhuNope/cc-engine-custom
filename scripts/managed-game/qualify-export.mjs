@@ -2,7 +2,8 @@
 // Fixture Camera solid clear is sampled from the real browser screenshot.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp,rm } from 'node:fs/promises';
+import { mkdtemp,rm,readFile,readdir } from 'node:fs/promises';
+import {createServer} from 'node:http';
 import { tmpdir } from 'node:os';
 import { join,isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -48,6 +49,26 @@ try{
         for(const n of ['AudioSource','Animation','VideoPlayer','WebView'])assert.equal(result.registered[n],result.actual.includes(n),n+' side-effect registration mismatch');
         for(const n of ['RigidBody','RigidBody2D'])assert.equal(result.registered[n],false,n+' unexpectedly registered');
         console.log('FC3 Chromium: exact public export set and side-effect class witnesses '+JSON.stringify(result.registered));
+    }
+    if(process.env.COCOS_FC5_PATCH_DIR){
+        const good=process.env.COCOS_FC5_PATCH_DIR,bad=process.env.COCOS_FC5_BAD_DIR;
+        const policy=JSON.parse(await readFile(process.env.COCOS_FC5_POLICY,'utf8'));
+        const paths=new Map();
+        for(const [dir,prefix] of [[good,'good'],[bad,'bad']]){
+            for(const name of ['manifest.json','signature.json'])paths.set('/'+prefix+'/'+name,await readFile(join(dir,name)));
+            if(prefix==='good')for(const name of await readdir(join(dir,'objects')))paths.set('/good/objects/'+name,await readFile(join(dir,'objects',name)));
+        }
+        const patchServer=createServer((req,res)=>{const b=paths.get(req.url);if(!b){res.writeHead(404);res.end();return;}
+            res.writeHead(200,{'Access-Control-Allow-Origin':new URL(url).origin,'Content-Length':b.length,'Content-Type':'application/octet-stream'});res.end(b);});
+        await new Promise(ok=>patchServer.listen(0,'127.0.0.1',ok));
+        try{
+            const endpoint='http://127.0.0.1:'+patchServer.address().port+'/';
+            const expression=`(async()=>{const s=globalThis.CocosFeatureContent,p=${JSON.stringify(policy)},u=${JSON.stringify(endpoint)},id=${JSON.stringify(process.env.COCOS_FC5_ROOT)};if(!s)throw Error('Missing FC5 player adapter');const first=await s.install(u+'good/',p),value=new TextDecoder().decode(await s.read(id));let replay='',missing='';try{await s.install(u+'good/',p)}catch(e){replay=e.message}try{await s.install(u+'bad/',p)}catch(e){missing=e.message}return {value,sequence:first.sequence,active:s.active().sequence,replay,missing}})()`;
+            const r=await pipe.command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId,8000);
+            const result=r.result?.value;assert.equal(result?.value,process.env.COCOS_FC5_EXPECT,JSON.stringify(r));assert.equal(result.sequence,1);assert.equal(result.active,1);
+            assert.match(result.replay,/replay/);assert.match(result.missing,/NEW_APP_REQUIRED/);
+            console.log('FC5 Chromium signed install, replay and missing feature rejection PASS');
+        }finally{patchServer.closeAllConnections();await new Promise(ok=>patchServer.close(ok));}
     }
     console.log('GD15 actual standalone '+receipt.preset.mode+' scene-active / two Camera screenshots at '+url);
 }finally{

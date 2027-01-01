@@ -71,7 +71,7 @@ export async function finalizePhysical({engine,assets,entry,context}){
    publicExports:declarations.publicExports,typeOnlyExports:declarations.typeOnlyExports,
    excludedExports:declarations.excluded,typedFiles:records,sourceDeclarationFiles:declarations.sourceDeclarationFiles,
    sourceEmitDiagnostics:declarations.sourceEmitDiagnostics,strictConsumerDiagnostics:0,
-   limitations:['Source-derived declarations retain internal type dependencies; runtime exports are checked exactly.','No arbitrary gameplay scripts, remote content, native or GPU compute qualification.','FC4 asset/shader/font/native pruning and FC6–FC8 device/size gates are separate.']};
+   limitations:['Source-derived declarations retain internal type dependencies; runtime exports are checked exactly.','No arbitrary gameplay scripts, native or GPU compute qualification; raw remote content only via explicit FC5 adapter.','FC4 asset/shader/font/native pruning and FC6–FC8 device/size gates are separate.']};
   await writeFile(join(assets,'fc3-receipt.json'),JSON.stringify({...receipt,fingerprint:digest(receipt)}),{flag:'wx'});
  }finally{await rm(tmp,{recursive:true,force:true});}
 }

@@ -73,6 +73,23 @@ function fullProject(snapshot,ts){
  for(const p of policy.entries)root(p,'startup-module',selectedSources);
  for(const p of policy.additive)root(p,'additive-content',selectedSources);
  for(const p of policy.preserveAssets)root(p,'preserved-asset',selectedSources);
+ // FC5 local future-content declarations are authoring roots, not proof of
+ // any remote signature. Only explicit data-only asset paths and feature IDs.
+ const futurePath='settings/feature-future-content.json';
+ if(files.has(futurePath)){
+  try{
+   const doc=read(futurePath),catalog=require('./feature-catalog.json');
+   if(!doc||doc.version!==1||Object.keys(doc).sort().join(',')!=='packages,version'||!Array.isArray(doc.packages)||doc.packages.length>128)throw Error('Invalid FC5 future content document');
+   const ids=new Set();
+   for(const pkg of doc.packages){
+    if(!pkg||Object.keys(pkg).sort().join(',')!=='assets,features,id'||typeof pkg.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(pkg.id)||ids.has(pkg.id)||!Array.isArray(pkg.assets)||pkg.assets.length>256||new Set(pkg.assets).size!==pkg.assets.length||pkg.assets.some(p=>!safe(p)||!p.startsWith('assets/')||/\.[cm]?[jt]sx?$/i.test(p))||!Array.isArray(pkg.features)||pkg.features.length>128||new Set(pkg.features).size!==pkg.features.length||pkg.features.some(f=>!Object.hasOwn(catalog.features,f)||f==='gameplay-update'||f==='serialized-event-content'))throw Error('Invalid FC5 data-only future package');
+    ids.add(pkg.id);
+    for(const p of pkg.assets)root(p,'future-content',futurePath);
+    for(const f of sorted(['remote-content',...pkg.features])){preserve.push(f);witnesses.push({feature:f,source:futurePath,location:'future package '+pkg.id,kind:'preserve',sha256:hashes.get(futurePath)});}
+   }
+  }catch(e){issue('invalid-future-content',futurePath,'$',e.message);}
+ }
+
  for(const r of base.references)if(r.source==='settings/project.json'&&r.target&&(/^(game_start_scene|export_presets:)/.test(r.location)))root(r.target,'saved-scene',r.source);
  for(const r of base.references)if(r.source==='settings/asset-bundles.json'&&r.target)root(r.target,'declared-bundle',r.source);
  if(!roots.some(r=>r.kind==='saved-scene'||r.kind==='additive-content')){

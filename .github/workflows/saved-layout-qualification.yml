@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 67a5660f59a626401c327b5f584b55fdeef785ee
+          ref: 1c7021d93dd600959a6a0d2069922527d516804a
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -81,7 +81,7 @@ jobs:
           if ($json.version -ne 2 -or !$json.semantic -or !$json.closure -or $json.buildQualified -or $json.complete -or $json.files.Count -lt 20 -or $json.required -notcontains 'renderer-3d' -or $json.required -notcontains 'serialized-events') { throw 'FC1 full sample project evidence mismatch' }
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           $report | Set-Content -Encoding utf8 layout-evidence/fc1-full-project-feature-report.json
-      - name: FC3/FC4 physical WebGL2 compiler, resources, paired Editor queue and Chromium
+      - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 30
@@ -96,12 +96,27 @@ jobs:
           $env:COCOS_FC3_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-comparison.json'
           $env:COCOS_FC3_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc3-editor-receipt.json'
           $env:COCOS_FC4_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc4-resource-plan.json'
+          $env:COCOS_FC5_FIXTURE = Join-Path $env:RUNNER_TEMP 'fc5-real-archives'
+          $env:COCOS_FC5_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc5-chromium.json'
+          $env:COCOS_FC5_WORKER_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc5-worker.json'
+          node --test scripts/feature-clipping/fc5-content.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test scripts/feature-clipping/resource-plan.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test scripts/feature-clipping/physical-build.actual.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc3_clipped_export_queue -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_FC5_SIGNING_KEY = Join-Path $env:COCOS_FC5_FIXTURE 'private.pem'
+          try {
+            cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::fc5_content::tests::actual_fc5_signed_worker_and_rollback -- --ignored --exact
+            $fc5Status = $LASTEXITCODE
+          } finally {
+            Remove-Item -LiteralPath $env:COCOS_FC5_SIGNING_KEY -Force
+            Remove-Item Env:COCOS_FC5_SIGNING_KEY
+          }
+          if ($fc5Status -ne 0) { exit $fc5Status }
+
       - name: FC2 native Build Profiles, exact Engine plan, stale save and Build gate
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -354,6 +369,16 @@ jobs:
             layout-evidence/fc4-resource-plan.json
             layout-evidence/fc4-export-receipt.json
             layout-evidence/fc4-resource-manifest.json
+          if-no-files-found: ignore
+      - name: Upload FC5 signed compatibility evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc5-content-evidence-windows
+          path: |
+            layout-evidence/fc5-chromium.json
+            layout-evidence/fc5-worker.json
+            layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
       - name: Upload FC2 advisory profile evidence
         if: ${{ !cancelled() }}

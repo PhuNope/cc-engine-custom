@@ -89,3 +89,12 @@ test('FC4 exact project CLI binds current FC2 key; sealed physical objects strea
  await writeFile(join(project,'assets','unneeded.png'),png);
  assert.notEqual(run('--resources',project,process.env.COCOS_FEATURE_TYPESCRIPT,requestFile,a.cacheKey).status,0);
 });
+
+test('FC5 local future package declaration preserves explicit roots and feature demand without claiming remote authentication',()=>{
+ const rows=files();rows.push(['settings/feature-future-content.json',JSON.stringify({version:1,packages:[{id:'future',assets:['assets/unneeded.png'],features:['audio']}]})]);
+ const f=fixture(rows),p=f.plan();
+ assert.ok(f.advisory.inputs.preserve.includes('remote-content'));assert.ok(f.advisory.inputs.preserve.includes('audio'));
+ assert.equal(p.conservative,false);assert.equal(p.rows.find(r=>r.path==='assets/unneeded.png').reason.kind,'future-content');
+ assert.equal(p.rows.find(r=>r.path==='assets/drop.chunk').decision,'prune');
+ const r=p.rows.find(r=>r.path==='assets/live.fnt');assert.ok(r.dependencies.includes(uuid('assets/live-page.png')));
+});
