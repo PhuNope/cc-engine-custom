@@ -1,10 +1,13 @@
 import {lstat,realpath,readdir} from 'node:fs/promises';
-import {resolve,relative,join,sep} from 'node:path';
+import {resolve,relative,join,sep,dirname,basename} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 import {readBounded} from './bounded-input.mjs';
 import model from './project-feature-plan.cjs';
-const {inspectProject,assertSameSnapshot,MAX_FILES,MAX_TOTAL,MAX_FILE,settings}=model;
+const {assertSameSnapshot,MAX_FILES,MAX_TOTAL,MAX_FILE,settings}=model;
+import full from './full-project-discovery.cjs';
+import semantic from './full-project-semantic.cjs';
+const {fullProject}=full;
 const require=createRequire(import.meta.url);
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const cwd=process.argv[2],compiler=process.argv[3],target=process.argv[4]??'web-webgl2';
@@ -19,15 +22,16 @@ async function plain(path,kind){
  return meta;
 }
 async function capture(){
- const files=[], excluded=[],directories=[];
+ const files=[], excluded=[],directories=[], captured=new Map();
  const pending=[join(root,'assets')];let total=0,visited=0;
  async function file(abs){
+  if(captured.has(abs))return captured.get(abs);
   const meta=await plain(abs,'file');
   if(++visited>MAX_FILES||meta.size>BigInt(MAX_FILE)||(total+=Number(meta.size))>MAX_TOTAL)throw Error('Project input byte/file quota exceeded: '+fileToken(abs));
   const bytes=meta.size===0n?Buffer.alloc(0):await readBounded(abs,MAX_FILE,abs);
   // Empty file still bound to plain path/stat; second full scan checks bytes and inventory.
   if(meta.size===0n&&(await plain(abs,'file')).size!==0n)throw Error('Empty input changed');
-  files.push({path:fileToken(abs),bytes});
+  const row={path:fileToken(abs),bytes};files.push(row);captured.set(abs,row);return row;
  }
  while(pending.length){
   const dir=pending.pop();await plain(dir,'directory');
@@ -54,11 +58,68 @@ async function capture(){
     await file(abs);
   }catch(e){if(e.code!=='ENOENT')throw e;}
  }
+ // Configured declarations plus common project declaration paths. Only exact
+ // explicitly scoped files/dirs, never arbitrary tsconfig extends or downloads.
+ const snapshotFiles=()=>new Map(files.map(f=>[f.path,f.bytes]));
+ const policy=semantic.parsePolicy(snapshotFiles(),ts);
+ async function checkedRelative(rel){
+  if(!semantic.safe(rel))throw Error('Invalid captured project path');
+  let q=root;for(const part of rel.split('/').slice(0,-1)){q=join(q,part);await plain(q,'directory');}
+  const abs=join(root,...rel.split('/'));return file(abs);
+ }
+ for(const rel of ['cc.d.ts','cc-native.d.ts','cc-features.d.ts',...policy.declarations]){
+  if(rel.startsWith('assets/')&&excluded.some(p=>rel===p||rel.startsWith(p+'/')))continue;
+  try{await checkedRelative(rel);}catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+ async function tree(dir,predicate,skipNodeModules=false){
+  const todo=[dir];while(todo.length){
+   const current=todo.pop();await plain(current,'directory');if(++visited>MAX_FILES)throw Error('Package/type directory quota exceeded');
+   const children=(await readdir(current,{withFileTypes:true})).sort((a,b)=>order(a.name,b.name));
+   if(children.length>MAX_FILES)throw Error('Directory entry quota');
+   for(const child of children){if(child.name.startsWith('.')||skipNodeModules&&child.name==='node_modules')continue;
+    const abs=join(current,child.name);if(child.isSymbolicLink())throw Error('Nonplain package/type input: '+fileToken(abs));
+    if(child.isDirectory())todo.push(abs);else if(child.isFile()&&predicate(fileToken(abs)))await file(abs);else if(!child.isFile())throw Error('Unsupported package/type entry');
+   }
+  }
+ }
+ try{await tree(join(root,'types'),p=>semantic.decl(p));}catch(e){if(e.code!=='ENOENT')throw e;}
+ function packageDeps(bytes){
+  const doc=bytes?model.strictJson(bytes.toString('utf8'),ts):undefined;
+  if(!doc)return [];
+  const names=[];for(const key of ['dependencies','optionalDependencies','peerDependencies']){if(doc[key]!==undefined&&(typeof doc[key]!=='object'||doc[key]===null||Array.isArray(doc[key])))throw Error('Invalid dependencies in package');
+   for(const name of Object.keys(doc[key]??{})){if(!semantic.packageName(name))throw Error('Invalid dependency name');names.push(name);}
+  }return [...new Set(names)].sort(order);
+ }
+ const prod=packageDeps(snapshotFiles().get('package.json'));
+ const pendingPackages=[...new Set([...prod,...policy.packages])].sort(order).map(name=>({name,from:root}));
+ const packages=new Set();
+ async function findPackage(name,from){
+  let current=from;
+  while(current===root||current.startsWith(root+sep)){
+   const target=join(current,'node_modules',...name.split('/'));
+   let exists=true;try{await lstat(join(target,'package.json'));}catch(e){if(e.code==='ENOENT')exists=false;else throw e;}
+   if(exists){
+    const rel=fileToken(target);let q=root;for(const part of rel.split('/')){q=join(q,part);await plain(q,'directory');}
+    return target;
+   }
+   if(current===root)break;current=dirname(current);
+  }return null;
+ }
+ for(let i=0;i<pendingPackages.length;i++){
+  if(pendingPackages.length>2048||packages.size>256)throw Error('Package closure quota exceeded');
+  const {name,from}=pendingPackages[i],dir=await findPackage(name,from);
+  if(!dir||packages.has(dir))continue;packages.add(dir);
+  const manifest=await file(join(dir,'package.json'));
+  // Captures package source/metadata/decls/native artifacts; unused package
+  // executables are not executed. Binaries are classified as unresolved.
+  await tree(dir,()=>true,true);
+  for(const dep of packageDeps(manifest.bytes))pendingPackages.push({name:dep,from:dir});
+ }
  files.sort((a,b)=>order(a.path,b.path));excluded.sort(order);directories.sort(order);
  return {files,excluded,directories,target};
 }
 const snapshot=await capture();
-const report=inspectProject(snapshot,ts);
+const report=fullProject(snapshot,ts);
 // Detect a modified directory inventory, preserve policy or asset byte before
 // releasing the report. No writes, no publication/authorization.
 const second=await capture();

@@ -12,7 +12,7 @@ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safePath=s=>typeof s==='string'&&s.length<=512&&!s.includes('\\')&&!s.includes(':')&&!s.split('/').some(x=>!x||x==='.'||x==='..'||/[\u0000-\u001f]/.test(x));
 const scriptFile=f=>/\.(?:[cm]?[jt]sx?)$/i.test(f)&&!/\.d\.[cm]?ts$/i.test(f);
-const settings=new Set(['settings/project.json','settings/asset-identities.json','settings/asset-bundles.json','settings/feature-preserve.json','settings/physics-web.json','settings/runtime-systems.json','settings/audio-mixer.json','tsconfig.json','package.json','package-lock.json']);
+const settings=new Set(['settings/feature-discovery.json','settings/interface-ids.json','settings/project.json','settings/asset-identities.json','settings/asset-bundles.json','settings/feature-preserve.json','settings/physics-web.json','settings/runtime-systems.json','settings/audio-mixer.json','tsconfig.json','package.json','package-lock.json']);
 const MAX_FILES=4096,MAX_TOTAL=256*1024*1024,MAX_FILE=32*1024*1024,MAX_EVIDENCE=12000,MAX_NODES=200000,MAX_DEPTH=64;
 function legacyUuid(url){
  let a=0xcbf29ce484222325n,b=0x84222325cbf29ce4n;
@@ -38,14 +38,14 @@ function strictJson(value,ts){
 function snapshotIdentity(s){return JSON.stringify({excluded:sorted(s.excluded??[]),directories:sorted(s.directories??[]),files:s.files.map(f=>[f.path,f.bytes.length,hash(f.bytes)]).sort((a,b)=>order(a[0],b[0]))});}
 function assertSameSnapshot(first,second){if(snapshotIdentity(first)!==snapshotIdentity(second))throw Error('Project changed during FC1b audit; retry after Save All');}
 function featureList(x,label){if(!Array.isArray(x)||x.length>128||x.some(v=>typeof v!=='string'||!own(catalog.features,v))||new Set(x).size!==x.length)throw Error('Invalid feature list: '+label);return sorted(x);}
-function inspectProject({files,excluded=[],directories:directoryPaths=[],target='web-webgl2'},ts){
+function inspectProject({files,excluded=[],directories:directoryPaths=[],target='web-webgl2',onClassUse,onConverterUse},ts){
  if(ts.version!=='5.8.3')throw Error('FC1b requires pinned TypeScript 5.8.3');
  if(!Array.isArray(files)||files.length>MAX_FILES||!Array.isArray(excluded)||excluded.length>MAX_FILES||!Array.isArray(directoryPaths)||directoryPaths.length>MAX_FILES||!own(catalog.targets,target))throw Error('FC1b inventory or target limit');
  const byPath=new Map(), fold=new Set(), manifest=[], refs=[], witnesses=[], issues=[], custom=new Set(), usedCustom=[], moduleRefs=[];
  let total=0,visits=0;
  const limit=()=>{if(witnesses.length+issues.length+refs.length+usedCustom.length+moduleRefs.length>=MAX_EVIDENCE)throw Error('FC1b witness budget exceeded');};
  for(const f of files){
-  if(!safePath(f?.path)||(!f.path.startsWith('assets/')&&!settings.has(f.path))||fold.has(f.path.toLowerCase())||!(f.bytes instanceof Uint8Array)||f.bytes.length>MAX_FILE||(total+=f.bytes.length)>MAX_TOTAL)throw Error('FC1b invalid/duplicate file or byte budget');
+  if(!safePath(f?.path)||(!f.path.startsWith('assets/')&&!f.path.startsWith('node_modules/')&&!f.path.startsWith('types/')&&!/\.d\.[cm]?ts$/i.test(f.path)&&!settings.has(f.path))||fold.has(f.path.toLowerCase())||!(f.bytes instanceof Uint8Array)||f.bytes.length>MAX_FILE||(total+=f.bytes.length)>MAX_TOTAL)throw Error('FC1b invalid/duplicate file or byte budget');
   const bytes=Buffer.from(f.bytes);fold.add(f.path.toLowerCase());byPath.set(f.path,bytes);manifest.push({path:f.path,bytes:bytes.length,sha256:hash(bytes)});
  }
  const exclude=sorted(excluded);if(exclude.some(p=>!safePath(p)||!p.startsWith('assets/')||byPath.has(p)))throw Error('Invalid excluded directory');
@@ -56,7 +56,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
   witnesses.push({feature,source,location,kind,sha256:digests.get(source)});
  };
  const issue=(code,source,location,detail,reviewable=false)=>{limit();issues.push({code,source,location,detail:String(detail).slice(0,512),reviewable});};
- const classRoot=(id,p,loc)=>{if(typeof id!=='string'||!id||id.length>128){issue('invalid-class',p,loc,'Invalid class ID');return;}const roots=own(mapping.classes,id)?mapping.classes[id]:undefined;if(roots){for(const f of roots)witness(f,p,loc,'class');}else if(id.startsWith('cc.')||id.startsWith('v2.'))issue('unknown-engine-class',p,loc,id,true);else{limit();usedCustom.push({id,p,loc});}};
+ const classRoot=(id,p,loc)=>{if(typeof id!=='string'||!id||id.length>128){issue('invalid-class',p,loc,'Invalid class ID');return;}const roots=own(mapping.classes,id)?mapping.classes[id]:undefined;if(roots){for(const f of roots)witness(f,p,loc,'class');}else if(id.startsWith('cc.')||id.startsWith('v2.'))issue('unknown-engine-class',p,loc,id,true);else{limit();usedCustom.push({id,p,loc});if(onClassUse)onClassUse({id,source:p,location:loc});}};
  let policy={version:1,enable:[],disable:[],preserve:[],reviews:[]};
  if(byPath.has('settings/feature-preserve.json')){
   const p=read('settings/feature-preserve.json');
@@ -86,7 +86,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
    moduleRefs.push({source:p,location:loc,target:candidates[0]});limit();
   }else issue('external-module',p,loc,specifier,true);
  };
- for(const p of manifest.map(f=>f.path).filter(scriptFile)){
+ for(const p of manifest.map(f=>f.path).filter(p=>p.startsWith('assets/')&&scriptFile(p))){
   let ast;try{ast=ts.createSourceFile(p,text(byPath.get(p)),ts.ScriptTarget.Latest,true);}catch(e){issue('invalid-source',p,'$',e.message);continue;}
   if(ast.parseDiagnostics.length){issue('invalid-source',p,'$',ts.flattenDiagnosticMessageText(ast.parseDiagnostics[0].messageText,' '));continue;}
   const namespaces=new Set(),ccclassNames=new Set(),decoratorObjects=new Set();
@@ -179,7 +179,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
   if(v.t==='asset'&&v.v!=null)ref(v.v,p,loc);
   if(v.__uuid__!==undefined)ref(v.__uuid__,p,loc+'.__uuid__',v.__expectedType__==='cc.EffectAsset');
   if(v.t==='external_ref'&&['asset','scriptable'].includes(v.v?.kind))ref(v.v.id,p,loc);
-  if(v.t==='event'){witness('serialized-events',p,loc,'managed-event');if(!object(v.v)||!Array.isArray(v.v.bindings))issue('invalid-event',p,loc,'Malformed event document');else for(const b of v.v.bindings){if(b?.method?.declaringTypeId)classRoot(b.method.declaringTypeId,p,loc+'.method');if(b?.target?.kind==='scriptable'&&b.target.id!=='self')ref(b.target.id,p,loc+'.target');}}
+  if(v.t==='event'){witness('serialized-events',p,loc,'managed-event');if(!object(v.v)||!Array.isArray(v.v.bindings))issue('invalid-event',p,loc,'Malformed event document');else for(const b of v.v.bindings){if(b?.method?.declaringTypeId)classRoot(b.method.declaringTypeId,p,loc+'.method');if(b?.target?.kind==='scriptable'&&b.target.id!=='self')ref(b.target.id,p,loc+'.target');if(Array.isArray(b?.arguments))for(const a of b.arguments)if(a?.source==='converted'&&onConverterUse)onConverterUse({id:a.converterId,source:p,location:loc+'.converter'});}}
   if(typeof v.type_id==='string')classRoot(v.type_id,p,loc+'.type_id');
   if(typeof v.type==='string'&&own(v,'nth')&&(own(v,'props')||own(v,'enabled')))classRoot(v.type,p,loc+'.type');
   if(v.prefab?.asset){ref(v.prefab.asset,p,loc+'.prefab');for(const id of Object.keys(v.prefab.outer_scopes??{}))ref(id,p,loc+'.outer_scopes');}
@@ -206,7 +206,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
    try{
     const v=read(p);if(!object(v)||v.version!==1)throw Error('Invalid content demand');
     if(p.endsWith('.feature-content.json')){
-     if(Object.keys(v).some(k=>!['version','id','required','preserve'].includes(k))||typeof v.id!=='string'||!v.id||v.id.length>128)throw Error('Invalid content declaration');
+     if(Object.keys(v).some(k=>!['version','id','required','preserve','assets','entries'].includes(k))||typeof v.id!=='string'||!v.id||v.id.length>128)throw Error('Invalid content declaration');
      for(const f of featureList(v.required??[],'content required'))witness(f,p,'required','content');
      for(const f of featureList(v.preserve??[],'content preserve')){preserve.push(f);witness(f,p,'preserve','preserve');}
     }else{if(v.abi!=='cocos-native-event-content-capabilities-v1'||v.registryAbi!==1||typeof v.preserveRemoteEvents!=='boolean')throw Error('Unknown native content ABI');witness('serialized-events',p,'abi','content');if(v.preserveRemoteEvents){preserve.push('serialized-event-content');witness('serialized-event-content',p,'preserveRemoteEvents','preserve');}}
@@ -279,4 +279,4 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
  if(Buffer.byteLength(JSON.stringify(report))>4*1024*1024)throw Error('FC1b report exceeds 4 MiB');
  return report;
 }
-module.exports={inspectProject,legacyUuid,assertSameSnapshot,MAX_FILES,MAX_TOTAL,MAX_FILE,settings};
+module.exports={inspectProject,legacyUuid,assertSameSnapshot,strictJson,MAX_FILES,MAX_TOTAL,MAX_FILE,settings};

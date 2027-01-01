@@ -24,8 +24,8 @@ jobs:
       - run: node --experimental-transform-types --test scripts/serialized-signals/contract.test.mjs
       - name: Install pinned TypeScript for EV1
         run: npm install --prefix .ev1-host --no-package-lock --ignore-scripts --no-audit --no-fund typescript@5.8.3
-      - name: FC1b exact project feature inventory and read-only CLI
-        run: node --test scripts/feature-clipping/project-feature-plan.test.cjs
+      - name: FC1 full semantic project inventory and read-only CLI
+        run: node --test scripts/feature-clipping/project-feature-plan.test.cjs scripts/feature-clipping/full-project-discovery.test.cjs
         env:
           COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
       - name: EV1/EV2 typed SerializableEvent and CallableRegistry contract
