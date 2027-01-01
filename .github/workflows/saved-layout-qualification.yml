@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 110
+    timeout-minutes: 130
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 8336ed342114e58298d990ab9f7d7c0087bd6630
+          ref: ffd2ca12ac1c9a31b42fa34a365170c66ae31813
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -133,6 +133,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_fc6_full_baseline_budget_queue -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: FC7 clipped Release actual mesh, managed text, particles, IME and negative probes
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          New-Item -ItemType Directory -Force layout-evidence | Out-Null
+          $env:COCOS_FC7_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/fc7-smoke.json'
+          $env:COCOS_FC7_OUTPUT = Join-Path $env:RUNNER_TEMP 'fc7-smoke-output'
+          node --test scripts/feature-clipping/smoke-matrix.test.mjs scripts/feature-clipping/smoke-build.actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath (Join-Path $env:COCOS_FC7_OUTPUT 'fc7-screenshot.png') -Destination layout-evidence/fc7-screenshot.png
       - name: FC2 native Build Profiles, exact Engine plan, stale save and Build gate
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -396,6 +408,15 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload FC7 actual qualification matrix
+        if: ${{ always() && hashFiles('layout-evidence/fc7-smoke.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc7-smoke-evidence-windows
+          path: |
+            layout-evidence/fc7-smoke.json
+            layout-evidence/fc7-screenshot.png
+          if-no-files-found: error
       - name: Upload FC6 measured comparison evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

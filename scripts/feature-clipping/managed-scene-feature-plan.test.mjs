@@ -94,7 +94,7 @@ test('managed actual geometry, animation, audio and input roots; disabled closur
     assert.throws(() => planManagedScenes(request([scene('bad', malformed)])), /triangle mesh/);
 });
 
-test('Sprite controls, text, world CPU particles and disabled Render Objects are conservative authored roots', () => {
+test('Sprite controls, text, managed Sprite UI CPU particles and disabled Render Objects are conservative authored roots', () => {
     const t = uiScene();
     const ro = camera();
     sprite(ro, 'overlay', 3);
@@ -102,9 +102,9 @@ test('Sprite controls, text, world CPU particles and disabled Render Objects are
         settings: { filter: 2, writer: 4, material: 3, color: [255, 255, 255, 255], stencil: 1, materialUuid: uuid(4), passIndex: 0 } }];
     const p = planManagedScenes(request([scene('sprite', t, STACK_PROFILE), scene('render', ro, STACK_PROFILE)]));
     assert.deepEqual(featureIds(p.scenes[0]), ['render-core', 'renderer-2d', 'shader-custom', 'ui']);
-    assert.deepEqual(featureIds(p.scenes[1]), ['input-ui', 'particle-cpu', 'render-core', 'renderer-2d', 'text-input', 'text-ui', 'ui']);
+    assert.deepEqual(featureIds(p.scenes[1]), ['input-ui', 'particle-ui', 'render-core', 'renderer-2d', 'text-input', 'text-ui', 'ui']);
     for (const f of ['input', 'particle-core', 'text-core']) assert.ok(p.plan.included.includes(f), f);
-    for (const f of ['particle-ui', 'particle-gpu', 'vfx-graph', 'renderer-3d']) assert.ok(p.plan.excluded.includes(f), f);
+    for (const f of ['particle-cpu', 'particle-gpu', 'vfx-graph', 'renderer-3d']) assert.ok(p.plan.excluded.includes(f), f);
     assert.throws(() => planManagedScenes(request([scene('sprite', t, STACK_PROFILE)], { disable: ['text-core'] })), /Disabled required.*text-core/);
     const plainSprite = camera(); sprite(plainSprite, 'plain', 1);
     assert.deepEqual(featureIds(planManagedScenes(request([scene('plain', plainSprite, SPRITE_PROFILE)])).scenes[0]), ['render-core', 'renderer-2d', 'ui']);

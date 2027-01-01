@@ -71,7 +71,7 @@ function sceneReport(scene) {
     if (ui?.texts?.some(row => row.text.kind === 'input')) add('text-input', 'sceneAsset:uiV1.texts(input)');
     // GD12 particles are managed CPU world Sprite carriers, not GPU/VFX or
     // generic Canvas particle output. Do not infer either feature.
-    if (ui?.particles?.length) add('particle-cpu', 'sceneAsset:uiV1.particles');
+    if (ui?.particles?.length) add('particle-ui', 'sceneAsset:uiV1.particles');
     return {
         id: scene.id, profile: scene.profile, bytes: bytes.length, sha256: sha256(bytes),
         roots: [...roots.entries()].sort(([a], [b]) => compare(a, b))

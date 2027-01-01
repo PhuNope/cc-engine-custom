@@ -1,0 +1,6 @@
+# FC7 — clipped game qualification matrix
+Goal: qualify actual physically selected V2 player output with positive and negative tests, without claiming unsupported ports.
+- Construct an authored managed WebGL2 Release scene containing real mesh, Sprite text and CPU UI particles, keyboard action and IME. Compile the exact FC2 plan with source-bound dynamic preserve and verify the sealed output in Chromium.
+- Assert scene activation and rendered pixels, input/IME and particle progression, exact ESM/class witnesses, negative import/class, no debug modules or legacy pipeline in active release. Block missing source review, excluded packet demand, native/WebGPU/compute, no-camera and unsupported 2D lighting rather than silently falling back.
+- Run prior FC5 signed DLC installed/replay/NEW_APP_REQUIRED oracle in the same paired CI, distinguish independent failure from FC7 tests. Report unsupported TMP, no-camera UI, GPU VFX/2D lighting/shadow and native SDK devices accurately, not false positives from a substitute renderer.
+- Publish reproducible receipt-bound JSON and screenshot; expose the coverage matrix in the Editor Build panel, not a per-project certification. Keep CI on Windows for the Editor and no deployment/release.

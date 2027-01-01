@@ -22,7 +22,7 @@ const fixture=()=>[
 test('actual source/prefab/SO graphs, disabled and typed event roots, aliases, remote preserve, exact byte witnesses',()=>{
  const files=fixture();const r=inspectProject({files,excluded:['assets/editor']},ts);
  assert.equal(r.buildQualified,false);assert.equal(r.complete,false);assert.equal(r.conflict,null);
- for(const f of ['render-core','renderer-3d','renderer-2d','ui','text-input','text-ui','particle-cpu','physics-2d','audio','animation','shader-custom','text-core','serialized-events','remote-content'])assert.ok(r.required.includes(f),f);
+ for(const f of ['render-core','renderer-3d','renderer-2d','ui','text-input','text-ui','particle-ui','physics-2d','audio','animation','shader-custom','text-core','serialized-events','remote-content'])assert.ok(r.required.includes(f),f);
  assert.ok(r.preserve.includes('serialized-event-content'));assert.ok(r.plan.included.includes('serialized-event-content'));
  assert.ok(r.references.some(x=>x.target==='assets/foo.effect'));assert.ok(r.references.some(x=>x.target===prefab));assert.ok(r.references.some(x=>x.target===so));assert.ok(r.references.some(x=>x.target===pic));
  assert.ok(r.modules.some(x=>x.target==='assets/scripts/Util.ts'));

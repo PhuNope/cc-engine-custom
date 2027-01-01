@@ -57,6 +57,10 @@ export function physicalSelection(receipt,ccConfig,{release,table,profile,fullBa
   if(header.audioV1)needs.push('audio');
   if(header.systemsV1)needs.push('input');
   if(header.uiV1?.particles?.length)needs.push('particle-ui');
+  if(header.uiV1?.texts?.length)needs.push('text-ui');
+  if(header.uiV1?.texts?.some(row=>row.text?.kind==='input'))needs.push('text-input');
+  if(header.uiV1?.controls?.length)needs.push('input-ui');
+  if(profile==='managed-game-webgl-camera-sprite-v1'||profile==='managed-game-webgl-camera-sprites-v1')needs.push('renderer-2d');
   if(header.meshV1||header.meshV2||header.meshV3)needs.push('renderer-3d');
   for(const id of needs)fail(plan.included.includes(id),'staged scene packet not covered by snapshot: '+id);
  }

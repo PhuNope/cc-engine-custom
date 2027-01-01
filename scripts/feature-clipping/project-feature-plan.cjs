@@ -225,7 +225,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
     if(ext==='.scene'||ext==='.fire'){
      if(!object(v.nodes)||!Number.isSafeInteger(v.root))throw Error('Expected editor scene');
      if(v.animation?.clips?.length)witness('animation',p,'animation.clips','scene');
-     const ui=v.runtime_ui;if(ui){if(Object.keys(ui).length)witness('ui',p,'runtime_ui','scene');if(Object.keys(ui.controls??{}).length||Object.keys(ui.panels??{}).length)witness('input-ui',p,'runtime_ui.controls/panels','scene');if(Object.keys(ui.texts??{}).length)witness('text-ui',p,'runtime_ui.texts','scene');if(Object.values(ui.texts??{}).some(x=>x.kind==='input'))witness('text-input',p,'runtime_ui.texts.input','scene');if(Object.keys(ui.particles??{}).length)witness('particle-cpu',p,'runtime_ui.particles','scene');}
+     const ui=v.runtime_ui;if(ui){if(Object.keys(ui).length)witness('ui',p,'runtime_ui','scene');if(Object.keys(ui.controls??{}).length||Object.keys(ui.panels??{}).length)witness('input-ui',p,'runtime_ui.controls/panels','scene');if(Object.keys(ui.texts??{}).length)witness('text-ui',p,'runtime_ui.texts','scene');if(Object.values(ui.texts??{}).some(x=>x.kind==='input'))witness('text-input',p,'runtime_ui.texts.input','scene');if(Object.keys(ui.particles??{}).length)witness('particle-ui',p,'runtime_ui.particles','scene');}
     }else if(ext==='.prefab'){
      if(v.__type__==='prefab-variant'){ref(v.base,p,'base');if(!object(v.overrides))throw Error('Missing variant overrides');}
      else if(v.__type__!=='prefab'||!Array.isArray(v.nodes))throw Error('Expected prefab or variant');

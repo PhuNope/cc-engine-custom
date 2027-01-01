@@ -51,3 +51,11 @@ test('FC3 exact default Mixer is inert, customized and unknown settings preserve
  assert.ok(physicalSelection(receipt(profile(),project(changed)),cc).features.includes('audio'));
  assert.ok(physicalSelection(receipt(profile(),project({...mixer,unknown:true})),cc).features.includes('audio'));
 });
+
+test('FC7 managed Sprite particle recipe differs from unqualified native CPU particles',()=>{
+ const files=[{path:'assets/Main.scene',bytes:Buffer.from(JSON.stringify({root:1,nodes:{1:{components:[{type_id:'cc.Camera',props:{}},{type_id:'cc.Sprite',props:{}}]}},runtime_ui:{particles:{1:{capacity:4}}}}))}];
+ const p=physicalSelection(receipt(profile(),files),cc,{table:[{uiV1:{particles:[{}]}}],profile:'managed-game-webgl-camera-sprite-v1'});
+ assert.ok(p.requested.includes('particle-ui'));assert.ok(!p.requested.includes('particle-cpu'));
+ const native=[{path:'assets/Main.scene',bytes:Buffer.from(JSON.stringify({root:1,nodes:{1:{components:[{type_id:'cc.ParticleSystem',props:{}}]}}}))}];
+ assert.throws(()=>physicalSelection(receipt(profile(),native),cc),/unqualified.*particle-cpu/);
+});
