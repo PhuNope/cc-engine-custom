@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 90e0fb4af89a1c72e03a1e3ba5a42774e9e1e2de
+          ref: 1b5d42c1186b6f4eb417888d6a530a0819a987a4
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -61,6 +61,26 @@ jobs:
           "COCOS_MANAGED_GAME_ENGINE=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
           "COCOS_CHROMIUM_NO_SANDBOX=1" >> $env:GITHUB_ENV
           "COCOS_LAYOUT_EVIDENCE_DIR=$env:GITHUB_WORKSPACE/layout-evidence" >> $env:GITHUB_ENV
+      - name: FC1b native Editor project feature discovery and exact saved-project CLI
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          npm ci --prefix .game-editor/tools/semantic-index --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_SEMANTIC_NODE = $env:COCOS_MANAGED_GAME_NODE
+          $env:COCOS_SEMANTIC_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
+          $env:COCOS_FEATURE_TYPESCRIPT = $env:COCOS_SEMANTIC_TYPESCRIPT
+          node --test scripts/feature-clipping/project-feature-plan.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib presentation::panels::feature_discovery_view::fc1b_native_panel_actual_host -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml -- --feature-discovery (Join-Path $env:GITHUB_WORKSPACE '.game-editor/sample-project') web-webgl2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $json = $report | ConvertFrom-Json
+          if ($json.buildQualified -or $json.complete -or $json.files.Count -lt 20 -or $json.required -notcontains 'renderer-3d' -or $json.required -notcontains 'serialized-events') { throw 'FC1b sample project evidence mismatch' }
+          New-Item -ItemType Directory -Force layout-evidence | Out-Null
+          $report | Set-Content -Encoding utf8 layout-evidence/fc1b-project-feature-report.json
       - name: S7 explicit managed source migration, Undo and Save/Reopen
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -270,6 +290,14 @@ jobs:
           $env:COCOS_EV6_ONLY = '1'
           node scripts/editor-export-smoke/run.mjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload FC1b advisory project evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc1b-project-feature-report-windows
+          path: layout-evidence/fc1b-project-feature-report.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload bounded fixture evidence on failure
         if: ${{ failure() && steps.host_setup.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

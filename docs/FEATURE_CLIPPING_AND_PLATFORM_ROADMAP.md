@@ -58,3 +58,6 @@ Unknown packet metadata and unsupported profiles fail. See
 [FC1a](FC1A_MANAGED_SCENE_FEATURE_DISCOVERY.md). Advisory and incomplete:
 no script/Prefab/SO/remote package scan, compiler flag mapping, physical
 clipping or device qualification.
+
+## FC1b — conservative saved project feature inventory
+Engine-owned `project-feature-map.cjs`, `project-feature-plan.cjs`, `plan-project-cli.mjs` operate on exact captured saved runtime assets and TS 5.8.3 AST. Includes disabled and unused scene/prefab/variant/SO/managed events, asset types, settings, explicit preserves and remote demand declarations; unresolved source, package/reflection, unknown types/asset refs and unsigned content visible. Read twice, no source execution or writes, bounded deterministic report, conflict uses FC0a. Editor Project Health and CLI consume checked trusted host report. Not complete runtime reachability, compiler mapping or physical stripping; FC2/FC3+ gates remain.
