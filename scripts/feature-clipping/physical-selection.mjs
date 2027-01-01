@@ -71,5 +71,7 @@ export function physicalSelection(receipt,ccConfig,{release,table,profile}={}){
   discoveryFingerprint:receipt.discovery.fingerprint,catalogFingerprint:c.fingerprint,planFingerprint:plan.fingerprint,
   mode:p.mode,features,modules,requested:plan.included,retained:retainedFeatures,unrequestedRetained,
   omittedCompilerFeatures:Object.keys(ccConfig.features).filter(id=>!features.includes(id)).sort(),
-  flags:{DEBUG:p.mode==='debug'},compress:p.mode==='release',mappingSha256:digest(mapping)};
+  // Pinned ccbuild 2.3.16 normalizes nativeCodeBundleMode='both' to 2.
+  // Bind that effective value before passing the compiler its mutable options.
+  flags:{DEBUG:p.mode==='debug',NATIVE_CODE_BUNDLE_MODE:2},compress:p.mode==='release',mappingSha256:digest(mapping)};
 }

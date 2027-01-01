@@ -22,9 +22,10 @@ test('FC3 maps every logical feature explicitly, preserves host roots and indepe
  const p=profile({template:'ui-only',selection:{audio:'enable',animation:'preserve'}});
  const large=physicalSelection(receipt(p),cc,{release:true});
  for(const f of ['audio','animation','skeletal-animation','tween','rich-text','video','webview'])assert.ok(large.features.includes(f),f);
- assert.equal(large.flags.DEBUG,false);
+ assert.deepEqual(small.flags,{DEBUG:false,NATIVE_CODE_BUNDLE_MODE:2});
+ assert.deepEqual(large.flags,{DEBUG:false,NATIVE_CODE_BUNDLE_MODE:2});
  const debug=physicalSelection(receipt(profile({mode:'debug'})),cc,{release:false});
- assert.equal(debug.flags.DEBUG,true);assert.equal(debug.compress,false);
+ assert.deepEqual(debug.flags,{DEBUG:true,NATIVE_CODE_BUNDLE_MODE:2});assert.equal(debug.compress,false);
 });
 test('FC3 rejects stale/tampered receipts, host disable, unsupported targets and unknown runtime demand',()=>{
  const r=receipt();assert.throws(()=>physicalSelection({...r,cacheKey:'a'.repeat(64)},cc),/fingerprint/);

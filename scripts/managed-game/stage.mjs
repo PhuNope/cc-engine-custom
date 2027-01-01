@@ -206,11 +206,12 @@ export async function stageGame({ scenePath, assets, width, height, profile = PR
         'Game producer requires a fresh empty assets directory');
     const out = resolve(assets, 'engine');
     await mkdir(out);
-    const featureOptions=clipping?{features:clipping.selection.features,flags:clipping.selection.flags}:
+    const featureOptions=clipping?{features:[...clipping.selection.features],flags:{...clipping.selection.flags},nativeCodeBundleMode:'both'}:
         {features:[...(profile === PROFILE ? FEATURES : CAMERA_FEATURES), ...(table[0].animationV1?.clips.length ? ['animation'] : [])]};
     const result = await compiler({ engine, out, moduleFormat: 'esm', mode: 'BUILD', platform: 'HTML5',
         ...featureOptions, split: false, compress: exportRelease, sourceMap: false });
     check(result && !result.hasCriticalWarns, 'Engine compile critical warnings');
+    if(clipping)check(JSON.stringify(featureOptions.flags)===JSON.stringify(clipping.selection.flags),'FC3 compiler effective flags drifted from the checked selection');
     const inventory = await verifyCompilerOutput(out);
     const url = (name) => {
         const path = modulePath(name);

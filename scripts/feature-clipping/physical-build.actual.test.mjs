@@ -39,7 +39,7 @@ test('FC3 real ccbuild same-mode minimal vs expanded, strict declarations and Ch
   const out=join(root,id);await mkdir(out);
   await stageGame({scenePath:nativePath,assets:out,width:640,height:480,profile:CAMERA_PROFILE,exportRelease:true,featureProfilePath:receiptPath,featureTypeScript:ts});
   const r=JSON.parse(await readFile(join(out,'fc3-receipt.json'),'utf8'));assert.equal(r.cacheKey,advisory.cacheKey);
-  assert.equal(r.status,'compiled-selected-webgl2');assert.equal(r.strictConsumerDiagnostics,0);assert.equal(r.flags.DEBUG,false);
+  assert.equal(r.status,'compiled-selected-webgl2');assert.equal(r.strictConsumerDiagnostics,0);assert.deepEqual(r.flags,{DEBUG:false,NATIVE_CODE_BUNDLE_MODE:2});
   const js=await readFile(join(out,'engine','cc.js'));assert.equal(hash(js),r.engineFile.sha256);
   assert.equal(r.publicExports.includes('AudioSource'),id==='expanded');assert.equal(r.publicExports.includes('Animation'),id==='expanded');
   assert.equal(r.publicExports.includes('VideoPlayer'),id==='expanded');
