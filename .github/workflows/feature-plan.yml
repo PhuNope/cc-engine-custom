@@ -24,6 +24,13 @@ jobs:
       - run: node --experimental-transform-types --test scripts/serialized-signals/contract.test.mjs
       - name: Install pinned TypeScript for EV1
         run: npm install --prefix .ev1-host --no-package-lock --ignore-scripts --no-audit --no-fund typescript@5.8.3
+      - name: Install pinned ccbuild StatsQuery for BF0
+        run: npm install --prefix .bf0-host --no-package-lock --ignore-scripts --no-audit --no-fund @cocos/ccbuild@2.3.16
+      - name: BF0 exact ccbuild source graph and disabled capability inventory
+        run: node --test scripts/bundle-feature-stripping/bf0-inventory.test.mjs
+        env:
+          COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
+          COCOS_BF0_CCBUILD: ${{ github.workspace }}/.bf0-host/node_modules/@cocos/ccbuild
       - name: FC1 full semantic project inventory and read-only CLI
         run: node --test scripts/feature-clipping/project-feature-plan.test.cjs scripts/feature-clipping/full-project-discovery.test.cjs
         env:
