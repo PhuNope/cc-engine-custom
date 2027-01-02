@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {lstat,realpath,mkdtemp,rename,rm} from 'node:fs/promises';
-import {resolve,relative,dirname,join,isAbsolute,sep} from 'node:path';
+import {resolve,relative,dirname,basename,join,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {canonical} from './bf1-discovery.mjs';
 import {validatePlan} from './bf2-split.mjs';
@@ -9,8 +9,7 @@ const here=dirname(fileURLToPath(import.meta.url)),engine=resolve(here,'../..');
 const check=(v,m)=>{if(!v)throw Error('BF3 '+m)};
 export async function buildSaved(project,typescript,request,out,{compare=true}={}){
  check([project,typescript,request,out].every(isAbsolute),'absolute paths required');
- project=await realpath(project);const parent=await realpath(dirname(out));out=resolve(out);
- check(parent===dirname(out),'noncanonical output parent');
+ project=await realpath(project);const parentInput=dirname(resolve(out));const pInfo=await lstat(parentInput);check(pInfo.isDirectory()&&!pInfo.isSymbolicLink(),'nonplain output parent');const parent=await realpath(parentInput);out=join(parent,basename(out));
  const within=relative(project,out).split(sep).join('/');
  check(!within.startsWith('assets/')&&within!=='assets'&&!within.startsWith('settings/')&&within!=='settings','output cannot overwrite authored project inputs');
  check(!((await lstat(out).catch(e=>{if(e.code==='ENOENT')return null;throw e;}))),'output already exists');

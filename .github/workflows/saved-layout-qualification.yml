@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 984cfb3a102f62bb117db44dee1259c4e2b1fb2f
+          ref: 6d6f9c11439897e65a74fda93fabc0e32c887b9d
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -145,6 +145,21 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::compiled::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf3_saved_compiled_route -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF4 real verified ESM runtime admission, WebGL2 and native sealed package
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_BF4_BF3 = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf3/compiled'
+          $env:COCOS_BF4_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf4'
+          node --test scripts/bundle-feature-stripping/bf4-actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF4_RECEIPT = Join-Path $env:COCOS_BF4_EVIDENCE 'qualified/bf4-receipt.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::admission::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf4_sealed_route -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -676,6 +691,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF4 verified runtime and WebGL2 evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf4/qualified/bf4-receipt.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf4-runtime-feature-admission-windows
+          path: layout-evidence/bf4/
       - name: Upload BF3 actual compiled split and browser evidence
         if: ${{ always() && hashFiles('layout-evidence/bf3/compiled/bf3-manifest.json') != '' }}
         uses: actions/upload-artifact@v4

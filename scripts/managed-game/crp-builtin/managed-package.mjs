@@ -15,9 +15,10 @@ function forwardLayout() {
         shaders: [{ name: program, descriptors: opaqueDescriptors() }] };
 }
 
-export async function stageCameraPipeline(output, mesh = false) {
+export async function stageCameraPipeline(output, mesh = false, extraEffects = []) {
     const { effects, builtin } = await buildBuiltin();
     if (mesh) effects.push(opaqueEffect('managed/opaque-vertex-color'));
+    effects.push(...extraEffects);
     const layout = compileLayout(mesh ? effects : [...effects, forwardLayout()]);
     const metadata = JSON.stringify(effects);
     const identity = { version: 1, effectsSha256: digest(metadata), layoutSha256: digest(layout) };
