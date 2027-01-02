@@ -7,7 +7,9 @@ export async function verifyEV5(cc,check,read){
  let rejected=false;
  try{await badLoader.prepareNativeEventPackage(new URL('/fixtures/ev5-tampered/',location.href));}catch(e){rejected=String(e).includes('artifact hash mismatch bundle.mjs');}
  check(rejected&&!cc.nativeEventRuntimeInstalled()&&!cc.js.getClassById('EV5.ListenerOnly'),'EV5 altered bundle rejected before startup or registry install');
- const prepared=await loader.prepareNativeEventPackage(new URL('/fixtures/ev5-package/',location.href));
+ const config=await (await fetch('/config.json')).json();let archive=null;
+ if(config.ab4ArchivePin){const {ArchiveProvider,DEFAULT_POLICY}=await import('/ab4-modules/ab3-provider.mjs');const {ResourcePackage}=await import('/ab4-modules/ab4-resource-package.mjs');archive=new ResourcePackage(await ArchiveProvider.Open(new URL('/ab4-content/',location.href),config.ab4ArchivePin,{policy:{...DEFAULT_POLICY,memoryBytes:256*1024*1024}}));}
+ const prepared=await loader.prepareNativeEventPackage(new URL('/fixtures/ev5-package/',location.href),archive);
  const manifest=prepared.manifest;
  check(manifest.optimized===true&&manifest.compilerInPlayer===false&&manifest.registryAbi===1&&manifest.artifacts.every(f=>/\.(mjs|map|json)$/.test(f.path)),'EV5 minified production ESM, no runtime TS compiler or source modules');
  check(manifest.requiredConverters.includes('EV5.Format')&&manifest.requiredMethods.length>5&&manifest.assets.length>=6,'EV5 exact callable/converter ABI and complete native import closure');
@@ -34,5 +36,5 @@ export async function verifyEV5(cc,check,read){
  check(target.sum===5&&label.string==='native label'&&nodeClicks===1,'EV5 real native Button typed and curated Label callables in optimized production package');
  let unknown=false;try{await prepared.loadScene('00000000-0000-4000-8000-000000000000');}catch(e){unknown=String(e).includes('unknown scene');}
  check(unknown,'EV5 unknown scene rejected before asset loading');
- check(await loader.prepareNativeEventPackage(new URL('/fixtures/ev5-package/',location.href))===prepared,'EV5 bootstrap idempotent in same package');
+ check(await loader.prepareNativeEventPackage(new URL('/fixtures/ev5-package/',location.href),archive)===prepared,'EV5 bootstrap idempotent in same package');
 }

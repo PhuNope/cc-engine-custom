@@ -1,6 +1,9 @@
 // Bounded scene/camera game entry. Local phase diagnostics only;
 // no authenticated runtime-ready signal or production host control.
+let archivedPackage;
+const bootLeases=[];
 async function read(path) {
+    if (archivedPackage && path !== '/config.json') return new Response(await archivedPackage.ReadRuntime(path.slice(1)));
     const response = await fetch(path);
     if (!response.ok) throw new Error('Game asset unavailable');
     return response;
@@ -9,6 +12,7 @@ let cc, pipeline;
 const phase = name => { document.body.dataset.gamePhase = name; };
 function fail() {
     document.body.dataset.gameFailed = 'true';
+    for(const lease of bootLeases.splice(0))lease.Release();
     pipeline?.stopCameraPasses();
     cc?.director?.getSystem("managed-editor-audio-v1")?.dispose();
     cc?.director?.getSystem("managed-editor-systems-v1")?.dispose();
@@ -22,6 +26,18 @@ async function boot() {
     const sprite = ['managed-game-webgl-camera-sprite-v1', 'managed-game-webgl-camera-sprites-v1'].includes(config.profile);
     if (config.version !== 1 || (!sprite && !['managed-game-webgl-scene-v1', 'managed-game-webgl-camera-v1'].includes(config.profile))) {
         throw new Error('Unsupported game profile');
+    }
+    if(config.ab4){
+        if(config.fc5InstalledSha256)throw Error('AB4 signed remote update is deferred to AB6');
+        const {ArchiveProvider,DEFAULT_POLICY}=await import('/ab3-provider.mjs');
+        const {ContentPackages,ResourcePackage}=await import('/ab4-resource-package.mjs');
+        const provider=await ArchiveProvider.Open(new URL('/content/',location.href).href,config.ab4.receiptSha256,{cacheName:'ab4-'+config.ab4.receiptSha256,policy:{...DEFAULT_POLICY,memoryBytes:256*1024*1024}});
+        archivedPackage=new ResourcePackage(provider);
+        const policies=archivedPackage.Describe().receipt.bundlePolicies;
+        for(const row of policies.filter(p=>p.activation==='boot'))bootLeases.push(await archivedPackage.LoadBundle(row.bundleId));
+        addEventListener('pagehide',()=>{for(const lease of bootLeases.splice(0))lease.Release();try{archivedPackage.Close();}catch{}},{once:true});
+        const packages=new ContentPackages();packages.Register(archivedPackage);
+        Object.defineProperty(globalThis,'CocosContentPackages',{value:packages,writable:false,configurable:false});
     }
     if(config.fc5InstalledSha256){
         const {openInstalledSession,browserJournal}=await import('/fc5-resource-loader.mjs');
@@ -40,13 +56,14 @@ async function boot() {
     } else {
         phase('camera-builtin');
         pipeline = await import('/camera-pipeline.mjs');
-        await pipeline.bootCamera(cc, config.design);
+        await pipeline.bootCamera(cc, config.design, archivedPackage ? (async (path,digest)=>{const bytes=await archivedPackage.ReadRuntime(path.replace(/^\.\//,''));if(digest){const {sha256}=await import('/ab3-metadata.mjs');if(await sha256(bytes)!==digest)throw Error('AB4 builtin digest');}return bytes.buffer;}) : undefined);
     }
     if (!cc.game.inited) throw new Error('Game initialization incomplete');
     const root = cc.director.root;
     if (!root?.pipeline || !root.mainWindow?.swapchain || ![cc.gfx.API.WEBGL, cc.gfx.API.WEBGL2].includes(root.device.gfxAPI)) {
         throw new Error('WebGL render infrastructure unavailable');
     }
+    if(archivedPackage?.Describe().catalog.assets.some(a=>a.type.startsWith('source:native-')||a.type.startsWith('source:imported-')))archivedPackage.BindNative(cc,new URL('/content/native-import',location.href).href);
     phase('scene-deserialize');
     const table = await (await read('/scene.json')).json();
     let attach, bindMesh, animate, startSystems,startAudio;

@@ -4,13 +4,13 @@ import { initBuiltin, read } from './builtin-runtime.mjs';
 let registerPass;
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
 
-export async function bootCamera(cc, design) {
-    const meta = decode(await read('./builtin-meta.json'));
+export async function bootCamera(cc, design, readContent=read) {
+    const meta = decode(await readContent('./builtin-meta.json'));
     if (meta.version !== 1 || ![meta.effectsSha256, meta.layoutSha256].every(d => /^[a-f0-9]{64}$/.test(d))) {
         throw Error('Missing managed Builtin artifact identity');
     }
-    const effects = decode(await read('./effects.json', meta.effectsSha256));
-    const layout = await read('./effect-settings.bin', meta.layoutSha256);
+    const effects = decode(await readContent('./effects.json', meta.effectsSha256));
+    const layout = await readContent('./effect-settings.bin', meta.layoutSha256);
     await initBuiltin(cc, design, effects, layout);
     registerPass = (await import('./builtin.mjs')).addBuiltinOpaquePass;
     if (typeof registerPass !== 'function') throw Error('Missing Builtin queue binding');

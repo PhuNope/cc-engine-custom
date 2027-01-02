@@ -44,6 +44,8 @@ jobs:
         run: node --test scripts/feature-clipping/fc5-content.test.mjs
       - name: AB3 provider policy download Range shared waiters and cache
         run: node --test scripts/content-addressables/ab3-provider.test.mjs
+      - name: AB4 typed package lifecycle and native import admission
+        run: node --test scripts/content-addressables/ab4-resource-package.test.mjs scripts/content-addressables/ab4-native-scope.test.mjs scripts/content-addressables/ab4-native-table.test.mjs
       - name: AB2 physical archive writer and verified reader
         run: node --test scripts/content-addressables/ab2-archive.test.mjs
       - name: AB1 addressable groups and packing planner (shared DTO)

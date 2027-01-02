@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: a1114630126a1002d03f5c7019a5f99b914ff9d5
+          ref: 23cdb4af29c3d91e751c1c5a8324887970eb6cb3
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -176,6 +176,20 @@ jobs:
           $source = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab2-archives'
           $report = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab3-browser.json'
           node scripts/content-addressables/ab3-browser.mjs $source $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: AB4 actual archived WebGL2 player and native AssetManager
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          node --test scripts/content-addressables/ab4-resource-package.test.mjs scripts/content-addressables/ab4-native-scope.test.mjs scripts/content-addressables/ab4-native-table.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $env:RUNNER_TEMP 'ab0-loose-archives/clipped'
+          $pin = (Get-FileHash (Join-Path $source 'export-receipt.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $out = Join-Path $env:RUNNER_TEMP 'ab4-players'
+          node scripts/content-addressables/ab4-demo.mjs $source $pin $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab4-browser.mjs $source $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab4-browser.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: AB1 native saved Addressables migration and three-mode planner
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -444,6 +458,28 @@ jobs:
           $env:COCOS_EV6_ONLY = '1'
           node scripts/editor-export-smoke/run.mjs $fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: AB4 actual archived EV5 native managed graph ScriptableObject and callable registry
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'gd3d-signals-fixtures'
+          $env:COCOS_EV5_ONLY = '1'
+          $env:COCOS_EV6_ONLY = '0'
+          $env:CHROMIUM_BIN = $env:COCOS_TEST_CHROME
+          $source = Join-Path $env:RUNNER_TEMP 'ab0-loose-archives/clipped'
+          $pin = (Get-FileHash (Join-Path $source 'export-receipt.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $ev5 = Join-Path $fixture 'ev5-package'
+          $ev5Pin = (Get-FileHash (Join-Path $ev5 'manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $env:COCOS_AB4_EV5_ROOT = Join-Path $env:RUNNER_TEMP 'ab4-ev5'
+          node scripts/content-addressables/ab4-ev5-pack.mjs $source $pin $ev5 $ev5Pin $env:COCOS_AB4_EV5_ROOT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_SMOKE_REPORT = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab4-ev5.json'
+          node scripts/editor-export-smoke/run.mjs $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:COCOS_AB4_EV5_ROOT
+          Remove-Item Env:COCOS_SMOKE_REPORT
+          $env:COCOS_EV5_ONLY = '0'
       - name: FC1 generated EV5 declaration and callable registry root qualification
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -481,6 +517,16 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload AB4 archived game and native events evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab4-browser.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ab4-archived-player-windows
+          path: |
+            layout-evidence/ab4-browser.json
+            layout-evidence/ab4-browser.png
+            layout-evidence/ab4-browser-baseline.png
+            layout-evidence/ab4-ev5.json
       - name: Upload AB3 browser archive provider evidence
         if: ${{ always() && hashFiles('layout-evidence/ab3-browser.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
