@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,rm,mkdir,readdir} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,rm,mkdir,readdir,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {hash,canonical,layout,writeArchive,verifyArchive} from './ab2-archive.mjs';
@@ -112,4 +112,14 @@ test('AB2 equal source bytes in isolated delivery scopes have separate frames, n
     const [x,y]=out.receipt.assets;
     assert.equal(x.objectId,y.objectId);assert.notEqual(x.archiveId,y.archiveId);
     assert.equal(out.receipt.bundlePolicies.find(x=>x.bundleId==='ui').scope,'remote');
+});
+
+test('AB2 canonical parent aliases use the same physical staging directory; final link refused',async t=>{
+    const d=await temp(t),real=join(d,'real'),alias=join(d,'alias'),nested=join(real,'nested');await mkdir(nested,{recursive:true});
+    await symlink(real,alias,process.platform==='win32'?'junction':'dir');
+    const f=fixture('pack-all'),a=admitExport(f.sealed,f.r);
+    await assert.rejects(stagePackage(join(alias,'out'),a),/output parent/);
+    const staged=await stagePackage(join(alias,'nested','out'),a);
+    const exact=await verifyPackage(join(nested,'out'),staged.receiptSha256);assert.deepEqual(exact,staged);
+    assert.deepEqual((await readdir(nested)).sort(),['out']);
 });

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 6dbac0d13205805ccd0039536dc5998371774e6b
+          ref: a1114630126a1002d03f5c7019a5f99b914ff9d5
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -163,6 +163,20 @@ jobs:
             cargo +1.100.1-x86_64-pc-windows-msvc run --locked --manifest-path .game-editor/Cargo.toml --example ab2_verify -- (Join-Path $out $result.mode) $result.pin
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: AB3 real Chromium archive transport and IndexedDB cache
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          node --test scripts/content-addressables/ab3-provider.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash scripts/content-addressables/fixtures/ab3-policy.json -Algorithm SHA256).Hash -ne (Get-FileHash .game-editor/tests/fixtures/ab3/ab3-policy.json -Algorithm SHA256).Hash) { throw 'AB3 shared policy drift' }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::content_addressables::network_policy::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab2-archives'
+          $report = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab3-browser.json'
+          node scripts/content-addressables/ab3-browser.mjs $source $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: AB1 native saved Addressables migration and three-mode planner
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -467,6 +481,14 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload AB3 browser archive provider evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab3-browser.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ab3-browser-archive-provider-windows
+          path: |
+            layout-evidence/ab3-browser.json
+            layout-evidence/ab3-browser.png
       - name: Upload AB2 physical archive evidence
         if: ${{ always() && hashFiles('layout-evidence/ab2-archives/report.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

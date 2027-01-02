@@ -6,24 +6,20 @@ import {fileURLToPath} from 'node:url';
 import {loadExport} from '../managed-game/export-server.mjs';
 import {classify} from './ab0-source-audit.mjs';
 import {plan} from './ab1-planner.mjs';
-import {LIMITS,parseCanonical,validateCatalog,validatePins} from './ab0-contract.mjs';
+import {LIMITS,parseCanonical,validateCatalog} from './ab0-contract.mjs';
 import {hash,canonical,check,cancel,layout,writeArchive,verifyArchive} from './ab2-archive.mjs';
+import {admitMetadata,validateRoutes} from './ab3-metadata.mjs';
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const sort=(a,b)=>order(a.id,b.id);
 const same=(a,b)=>canonical(a).equals(canonical(b));
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 const unique=xs=>[...new Set(xs)].sort(order);
-const shape=(x,keys)=>check(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys.split(',').sort().join(','),'invalid shape');
 const validPath=p=>typeof p==='string'&&p.length<=240&&p.split('/').every(x=>/^[a-z0-9][a-z0-9._-]*$/.test(x)&&!x.endsWith('.')&&!/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/.test(x));
 const runtimeKinds={'scene.json':'scene','builtin-meta.json':'metadata','effects.json':'effect','effect-settings.bin':'effect','sprite-material.json':'material','sprite-pass.json':'material','sprite.rgba':'texture','audio.wavpack':'audio'};
 async function small(path,max=LIMITS.index){const s=await lstat(path);check(s.isFile()&&!s.isSymbolicLink()&&s.size<=max,'invalid metadata file');const b=await readFile(path);check(b.length===s.size,'metadata changed');return b}
 const missing=async p=>{try{await lstat(p);return false}catch(e){if(e.code==='ENOENT')return true;throw e}};
 const under=(a,b)=>{const r=relative(a,b);return r===''||(!r.startsWith('..'+sep)&&r!=='..'&&!isAbsolute(r))};
-function closures(catalog){
-    const bm=new Map(catalog.bundles.map(b=>[b.id,b])),memo=new Map();
-    const visit=id=>{if(!memo.has(id)){const result=new Set([id]);for(const d of bm.get(id).dependencies)for(const t of visit(d))result.add(t);memo.set(id,result);}return memo.get(id)};
-    return new Map([...bm.keys()].map(id=>[id,visit(id)]));
-}
+
 
 // Called only on an independently pinned, fully verified export snapshot.
 // The AB1 plan is recalculated from the canonical request, not trusted JSON.
@@ -104,56 +100,16 @@ export function admitExport(sealed,request){
 export async function verifyPackage(root,expectedReceipt,{signal}={}){
     cancel(signal);check(sha(expectedReceipt),'independent receipt pin required');
     const st=await lstat(root);check(st.isDirectory()&&!st.isSymbolicLink(),'package root');
-    const raw=await small(join(root,'ab2-receipt.json'));check(hash(raw)===expectedReceipt,'package receipt pin');
-    const r=parseCanonical(raw);
-    shape(r,'version,status,buildQualified,sourceReceiptSha256,sourceFingerprint,planFingerprint,catalogSha256,pinsSha256,bundlePolicies,assets,runtime,markers,summary');
-    check(r.version===1&&r.status==='archived-content-candidate'&&r.buildQualified===false&&[r.sourceReceiptSha256,r.sourceFingerprint,r.planFingerprint,r.catalogSha256,r.pinsSha256].every(sha),'package identity');
-    const cb=await small(join(root,'catalog.json')),pb=await small(join(root,'pins.json'));
-    check(hash(cb)===r.catalogSha256&&hash(pb)===r.pinsSha256,'catalog/pins drift');
-    const c=validateCatalog(cb),pins=validatePins(pb,c),objects=new Map(),closuresByBundle=closures(c);
-    check(Array.isArray(r.bundlePolicies)&&r.bundlePolicies.length===c.bundles.length,'bundle policies count');
-    const policies=new Map();
-    for(const b of r.bundlePolicies){
-        shape(b,'bundleId,scope,channel,activation');
-        check(c.bundles.some(x=>x.id===b.bundleId)&&!policies.has(b.bundleId)&&['local','remote'].includes(b.scope)&&/^[a-z][a-z0-9-]{0,39}$/.test(b.channel)&&['boot','on-demand'].includes(b.activation),'bundle policy');
-        policies.set(b.bundleId,b);
-    }
-    check(policies.get('main')?.scope==='local'&&policies.get('main')?.activation==='boot','main runtime policy');
-    for(const a of c.archives)check(new Set(a.bundleIds.map(b=>policies.get(b).scope+':'+policies.get(b).channel)).size===1,'mixed archive scope');
-    for(const b of c.bundles)if(policies.get(b.id).scope==='local'&&policies.get(b.id).activation==='boot')check([...closuresByBundle.get(b.id)].every(d=>policies.get(d).scope==='local'),'local boot remote dependency');
-    const objectKey=(archive,id)=>archive+':'+id;
+    const rb=await small(join(root,'ab2-receipt.json')),cb=await small(join(root,'catalog.json')),pb=await small(join(root,'pins.json'));
+    const meta=await admitMetadata(rb,cb,pb,expectedReceipt),{receipt:r,catalog:c,pins}=meta;
     let size=0,encoded=0,objectCount=0;
     const expectedNames=['ab2-receipt.json','catalog.json','pins.json',...c.archives.map(a=>a.alias)].sort();
     check(same((await readdir(root)).sort(),expectedNames),'unexpected loose/missing payload');
     for(const a of c.archives){
         const pin=pins.archives.find(p=>p.id===a.id);size+=pin.bytes;check(size<=LIMITS.file,'package total quota');
-        const {index}=await verifyArchive(join(root,a.alias),a,pin,c,{signal});
-        for(const o of index.objects){const key=objectKey(a.id,o.id);check(!objects.has(key),'duplicate physical object in archive');objects.set(key,{archiveId:a.id,...o});encoded+=o.encodedLength;objectCount++;}
+        const {index}=await verifyArchive(join(root,a.alias),a,pin,c,{signal});validateRoutes(meta,a,index);
+        for(const o of index.objects){encoded+=o.encodedLength;objectCount++;}
     }
-    const used=new Set(),am=new Map(c.assets.map(a=>[a.id,a]));
-    check(Array.isArray(r.assets)&&r.assets.length===am.size,'asset route count');
-    const assetSeen=new Set();
-    for(const a of r.assets){
-        shape(a,'id,archiveId,objectId');const asset=am.get(a.id),o=objects.get(objectKey(a.archiveId,a.objectId));
-        check(asset&&!assetSeen.has(a.id)&&asset.objectId===a.objectId&&asset.type.startsWith('source:')&&o?.kind==='raw'&&o.archiveId===a.archiveId&&o.owners.some(b=>closuresByBundle.get(asset.bundleId).has(b)),'asset route invalid');
-        assetSeen.add(a.id);used.add(objectKey(o.archiveId,o.id));
-    }
-    check(Array.isArray(r.runtime)&&r.runtime.length<=Object.keys(runtimeKinds).length,'runtime routes');
-    const names=new Set(),main=c.bundles.find(b=>b.id==='main');
-    for(const t of r.runtime){
-        shape(t,'path,archiveId,objectId,bytes,kind');const o=objects.get(objectKey(t.archiveId,t.objectId));
-        check(Object.hasOwn(runtimeKinds,t.path)&&!names.has(t.path)&&t.kind===runtimeKinds[t.path]&&o?.kind===t.kind&&o.archiveId===main?.archiveId&&o.archiveId===t.archiveId&&o.owners.includes('main')&&o.encodedLength===t.bytes,'runtime route invalid');
-        names.add(t.path);used.add(objectKey(o.archiveId,o.id));
-    }
-    check(names.has('scene.json'),'runtime scene absent');
-    check(Array.isArray(r.markers)&&r.markers.length<=c.archives.length,'metadata routes');
-    const markerArchives=new Set();
-    for(const t of r.markers){
-        shape(t,'archiveId,objectId');const o=objects.get(objectKey(t.archiveId,t.objectId)),a=c.archives.find(x=>x.id===t.archiveId);
-        check(a&&o?.kind==='metadata'&&o.archiveId===a.id&&!markerArchives.has(a.id)&&!used.has(objectKey(o.archiveId,o.id))&&same(o.owners,a.bundleIds)&&o.id===hash(canonical({version:1,archiveId:a.id,bundleIds:a.bundleIds,kind:'empty-bundle-metadata'}))&&[...objects.values()].filter(x=>x.archiveId===a.id).length===1,'metadata route invalid');
-        markerArchives.add(a.id);used.add(objectKey(o.archiveId,o.id));
-    }
-    check(used.size===objects.size,'unrouted payload');
     const summary={archives:c.archives.length,objects:objectCount,payloadBytes:encoded,archiveBytes:size,loosePayloadFiles:0,runtimeFiles:r.runtime.length,sourceAssets:r.assets.length};
     check(same(summary,r.summary),'receipt metrics mismatch');return {receipt:r,catalog:c,pins,receiptSha256:expectedReceipt,summary};
 }
@@ -162,8 +118,12 @@ export async function verifyPackage(root,expectedReceipt,{signal}={}){
 // preservation. Destination must be a dedicated AB2 directory, not a player.
 export async function stagePackage(output,admission,{signal,beforePublish,afterPromote}={}){
     cancel(signal);check(isAbsolute(output),'absolute output required');output=resolve(output);
-    const parent=dirname(output),name=basename(output);
-    const pst=await lstat(parent);check(pst.isDirectory()&&!pst.isSymbolicLink()&&resolve(await realpath(parent))===parent,'output parent must be a real directory');
+    const name=basename(output),requestedParent=dirname(output);
+    const pst=await lstat(requestedParent);check(pst.isDirectory()&&!pst.isSymbolicLink(),'output parent must be a real directory');
+    // Windows realpath may normalize drive letter/case or short names. Use
+    // the real parent for all staging/lock/rename operations instead of
+    // comparing path spellings. The final parent itself cannot be a link.
+    const parent=resolve(await realpath(requestedParent));output=join(parent,name);
     check(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(name)&&!name.endsWith('.')&&validPath(name.toLowerCase()),'unsafe output name');
     const lock=join(parent,'.'+name+'.ab2-lock');await mkdir(lock);
     let stage,backup,published=false,oldMoved=false,committed=false;
