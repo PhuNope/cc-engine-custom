@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 23cdb4af29c3d91e751c1c5a8324887970eb6cb3
+          ref: d3a1dbfe35eba7e6f0440f26ce9a16823d662b8b
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -190,6 +190,30 @@ jobs:
           node scripts/content-addressables/ab4-demo.mjs $source $pin $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/content-addressables/ab4-browser.mjs $source $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab4-browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: AB5 actual Content Player Update Previous and packed browser parity
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          node --test scripts/content-addressables/ab5-build.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $env:RUNNER_TEMP 'ab0-loose-archives/clipped'
+          $pin = (Get-FileHash (Join-Path $source 'export-receipt.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $out = Join-Path $env:RUNNER_TEMP 'ab5-worker-players'
+          node scripts/content-addressables/ab5-demo.mjs $source $pin $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item (Join-Path $out 'report.json') (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab5-worker-report.json')
+          node scripts/content-addressables/ab5-browser.mjs $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab5-browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_SEMANTIC_NODE = $env:COCOS_MANAGED_GAME_NODE
+          $env:COCOS_SEMANTIC_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_FEATURE_TYPESCRIPT = $env:COCOS_SEMANTIC_TYPESCRIPT
+          $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
+          $env:COCOS_AB5_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab5-editor-preview.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_ab5_archive_queue_and_preview -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib presentation::panels::addressables::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: AB1 native saved Addressables migration and three-mode planner
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -517,6 +541,18 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload AB5 actual archive build and packed preview evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab5-browser.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ab5-addressables-build-preview-windows
+          path: |
+            layout-evidence/ab5-worker-report.json
+            layout-evidence/ab5-browser.json
+            layout-evidence/ab5-browser.png
+            layout-evidence/ab5-editor-preview.json
+            layout-evidence/ab5-editor-preview.png
+            layout-evidence/ab5-editor-update.json
       - name: Upload AB4 archived game and native events evidence
         if: ${{ always() && hashFiles('layout-evidence/ab4-browser.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
