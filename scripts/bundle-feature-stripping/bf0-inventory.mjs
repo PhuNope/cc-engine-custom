@@ -51,7 +51,7 @@ export function validateOverrides(config,root,query){
  return {rows,active};
 }
 function toolRoot(root,env,name,relativePath){
- const candidate=env?realpathSync(env):dirname(require.resolve(name+'/package.json',{paths:[root]}));
+ const candidate=env?realpathSync(env):realpathSync(join(root,'node_modules',name));
  const pkg=JSON.parse(readFileSync(join(candidate,'package.json'),'utf8'));check(pkg.name===name,'tool identity '+name);
  return {root:candidate,pkg,entry:join(candidate,relativePath)};
 }

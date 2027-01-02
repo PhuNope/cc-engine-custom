@@ -26,13 +26,14 @@ export function esmExports(ts,bytes){
  check(names.size>0&&[...names].every(n=>/^[A-Za-z_$][\w$]*$/.test(n)&&n!=='default'),'invalid or empty ESM export set');
  return [...names].sort(order);
 }
-export async function selectedDeclarations({engine,output,features,compiled,typescript}){
+export async function selectedDeclarations({engine,output,features,compiled,typescript,publicNames,requireCore=true,unitsOverride,probeImports=[]}){
  check(isAbsolute(typescript),'trusted TypeScript path must be absolute');
  const ts=require(typescript);
  check(ts.version==='5.8.3','pinned TypeScript 5.8.3 required');
  const {StatsQuery}=require('@cocos/ccbuild');
- const query=await StatsQuery.create(engine),units=query.getUnitsOfFeatures(features);
- const names=esmExports(ts,compiled);
+ const query=await StatsQuery.create(engine),units=unitsOverride??query.getUnitsOfFeatures(features);
+ const names=publicNames===undefined?esmExports(ts,compiled):[...publicNames].sort(order);
+ check(names.length>0&&new Set(names).size===names.length&&names.every(n=>/^[A-Za-z_$][\w$]*$/.test(n)&&n!=='default'),'invalid explicit compiled export surface');
  const sourcePath=resolve(engine,'fc3-virtual-index.ts');
  const virtual=query.evaluateIndexModuleSource(units,unit=>'./'+relative(engine,query.getFeatureUnitFile(unit)).split(sep).join('/').replace(/\.ts$/,''));
  const loaded=ts.getParsedCommandLineOfConfigFile(query.tsConfigPath,{noEmit:false,declaration:true,emitDeclarationOnly:true,
@@ -82,12 +83,12 @@ export async function selectedDeclarations({engine,output,features,compiled,type
  for(const item of support){const p=resolve(probeRoot,item.path);await mkdir(dirname(p),{recursive:true});await writeFile(p,item.text,{flag:'wx'});}
  const ccPath=resolve(probeRoot,'cc.d.ts');await writeFile(ccPath,index,{flag:'wx'});
  const required=['Node','Component','Camera','SceneAsset','SerializableEvent'];
- check(required.every(n=>names.includes(n)),'missing retained public class');
- const excluded=['AudioSource','Animation','PhysicsSystem2D','RigidBody','ParticleSystem','TiledMap','VideoPlayer','WebView'].filter(n=>!names.includes(n));
+ if(requireCore)check(required.every(n=>names.includes(n)),'missing retained public class');
+ const excluded=['AudioSource','Animation','PhysicsSystem2D','RigidBody','ParticleSystem','TiledMap','VideoPlayer','WebView',...(publicNames===undefined?[]:['Graphics','graphicsAssembler','Tween','tween'])].filter(n=>!names.includes(n));
  const probe=resolve(probeRoot,'consumer.ts');
- const present=[...required,...['AudioSource','Animation','VideoPlayer','WebView'].filter(n=>names.includes(n))];
- await writeFile(probe,'import { '+present.join(', ')+' } from "cc";\nconst node: Node = new Node("FC3");\nconst component: typeof Component = Component;\n'+
-  'const event = new SerializableEvent();\n// @ts-expect-error position is not a string\nnode.setPosition("not-a-vector");\n'+excluded.map(n=>'// @ts-expect-error absent from selected runtime\nimport { '+n+' } from "cc";').join('\n'),{flag:'wx'});
+ const present=requireCore?[...required,...['AudioSource','Animation','VideoPlayer','WebView',...(publicNames===undefined?[]:['Graphics','graphicsAssembler','Tween','tween'])].filter(n=>names.includes(n))]:[...new Set(probeImports.length?probeImports:names.slice(0,3))];
+ check(present.every(n=>names.includes(n)),'missing compiled feature probe import');
+ await writeFile(probe,'import { '+present.join(', ')+' } from "cc";\n'+(requireCore?'const node: Node = new Node("FC3");\nconst component: typeof Component = Component;\nconst event = new SerializableEvent();\n// @ts-expect-error position is not a string\nnode.setPosition("not-a-vector");\n':'')+excluded.map(n=>'// @ts-expect-error absent from selected runtime\nimport { '+n+' } from "cc";').join('\n'),{flag:'wx'});
  const opts={strict:true,noEmit:true,skipLibCheck:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,
   moduleResolution:ts.ModuleResolutionKind.Bundler,baseUrl:probeRoot,paths:{cc:['./cc.d.ts']},types:[]};
  const verify=ts.createProgram([probe],opts),errors=ts.getPreEmitDiagnostics(verify);

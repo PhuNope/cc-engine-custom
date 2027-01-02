@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 6c29fa121144a0591b05b5fce97692dff0d082cf
+          ref: 984cfb3a102f62bb117db44dee1259c4e2b1fb2f
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -130,6 +130,21 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::split::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf2_saved_split_plan -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF3 actual ccbuild split ESM, strict declarations, Chromium import and native saved route
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_BF0_CCBUILD = Join-Path $env:GITHUB_WORKSPACE 'node_modules/@cocos/ccbuild'
+          $env:COCOS_BF3_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf3'
+          node --test scripts/bundle-feature-stripping/bf3-compiled-graph.test.mjs scripts/bundle-feature-stripping/bf3-actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF3_REPORT = Join-Path $env:COCOS_BF3_EVIDENCE 'compiled/bf3-manifest.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::compiled::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf3_saved_compiled_route -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -661,6 +676,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF3 actual compiled split and browser evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf3/compiled/bf3-manifest.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf3-compiled-webgl2-split-windows
+          path: layout-evidence/bf3/
       - name: Upload BF2 split source plan evidence
         if: ${{ always() && hashFiles('layout-evidence/bf2/custom/report.json') != '' }}
         uses: actions/upload-artifact@v4

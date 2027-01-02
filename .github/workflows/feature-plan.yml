@@ -40,6 +40,10 @@ jobs:
         env:
           COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
           COCOS_BF0_CCBUILD: ${{ github.workspace }}/.bf0-host/node_modules/@cocos/ccbuild
+      - name: BF3 compiled ESM graph and fail-closed boundaries
+        run: node --test scripts/bundle-feature-stripping/bf3-compiled-graph.test.mjs
+        env:
+          COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
       - name: FC1 full semantic project inventory and read-only CLI
         run: node --test scripts/feature-clipping/project-feature-plan.test.cjs scripts/feature-clipping/full-project-discovery.test.cjs
         env:
