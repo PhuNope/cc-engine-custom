@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ae9393c302903f95f4649226c76caa7645da0946
+          ref: c40322c542a0588831f4f6ac856f791efe52ddfb
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -230,6 +230,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item (Join-Path $out 'report.json') (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab6-generation-report.json')
           node scripts/content-addressables/ab6-browser.mjs $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab6-browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: AB7 real signed production three modes, Web IndexedDB opt-out and packed budgets
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          node --test scripts/content-addressables/ab7-qualification.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::content_addressables::planner::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $env:RUNNER_TEMP 'ab0-loose-archives/clipped'
+          $pin = (Get-FileHash (Join-Path $source 'export-receipt.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $out = Join-Path $env:RUNNER_TEMP 'ab7-production'
+          node scripts/content-addressables/ab7-demo.mjs $source $pin $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item (Join-Path $out 'report.json') (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab7-production.json')
+          node scripts/content-addressables/ab7-browser.mjs $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab7-browser.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: AB1 native saved Addressables migration and three-mode planner
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -566,6 +583,15 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload AB7 production, transport and memory evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab7-production.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab7-production-qualification-windows
+          path: |
+            layout-evidence/ab7-production.json
+            layout-evidence/ab7-browser.json
+            layout-evidence/ab7-browser.png
       - name: Upload AB5 actual archive build and packed preview evidence
         if: ${{ always() && hashFiles('layout-evidence/ab5-browser.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

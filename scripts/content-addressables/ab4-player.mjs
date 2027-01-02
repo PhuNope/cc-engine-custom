@@ -15,7 +15,8 @@ const safe=p=>typeof p==='string'&&p.length<=240&&p.split('/').every(x=>/^[a-z0-
 const sum=rows=>rows.reduce((n,r)=>n+r.bytes,0);
 const permitted=p=>p.startsWith('content/')&&(p.endsWith('.data')||['content/ab2-receipt.json','content/catalog.json','content/pins.json'].includes(p))||['config.json','index.html'].includes(p)||classify(p)==='executable-runtime'||classify(p)==='runtime-binary';
 async function readPlain(path,max){const st=await lstat(path);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=max,'AB4 invalid file');const bytes=await readFile(path);check(bytes.length===st.size,'AB4 file changed');return bytes;}
-export async function makePlayer(source,sourcePin,packageRoot,packagePin){
+export async function makePlayer(source,sourcePin,packageRoot,packagePin,{persistData=true}={}){
+    check(typeof persistData==='boolean','AB7 invalid persistent cache choice');
     check(/^[a-f0-9]{64}$/.test(sourcePin)&&/^[a-f0-9]{64}$/.test(packagePin),'AB4 exact source and package pins required');
     const sealed=await loadExport(source,sourcePin),snapshot=await packageSnapshot(packageRoot,packagePin);
     const {receipt,catalog}=snapshot.verified;
@@ -37,7 +38,7 @@ export async function makePlayer(source,sourcePin,packageRoot,packagePin){
     // Migrate the verified FC5 witness, never enable the legacy loose loader
     // in an archive-backed player. AB6 is the explicit signed update API.
     files.delete('fc5-contract.mjs');files.delete('fc5-resource-loader.mjs');
-    cfg.ab4={version:1,receiptSha256:packagePin,packageId:catalog.packageId,generation:catalog.generation};
+    cfg.ab4={version:1,receiptSha256:packagePin,packageId:catalog.packageId,generation:catalog.generation,persistData};
     files.set('config.json',canonical(cfg));
     // Change precisely the two reviewed boot readers. Engine executable is
     // copied byte-for-byte; source/export receipts cannot imply this new shell.
@@ -61,14 +62,14 @@ export async function verifyPlayer(root,expectedPin){
         const b=await readPlain(join(root,f.path),f.bytes);check(b.length===f.bytes&&hash(b)===f.sha256,'AB4 player file changed '+f.path);files.set(f.path,b);}
     const names=[];let visits=0;async function walk(dir,prefix='',depth=0){check(depth<=16,'AB4 inventory depth');for(const e of await readdir(dir,{withFileTypes:true})){check(++visits<=16384,'AB4 inventory quota');const p=prefix+e.name;check(safe(p)&&!e.isSymbolicLink(),'AB4 invalid inventory');if(e.isDirectory())await walk(join(dir,e.name),p+'/',depth+1);else{check(e.isFile(),'AB4 invalid file');names.push(p);}}}
     await walk(root);check(total===r.totalBytes&&names.length===files.size+1&&names.every(p=>p==='ab4-player.json'||files.has(p)),'AB4 loose or missing inventory');
-    const cfg=JSON.parse(files.get('config.json'));check(cfg.ab4?.version===1&&cfg.ab4.receiptSha256===r.archiveReceiptSha256&&cfg.ab4.packageId===r.packageId&&cfg.ab4.generation===r.generation&&hash(files.get(cfg.entry.slice(1)))===r.engineSha256,'AB4 config/engine pin');
+    const cfg=JSON.parse(files.get('config.json'));check(cfg.ab4?.version===1&&(cfg.ab4.persistData===undefined||typeof cfg.ab4.persistData==='boolean')&&cfg.ab4.receiptSha256===r.archiveReceiptSha256&&cfg.ab4.packageId===r.packageId&&cfg.ab4.generation===r.generation&&hash(files.get(cfg.entry.slice(1)))===r.engineSha256,'AB4 config/engine pin');
     const p=await packageSnapshot(join(root,'content'),r.archiveReceiptSha256);check(p.verified.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&p.verified.catalog.packageId===r.packageId&&p.verified.catalog.packingMode===r.packingMode&&p.verified.catalog.generation===r.generation,'AB4 archive identity');
     // Second verified snapshot must be identical to the first outer receipt.
     for(const [name,b] of p.files)check(files.get('content/'+name)?.equals(b),'AB4 archive changed between checks');
     return {files,receipt:r,pin:expectedPin};
 }
-export async function stagePlayer(source,sourcePin,packageRoot,packagePin,output,{signal}={}){
-    cancel(signal);check([source,packageRoot,output].every(isAbsolute),'AB4 absolute paths required');const p=await makePlayer(source,sourcePin,packageRoot,packagePin);
+export async function stagePlayer(source,sourcePin,packageRoot,packagePin,output,{signal,persistData=true}={}){
+    cancel(signal);check([source,packageRoot,output].every(isAbsolute),'AB4 absolute paths required');const p=await makePlayer(source,sourcePin,packageRoot,packagePin,{persistData});
     const parentRequested=dirname(output),st=await lstat(parentRequested);check(st.isDirectory()&&!st.isSymbolicLink(),'AB4 output parent');const parent=resolve(await realpath(parentRequested)),dest=join(parent,basename(output));
     check(safe(basename(output)),'AB4 safe output name');
     for(const input of [source,packageRoot]){const inp=await realpath(input),r=relative(inp,dest),q=relative(dest,inp);check(r.startsWith('..'+sep)||r==='..'||isAbsolute(r),'AB4 output overlaps source');check(q.startsWith('..'+sep)||q==='..'||isAbsolute(q),'AB4 output overlaps source');}

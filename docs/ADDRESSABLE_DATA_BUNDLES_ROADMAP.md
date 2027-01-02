@@ -141,3 +141,9 @@ The AB6 signed data update cannot authorize executable engine chunks.
 FC5 ABI witness, new AB6 loader, versioned local retention/signing, exact
 changed data archives, atomic durable generation and old handle leases.
 AB7 build qualification and production evidence next.
+
+[AB7 packed production qualification](AB7_PACKED_PRODUCTION_QUALIFICATION.md):
+Addressables Settings / Web persistence toggle and exact packed byte budgets,
+FC6 actual payload totals, FC8 local signed production packaging/readback,
+active resource profiler and real WebGL2 cold/warm browser qualification.
+AB8 regression/migration/docs next. WR and BF remain separate scopes.

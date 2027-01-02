@@ -31,17 +31,26 @@ async function boot() {
         if(config.fc5InstalledSha256)throw Error('AB4 signed remote update is deferred to AB6');
         const {ArchiveProvider,DEFAULT_POLICY}=await import('/ab3-provider.mjs');
         const {ContentPackages,ResourcePackage}=await import('/ab4-resource-package.mjs');
-        const provider=await ArchiveProvider.Open(new URL('/content/',location.href).href,config.ab4.receiptSha256,{cacheName:'ab4-'+config.ab4.receiptSha256,policy:{...DEFAULT_POLICY,memoryBytes:256*1024*1024}});
+        const persistData=config.ab4.persistData??true;
+        if(typeof persistData!=='boolean')throw Error('AB7 invalid Web cache policy');
+        // Cache name is already a full 64-hex receipt pin (AB3 caps names at 64).
+        // When disabled, do not open, read, write or clear previous IndexedDB.
+        const provider=await ArchiveProvider.Open(new URL('/content/',location.href).href,config.ab4.receiptSha256,{cacheName:config.ab4.receiptSha256,policy:{...DEFAULT_POLICY,memoryBytes:256*1024*1024,persistentBytes:persistData?DEFAULT_POLICY.persistentBytes:0},...(persistData?{}:{persistent:null})});
         archivedPackage=new ResourcePackage(provider);
         const policies=archivedPackage.Describe().receipt.bundlePolicies;
         for(const row of policies.filter(p=>p.activation==='boot'))bootLeases.push(await archivedPackage.LoadBundle(row.bundleId));
         addEventListener('pagehide',()=>{for(const lease of bootLeases.splice(0))lease.Release();try{archivedPackage.Close();}catch{}},{once:true});
         const packages=new ContentPackages();packages.Register(archivedPackage);
+        Object.defineProperty(globalThis,'CocosAddressableProfiler',{value:Object.freeze({Sample:async()=>{
+            const current=packages.Get(config.ab4.packageId),d=current.Describe();
+            return {receiptSha256:d.receiptSha256,generation:d.catalog.generation,persistData,package:current.Stats(),cache:await current.CacheStats?.()??null,jsHeapBytes:performance.memory?.usedJSHeapSize??null,gpuBytes:null};
+        }}),writable:false,configurable:false});
         Object.defineProperty(globalThis,'CocosContentPackages',{value:packages,writable:false,configurable:false});
         if(config.ab6){
             const {ArchiveGenerationSession}=await import('/ab6-session.mjs');const {trustPolicy,bytes}=await import('/ab6-contract.mjs');
             let pending,trustIdentity;
             Object.defineProperty(globalThis,'CocosArchivedUpdates',{value:Object.freeze({Open:async(trust,options={})=>{
+                if(!persistData)throw Error('AB7 signed update requires persistent IndexedDB for durable anti-replay; enable Web persistence and rebuild');
                 const normalized=trustPolicy(trust),identity=new TextDecoder().decode(bytes(normalized));if(pending&&identity!==trustIdentity)throw Error('AB6 trust scope already selected');
                 if(!pending){trustIdentity=identity;pending=ArchiveGenerationSession.Open({baseProvider:provider,basePackage:archivedPackage,witness:config.ab6,trust:normalized,registry:packages,cacheName:options.cacheName??'default',signal:options.signal}).catch(e=>{pending=null;throw e;});}
                 return pending;

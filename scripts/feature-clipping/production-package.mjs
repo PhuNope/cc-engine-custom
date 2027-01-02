@@ -71,7 +71,7 @@ function requestOk(p){
 export function localProfile(presetId,signing='unsigned'){return {version:1,presetId,target:'web-webgl2',architecture:'browser',distribution:'static-web',mode:'release',signing};}
 const record=(path,b)=>({path,bytes:b.length,sha256:sha(b)});
 const json=(pkg,p)=>{const b=pkg.files.get(p);check(b,'missing '+p);return JSON.parse(b);};
-function validatePolicy(pkg,p){
+export function validatePolicy(pkg,p){
  requestOk(p);
  const r=pkg.receipt;
  check(r.preset?.id===p.presetId&&r.preset?.mode==='Release'&&r.feature_profile&&!r.preset.size?.fullBaseline,'requires matching clipped Release, not independent/Debug/full baseline');

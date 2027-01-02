@@ -27,6 +27,7 @@ export class ResourcePackage {
         this.#runtime=new Map(this.#description.receipt.runtime.map(a=>[a.path,a]));
     }
     Describe(){return structuredClone(this.#description);}
+    async CacheStats(){return this.#provider.CacheStats?.()??null;}
     Stats(){return {closed:this.#closed,pending:this.#pending,bundles:record(this.#bundleRefs),assets:record(this.#assetRefs),nativeAssets:this.#heldNative.size,transport:this.#provider.Stats()};}
     #open(signal){check(!this.#closed,'package closed');abort(signal);}
     #select(selector){

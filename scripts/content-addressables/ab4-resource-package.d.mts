@@ -17,6 +17,7 @@ export interface PackageStats { closed: boolean; pending: number; bundles: Recor
 export declare class ResourcePackage {
     public constructor(provider: object);
     public Describe(): PackageDescription;
+    public CacheStats(): Promise<{entries:number;bytes:number;quota:number}|null>;
     public Stats(): PackageStats;
     public FindLabel(label: string, type?: string): AssetRow[];
     public LoadBundle(id: string, options?: LoadOptions): Promise<Lease<Readonly<{id: string; bundles: string[]}>>>;
@@ -45,3 +46,6 @@ export interface ArchiveUpdateSession {
     Collect(): number;
 }
 declare global { var CocosArchivedUpdates: {Open(trust:ArchiveTrustPolicy,options?:{cacheName?:string;signal?:AbortSignal}):Promise<ArchiveUpdateSession>}; }
+
+export interface AddressableProfilerSample {receiptSha256:string;generation:number;persistData:boolean;package:unknown;cache:{entries:number;bytes:number;quota:number}|null;jsHeapBytes:number|null;gpuBytes:null}
+declare global {var CocosAddressableProfiler: {Sample():Promise<AddressableProfilerSample>};}

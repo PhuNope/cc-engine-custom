@@ -20,7 +20,7 @@ async function fetchBytes(base,name,max,signal,fetcher){
 const response=b=>new Response(b,{status:200,headers:{'Content-Length':String(b.byteLength),'Content-Type':'application/octet-stream'}});
 const policy=Object.freeze({...DEFAULT_POLICY,mode:'full-file',memoryBytes:MAX_GENERATION,persistentBytes:0,maxInFlightBytes:MAX_GENERATION});
 const view=(resource,native)=>Object.freeze({
- Describe:()=>resource.Describe(),Stats:()=>resource.Stats(),FindLabel:(...a)=>resource.FindLabel(...a),
+ Describe:()=>resource.Describe(),Stats:()=>resource.Stats(),CacheStats:()=>resource.CacheStats(),FindLabel:(...a)=>resource.FindLabel(...a),
  LoadBundle:(...a)=>resource.LoadBundle(...a),Preload:(...a)=>resource.Preload(...a),LoadSource:(...a)=>resource.LoadSource(...a),ReadRuntime:(...a)=>resource.ReadRuntime(...a),
  LoadAsset:(...a)=>native.LoadAsset(...a),Instantiate:(...a)=>native.Instantiate(...a),LoadScene:(...a)=>native.LoadScene(...a),ActivateScene:(...a)=>native.ActivateScene(...a),
  Close:()=>{throw Error('AB6 active generation belongs to update session');}

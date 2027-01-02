@@ -84,6 +84,7 @@ export class ArchiveProvider {
     }
     static async Open(base,receiptPin,{policy=DEFAULT_POLICY,cacheName='default',persistent,offline=false,signal,fetcher=globalThis.fetch.bind(globalThis)}={}){
         ensure(signal);check(isSha(receiptPin),'independent receipt pin required');const url=baseUrl(base),p=ValidatePolicy(policy),meter=stats();
+        if(p.persistentBytes===0){check(persistent==null,'persistent cache disabled by policy');persistent=null;}
         if(persistent===undefined&&p.persistentBytes>0&&globalThis.indexedDB){
             try{persistent=await IndexedDbArchiveCache.Open(cacheName,p.persistentBytes);}catch{meter.cacheErrors++;persistent=null;}
         }

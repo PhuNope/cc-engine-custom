@@ -94,7 +94,7 @@ export async function signBuilds({baseRoot,basePin,previousRoot,previousPin,cand
  const b=await verifyBuild(baseRoot,basePin),p=await verifyBuild(previousRoot,previousPin),c=await verifyBuild(candidateRoot,candidatePin);
  check(b.report.kind==='player','installed base must be a player');
  const v=await verifyPlayer(join(baseRoot,'game'),b.report.playerReceiptSha256),cfg=JSON.parse(v.files.get('config.json'));
- check(cfg.ab6,'NEW_APP_REQUIRED: rebuild base with AB6 runtime');
+ check(cfg.ab4.persistData!==false,'AB7 signed update requires persistent IndexedDB');check(cfg.ab6,'NEW_APP_REQUIRED: rebuild base with AB6 runtime');
  const request=parseCanonical(await plain(requestFile,LIMITS.index));check(Object.keys(request).sort().join(',')==='changes,channel,publisher,sequence','sign request schema');
  const dest=join(await realpath(dirname(output)),basename(output));
  for(const r of [baseRoot,previousRoot,candidateRoot]){const real=await realpath(r);check(outside(real,dest)&&outside(dest,real),'signed output overlaps input');}
@@ -105,7 +105,7 @@ export async function signBuilds({baseRoot,basePin,previousRoot,previousPin,cand
 // Directly built raw-content generation, exact installed AB5 player witness.
 export async function signContent({baseRoot,basePin,previousRoot,previousPin,candidateRoot,candidatePin,requestFile,keyFile,output}){
  const b=await verifyBuild(baseRoot,basePin);check(b.report.kind==='player','installed base must be player');
- const v=await verifyPlayer(join(baseRoot,'game'),b.report.playerReceiptSha256),cfg=JSON.parse(v.files.get('config.json'));check(cfg.ab6,'NEW_APP_REQUIRED: rebuild with AB6 runtime');
+ const v=await verifyPlayer(join(baseRoot,'game'),b.report.playerReceiptSha256),cfg=JSON.parse(v.files.get('config.json'));check(cfg.ab4.persistData!==false,'AB7 signed update requires persistent IndexedDB');check(cfg.ab6,'NEW_APP_REQUIRED: rebuild with AB6 runtime');
  const request=parseCanonical(await plain(requestFile,LIMITS.index));check(Object.keys(request).sort().join(',')==='changes,channel,publisher,sequence','sign request schema');
  const dest=join(await realpath(dirname(output)),basename(output));for(const r of [baseRoot,previousRoot,candidateRoot]){const real=await realpath(r);check(outside(real,dest)&&outside(dest,real),'signed output overlaps input');}
  const key=await plain(keyFile,8192);const result=await publishNew(output,stage=>signUpdate({baseRoot:b.content,basePin:b.report.archiveReceiptSha256,previousRoot,previousPin,candidateRoot,candidatePin,compatibility:cfg.ab6,changes:request.changes,publisher:request.publisher,channel:request.channel,sequence:request.sequence,privateKey:key,output:stage}));

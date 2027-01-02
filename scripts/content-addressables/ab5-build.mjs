@@ -10,6 +10,7 @@ import {stagePlayer,verifyPlayer,servePlayer} from './ab4-player.mjs';
 import {plan} from './ab1-planner.mjs';
 import {parseCanonical,LIMITS} from './ab0-contract.mjs';
 import {hash,canonical,check,cancel} from './ab2-archive.mjs';
+import {sourceQualification,measurePacked,validateMeasurement,WEB_DEFAULT} from './ab7-qualification.mjs';
 const SHA=/^[a-f0-9]{64}$/;
 const sha=s=>typeof s==='string'&&SHA.test(s);
 const same=(a,b)=>canonical(a).equals(canonical(b));
@@ -29,9 +30,10 @@ function compareArchives(before,after){
 export async function verifyBuild(root,expected,{signal}={}){
  cancel(signal);check(isAbsolute(root)&&sha(expected),'AB5 independent report pin required');const st=await lstat(root);check(st.isDirectory()&&!st.isSymbolicLink(),'AB5 output must be plain');
  const bytes=await rawReport(root);check(hash(bytes)===expected,'AB5 report pin mismatch');const r=parseCanonical(bytes);
- check(shape(r,'version,status,kind,action,presetId,profileId,packageId,generation,packingMode,sourceReceiptSha256,sourceFingerprint,configFingerprint,planFingerprint,archiveReceiptSha256,playerReceiptSha256,playerBytes,archives,summary,previous,delta')&&r.version===1&&r.status==='local-archive-build-candidate'&&['content','player'].includes(r.kind)&&['content','player','update-previous'].includes(r.action)&&(r.action==='content'?r.kind==='content':r.kind==='player')&&slug(r.presetId)&&slug(r.profileId)&&slug(r.packageId)&&Number.isSafeInteger(r.generation)&&r.generation>0&&[r.sourceReceiptSha256,r.sourceFingerprint,r.configFingerprint,r.planFingerprint,r.archiveReceiptSha256].every(sha),'AB5 report schema');
+ check(shape(r,'version,status,kind,action,presetId,profileId,packageId,generation,packingMode,sourceReceiptSha256,sourceFingerprint,configFingerprint,planFingerprint,archiveReceiptSha256,playerReceiptSha256,playerBytes,archives,summary,previous,delta'+(Object.hasOwn(r,'qualification')?',qualification':''))&&r.version===1&&r.status==='local-archive-build-candidate'&&['content','player'].includes(r.kind)&&['content','player','update-previous'].includes(r.action)&&(r.action==='content'?r.kind==='content':r.kind==='player')&&slug(r.presetId)&&slug(r.profileId)&&slug(r.packageId)&&Number.isSafeInteger(r.generation)&&r.generation>0&&[r.sourceReceiptSha256,r.sourceFingerprint,r.configFingerprint,r.planFingerprint,r.archiveReceiptSha256].every(sha),'AB5 report schema');
  check(same((await readdir(root)).sort(),['ab5-report.json',r.kind==='content'?'content':'game'].sort()),'AB5 unexpected or missing output');
- if(r.kind==='player'){check(sha(r.playerReceiptSha256),'AB5 player pin');const v=await verifyPlayer(join(root,'game'),r.playerReceiptSha256);check(v.receipt.archiveReceiptSha256===r.archiveReceiptSha256&&v.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&r.playerBytes===v.receipt.totalBytes,'AB5 player/source pin');}
+ let player=null;
+ if(r.kind==='player'){check(sha(r.playerReceiptSha256),'AB5 player pin');const v=await verifyPlayer(join(root,'game'),r.playerReceiptSha256);player=v;check(v.receipt.archiveReceiptSha256===r.archiveReceiptSha256&&v.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&r.playerBytes===v.receipt.totalBytes,'AB5 player/source pin');}
  else check(r.playerReceiptSha256===null&&r.playerBytes===null,'AB5 content cannot claim a player');
  const content=r.kind==='content'?join(root,'content'):join(root,'game','content');
  const p=await verifyPackage(content,r.archiveReceiptSha256,{signal});
@@ -42,6 +44,7 @@ export async function verifyBuild(root,expected,{signal}={}){
   let last='';for(const a of r.previous.archives){check(shape(a,'id,bytes,sha256,indexSha256')&&slug(a.id)&&a.id>last&&sha(a.sha256)&&sha(a.indexSha256)&&Number.isSafeInteger(a.bytes)&&a.bytes>=64&&a.bytes<=LIMITS.file,'AB5 previous archive row');last=a.id;}
   check(same(r.delta,compareArchives(r.previous,r)),'AB5 delta metrics mismatch');
  }else check(r.previous===null&&r.delta===null,'AB5 unexpected update report');
+ if(r.qualification)validateMeasurement(r.qualification,await measurePacked(root,r,r.qualification.source,player,r.qualification));
  return {report:r,reportSha256:expected,content};
 }
 export async function stageBuild({source,sourcePin,requestPath,output,action,previousRoot=null,previousPin=null},{signal}={}){
@@ -64,11 +67,12 @@ export async function stageBuild({source,sourcePin,requestPath,output,action,pre
  const archived=await buildArchivedExport(source,sourcePin,request,packPath,{signal});
  let playerPin=null,playerBytes=null;
  if(kind==='player'){
-  const built=await stagePlayer(source,sourcePin,packPath,archived.receiptSha256,join(out,'game'),{signal});playerPin=built.pin;playerBytes=built.receipt.totalBytes;
+  const built=await stagePlayer(source,sourcePin,packPath,archived.receiptSha256,join(out,'game'),{signal,persistData:p.web?.persistData??true});playerPin=built.pin;playerBytes=built.receipt.totalBytes;
   await rm(packPath,{recursive:true}); // owned detached intermediate only
  }
  if(previous)delta=compareArchives(previous,{archives:archived.pins.archives});
  const r={version:1,status:'local-archive-build-candidate',kind,action,presetId,profileId:p.id,packageId:p.packageId,generation:p.generation,packingMode:p.packingMode,sourceReceiptSha256:sourcePin,sourceFingerprint:request.sourceFingerprint,configFingerprint:advisory.configFingerprint,planFingerprint:advisory.fingerprint,archiveReceiptSha256:archived.receiptSha256,playerReceiptSha256:playerPin,playerBytes,archives:sorted(archived.pins.archives),summary:archived.summary,previous,delta};
+ r.qualification=await measurePacked(out,r,sourceQualification(sealed,p.web??WEB_DEFAULT),kind==='player'?await verifyPlayer(join(out,'game'),playerPin):null);
  // Do not trust original request file after the builder starts.
  cancel(signal);check((await plain(requestPath,LIMITS.index)).equals(requestBytes),'AB5 request changed');await loadExport(source,sourcePin);
  if(old)await verifyBuild(previousRoot,previousPin,{signal});
