@@ -44,6 +44,8 @@ jobs:
         run: node --test scripts/feature-clipping/fc5-content.test.mjs
       - name: AB3 provider policy download Range shared waiters and cache
         run: node --test scripts/content-addressables/ab3-provider.test.mjs
+      - name: AB6 signed content contract compatibility and signature
+        run: node --test scripts/content-addressables/ab6-contract.test.mjs
       - name: AB5 archive worker receipt admission
         run: node --test scripts/content-addressables/ab5-build.test.mjs
       - name: AB4 typed package lifecycle and native import admission

@@ -37,3 +37,11 @@ export declare class ContentPackages {
     public Unload(id: string): void;
 }
 declare global { var CocosContentPackages: ContentPackages; }
+export interface ArchiveTrustPolicy { version: 1; publisher: string; channel: string; minimumSequence: number; keys: {keyId:string;spki:string}[] }
+export interface ArchiveUpdateSession {
+    Current(): ResourcePackage;
+    Describe(): {basePin:string;activePin:string;generation:number;sequence:number;retired:number;busy:boolean};
+    Install(endpoint: string,options?: {signal?: AbortSignal;onProgress?:(event:Readonly<{phase:string;id:string;reuse:boolean;completed:number;total:number;bytes:number}>)=>void}): Promise<{generation:number;sequence:number;pin:string;reused:number;changed:number;downloadBytes:number;transport:unknown}>;
+    Collect(): number;
+}
+declare global { var CocosArchivedUpdates: {Open(trust:ArchiveTrustPolicy,options?:{cacheName?:string;signal?:AbortSignal}):Promise<ArchiveUpdateSession>}; }

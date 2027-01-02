@@ -9,7 +9,7 @@ import {classify} from './ab0-source-audit.mjs';
 import {packageSnapshot} from './ab3-serve.mjs';
 import {hash,canonical,check,cancel} from './ab2-archive.mjs';
 import {parseCanonical,LIMITS} from './ab0-contract.mjs';
-const modules=['ab0-wire.mjs','ab3-cache.mjs','ab3-metadata.mjs','ab3-provider.mjs','ab4-native-table.mjs','ab4-resource-package.mjs'];
+const modules=['ab0-wire.mjs','ab3-cache.mjs','ab3-metadata.mjs','ab3-provider.mjs','ab4-native-table.mjs','ab4-resource-package.mjs','ab6-contract.mjs','ab6-journal.mjs','ab6-session.mjs'];
 const htmlTypes={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',json:'application/json',wasm:'application/wasm'};
 const safe=p=>typeof p==='string'&&p.length<=240&&p.split('/').every(x=>/^[a-z0-9][a-z0-9._-]*$/.test(x)&&!x.endsWith('.')&&!/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/.test(x));
 const sum=rows=>rows.reduce((n,r)=>n+r.bytes,0);
@@ -24,12 +24,19 @@ export async function makePlayer(source,sourcePin,packageRoot,packagePin){
     check(actual.length===receipt.runtime.length&&actual.every(([p,b])=>receipt.runtime.some(r=>r.path===p&&r.bytes===b.length&&r.objectId===hash(b))),'AB4 runtime route/content differs');
     const retained=JSON.parse(sealed.files.get('fc4-plan.json')).rows.filter(r=>r.decision==='keep'),rawAssets=catalog.assets.filter(a=>!a.type.startsWith('source:native-')&&!a.type.startsWith('source:imported-'));
     check(rawAssets.length===retained.length&&rawAssets.every(a=>retained.some(r=>r.uuid===a.uuid&&r.sha256===a.objectId&&r.bundle===a.bundleId)),'AB4 retained source differs');
-    const cfg=JSON.parse(sealed.files.get('config.json'));check(!cfg.ab4&&!cfg.fc5InstalledSha256,'AB4 remote-content update not enabled until AB6');
+    const cfg=JSON.parse(sealed.files.get('config.json'));check(!cfg.ab4,'AB4 already archived');
+    const installed=JSON.parse(sealed.files.get('fc5-installed.json'));
+    const witness={version:1,abi:catalog.abi,toolchain:installed.toolchain,capabilities:installed.capabilities,engine:installed.engine,loaders:installed.loaders};
+    check(hash(canonical({toolchain:witness.toolchain,capabilities:witness.capabilities,engine:witness.engine,loaders:witness.loaders}))===witness.abi,'AB6 installed FC5 witness differs');
+    cfg.ab6=witness;delete cfg.fc5InstalledSha256;
     const files=new Map();
     for(const [p,b] of sealed.files){
         const category=classify(p);check(category!=='unclassified','AB4 unclassified content');
         if(['bootstrap','executable-runtime','runtime-binary'].includes(category))files.set(p,b);
     }
+    // Migrate the verified FC5 witness, never enable the legacy loose loader
+    // in an archive-backed player. AB6 is the explicit signed update API.
+    files.delete('fc5-contract.mjs');files.delete('fc5-resource-loader.mjs');
     cfg.ab4={version:1,receiptSha256:packagePin,packageId:catalog.packageId,generation:catalog.generation};
     files.set('config.json',canonical(cfg));
     // Change precisely the two reviewed boot readers. Engine executable is

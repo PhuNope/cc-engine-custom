@@ -6,10 +6,16 @@ const abort=signal=>{if(signal?.aborted)throw new DOMException('AB4 cancelled','
 const record=m=>Object.fromEntries([...m].sort(([a],[b])=>a<b?-1:a>b?1:0));
 function bump(m,ids,delta){for(const id of ids){const n=(m.get(id)??0)+delta;check(n>=0,'lease underflow');if(n)m.set(id,n);else m.delete(id);}}
 export class ContentPackages {
-    #packages=new Map();
+    #packages=new Map();#reserved=new Set();
     Register(pkg){const id=pkg.Describe().catalog.packageId;check(!this.#packages.has(id),'duplicate mounted package '+id);this.#packages.set(id,pkg);return pkg;}
     Get(id){const p=this.#packages.get(id);check(p,'unknown package '+id);return p;}
-    Unload(id){const p=this.Get(id);p.Close();this.#packages.delete(id);}
+    ReserveReplacement(id,previous,next){
+        check(!this.#reserved.has(id)&&this.Get(id)===previous&&next.Describe().catalog.packageId===id&&next.Describe().catalog.generation>previous.Describe().catalog.generation,'generation replacement conflict');
+        this.#reserved.add(id);let active=true;
+        return Object.freeze({Commit:()=>{check(active,'replacement closed');active=false;this.#packages.set(id,next);this.#reserved.delete(id);return next;},Cancel:()=>{if(active){active=false;this.#reserved.delete(id);}}});
+    }
+    Replace(id,previous,next){return this.ReserveReplacement(id,previous,next).Commit();}
+    Unload(id){check(!this.#reserved.has(id),'generation replacement pending');const p=this.Get(id);p.Close();this.#packages.delete(id);}
 }
 export class ResourcePackage {
     #provider;#description;#bundles;#assets;#addresses;#uuid;#runtime;#bundleRefs=new Map();#assetRefs=new Map();#pending=0;#closed=false;#cc;#mount;#nativeBase;#nativeBusy=Promise.resolve();#heldNative=new Map();#ownedNative=new Set();#oldBase;#leases=new WeakSet();

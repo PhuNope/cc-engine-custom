@@ -1,6 +1,6 @@
 // Explicit browser archive provider. AB4 will connect to AssetManager; this
 // module does not deserialize/activate native scenes or execute content.
-import {LIMITS,parseHeader} from './ab0-wire.mjs';
+import {LIMITS,parseHeader,canonical} from './ab0-wire.mjs';
 import {admitMetadata,check,isSha,sha256,validateArchiveIndex,validateFull} from './ab3-metadata.mjs';
 import {IndexedDbArchiveCache,MemoryArchiveCache} from './ab3-cache.mjs';
 const MiB=1024*1024;
@@ -105,6 +105,7 @@ export class ArchiveProvider {
     static async FromMetadata(base,receiptPin,parts,{policy=DEFAULT_POLICY,persistent=null,fetcher=globalThis.fetch.bind(globalThis)}={}){
         const meta=await admitMetadata(...parts,receiptPin);return new ArchiveProvider(PROVIDER_TOKEN,baseUrl(base),meta,ValidatePolicy(policy),persistent,stats(),fetcher);
     }
+    Metadata(){const enc=new TextEncoder();return [this.#meta.receipt,this.#meta.catalog,this.#meta.pins].map(x=>enc.encode(canonical(x)));}
     Describe(){return structuredClone({receiptSha256:this.#meta.receiptSha256,catalog:this.#meta.catalog,receipt:this.#meta.receipt,policy:this.#policy});}
     Stats(){return {...this.#meter,...{memory:this.#memory.Stats(),active:this.#active,queued:this.#queue.length,reservedBytes:this.#reserved,mode:this.#policy.mode}};}
     async CacheStats(){return this.#persistent?await this.#persistent.Stats():null;}
@@ -199,6 +200,10 @@ export class ArchiveProvider {
     }
     LoadRuntime(path,options={}){const t=this.#meta.runtime.get(path);check(t,'unknown runtime route');return this.#read(t.archiveId,t.objectId,options);}
     LoadSource(assetId,options={}){const t=this.#meta.assets.get(assetId);check(t,'unknown source asset');return this.#read(t.archiveId,t.objectId,options);}
+    async ReadArchive(archive,options={}){
+        check(!this.#closed&&this.#policy.mode==='full-file','whole archive read requires FullFile provider');ensure(options.signal);
+        const route=this.#meta.routes.get(archive),pin=this.#pinMap.get(archive);check(route&&pin,'unknown archive');const full=await this.#full(route,pin,options);ensure(options.signal);return full.bytes.slice();
+    }
     async PreloadArchive(archive,options={}){
         check(!this.#closed,'provider closed');ensure(options.signal);const route=this.#meta.routes.get(archive),pin=this.#pinMap.get(archive);check(route&&pin,'unknown archive');
         if(this.#policy.mode==='full-file'){await this.#full(route,pin,options);return {archive,coverage:'whole-archive'};}

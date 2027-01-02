@@ -51,7 +51,7 @@ export async function stageBuild({source,sourcePin,requestPath,output,action,pre
  const requestBytes=await plain(requestPath,LIMITS.index),request=parseCanonical(requestBytes),advisory=plan(request),p=request.config.profiles.find(p=>p.id===request.profileId);
  check(!p.policies.some(x=>x.scope==='remote'),'AB5 remote delivery/update belongs to AB6');
  const sealed=await loadExport(source,sourcePin),presetId=sealed.receipt.preset.id;
- check(slug(presetId)&&!JSON.parse(sealed.files.get('config.json')).fc5InstalledSha256,'AB5 local managed export required (AB6 remote update deferred)');
+ check(slug(presetId),'AB5 local managed export required');
  const kind=action==='content'?'content':'player';let previous=null,delta=null,old;
  if(action==='update-previous'){
   check(previousRoot&&isAbsolute(previousRoot)&&sha(previousPin),'AB5 pin previous packed player before update');

@@ -38,6 +38,15 @@ async function boot() {
         addEventListener('pagehide',()=>{for(const lease of bootLeases.splice(0))lease.Release();try{archivedPackage.Close();}catch{}},{once:true});
         const packages=new ContentPackages();packages.Register(archivedPackage);
         Object.defineProperty(globalThis,'CocosContentPackages',{value:packages,writable:false,configurable:false});
+        if(config.ab6){
+            const {ArchiveGenerationSession}=await import('/ab6-session.mjs');const {trustPolicy,bytes}=await import('/ab6-contract.mjs');
+            let pending,trustIdentity;
+            Object.defineProperty(globalThis,'CocosArchivedUpdates',{value:Object.freeze({Open:async(trust,options={})=>{
+                const normalized=trustPolicy(trust),identity=new TextDecoder().decode(bytes(normalized));if(pending&&identity!==trustIdentity)throw Error('AB6 trust scope already selected');
+                if(!pending){trustIdentity=identity;pending=ArchiveGenerationSession.Open({baseProvider:provider,basePackage:archivedPackage,witness:config.ab6,trust:normalized,registry:packages,cacheName:options.cacheName??'default',signal:options.signal}).catch(e=>{pending=null;throw e;});}
+                return pending;
+            }}),writable:false,configurable:false});
+        }
     }
     if(config.fc5InstalledSha256){
         const {openInstalledSession,browserJournal}=await import('/fc5-resource-loader.mjs');
