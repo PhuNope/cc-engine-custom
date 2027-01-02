@@ -26,14 +26,17 @@ for(const row of report.results){
  }});
  const dataFrom=start=>requests.slice(start).filter(x=>x.path.startsWith('/update-')&&x.path.endsWith('.data'));
  try{
+  const launch=async()=>{
   child=spawn(chrome,['--headless','--remote-debugging-pipe','--user-data-dir='+profile,'--window-size=640,480','--no-first-run','--disable-background-networking','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.COCOS_CHROMIUM_NO_SANDBOX==='1'?['--no-sandbox']:[]),'about:blank'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
   exited=new Promise(ok=>{child.once('exit',(code,signal)=>ok({code,signal}));child.once('error',()=>ok({code:1}));});pipe=new ChromiumDebugPipe(child.stdio[3],child.stdio[4]);
-  const {sessionId}=await openGamePage(pipe,srv.url,{stopRequested:async()=>false,onPhase:()=>{},viewport:{width:640,height:480}});
+  const page=await openGamePage(pipe,srv.url,{stopRequested:async()=>false,onPhase:()=>{},viewport:{width:640,height:480}});
+  return page.sessionId;
+  };let sessionId=await launch();
   browser??=(await pipe.command('Browser.getVersion',{},undefined,4000)).product;
   const ev=async expression=>{const r=await pipe.command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId,8000);assert.ok(!r.exceptionDetails,r.exceptionDetails?.exception?.description??JSON.stringify(r.exceptionDetails));return r.result?.value;};
   const readiness=async()=>{for(let i=0;i<300;i++){const p=await ev('({p:document.body?.dataset.gamePhase,f:document.body?.dataset.gameFailed})');assert.notEqual(p?.f,'true','actual game failed in '+p?.p);if(p?.p==='scene-active')return;await delay(100);}throw Error('game not active');};
   await readiness();
-  await ev(`(async()=>{globalThis.info=${JSON.stringify(row)};globalThis.sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');globalThis.expectFail=async(f,re)=>{try{await f();throw Error('unexpected success')}catch(e){if(!re.test(String(e)))throw e;return String(e);}};globalThis.pkg=CocosContentPackages.Get('ab2-fixture');for(const b of pkg.Describe().catalog.bundles){const l=await pkg.LoadBundle(b.id);l.Release();}globalThis.s=await CocosArchivedUpdates.Open(info.trust,{cacheName:'ab6-actual'});globalThis.read=async view=>view.LoadSource({id:info.assetId},'source:text');globalThis.old=await read(s.Current());if(await sha(old.Value)!==info.oldSha)throw Error('installed base content differs');return s.Describe()})()`);
+  await ev(`(async()=>{globalThis.info=${JSON.stringify(row)};globalThis.sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');globalThis.expectFail=async(f,re)=>{try{await f();throw Error('unexpected success')}catch(e){if(!re.test(String(e)))throw e;return String(e);}};globalThis.pkg=CocosContentPackages.Get(info.packageId??'ab2-fixture');for(const b of pkg.Describe().catalog.bundles){const l=await pkg.LoadBundle(b.id);l.Release();}globalThis.s=await CocosArchivedUpdates.Open(info.trust,{cacheName:'ab6-actual'});globalThis.read=async view=>view.LoadSource({id:info.assetId},'source:text');globalThis.old=await read(s.Current());if(await sha(old.Value)!==info.oldSha)throw Error('installed base content differs');return s.Describe()})()`);
   // Signed metadata/ABI/tampered archive/cancel fail without active generation.
   for(const [f,re] of [['signature','signature|canonical'],['abi','identity|ABI'],['tamper','hash'],['slow','cancel|abort']]){
    faultMode=f;const start=requests.length;
@@ -52,7 +55,7 @@ for(const row of report.results){
    cases.push({mode:row.mode,name:f,dataRequests:data.length,result:x});
   }
   faultMode='';let start=requests.length;
-  const two=await ev(`(async()=>{const x=await s.Install(location.origin+'/update-2/');globalThis.second=await read(s.Current());if(await sha(second.Value)!==info.v2Sha||await sha(old.Value)!==info.oldSha||CocosContentPackages.Get('ab2-fixture')!==s.Current())throw Error('generation 2 data / old handle / registry');return x})()`);
+  const two=await ev(`(async()=>{const x=await s.Install(location.origin+'/update-2/');globalThis.second=await read(s.Current());if(await sha(second.Value)!==info.v2Sha||await sha(old.Value)!==info.oldSha||CocosContentPackages.Get(info.packageId??'ab2-fixture')!==s.Current())throw Error('generation 2 data / old handle / registry');return x})()`);
   let data=dataFrom(start);assert.equal(data.length,1);assert.equal(data[0].bytes,row.updates[0].downloadBytes);assert.equal(two.previousArchiveRequests,0);cases.push({mode:row.mode,name:'v1-v2',dataRequests:data.length,bytes:data[0].bytes,result:two});
   start=requests.length;const replay=await ev(`expectFail(()=>s.Install(location.origin+'/update-2/'),/replay|previous/) `);assert.equal(dataFrom(start).length,0);cases.push({mode:row.mode,name:'replay',result:replay});
   // Actual IndexedDB abort injection before pointer publication: separate
@@ -73,6 +76,16 @@ for(const row of report.results){
   assert.equal(requests.length,start,'offline restoration made HTTP requests');cases.push({mode:row.mode,name:'offline-idb-restore',dataRequests:0,result:restored});
   await pipe.command('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1},sessionId,4000);
   if(row.mode==='pack-all')await writeFile(out.replace(/\.json$/,'.png'),Buffer.from((await pipe.command('Page.captureScreenshot',{format:'png',fromSurface:true},sessionId,5000)).data,'base64'));
+  if(row.restartPersistent){
+   await stopChromiumChild(child,exited,pipe);child=null;pipe=null;sessionId=await launch();await readiness();
+   await pipe.command('Network.enable',{},sessionId,4000);await pipe.command('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1},sessionId,4000);start=requests.length;
+   const restart=await ev(`(async()=>{globalThis.info=${JSON.stringify(row)};globalThis.s=await CocosArchivedUpdates.Open(info.trust,{cacheName:'ab6-actual'});const l=await s.Current().LoadSource({id:info.assetId},'source:text',{offline:true}),h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',l.Value)),x=>x.toString(16).padStart(2,'0')).join('');l.Release();if(h!==info.v3Sha||s.Describe().generation!==3)throw Error('full process restart lost signed v3');return s.Describe()})()`);
+   assert.equal(requests.length,start,'same-profile process restart offline restore made HTTP requests');
+   await pipe.command('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1},sessionId,4000);start=requests.length;
+   const replayAfterRestart=await ev(`(async()=>{try{await s.Install(location.origin+'/update-2/');throw Error('unexpected success')}catch(e){if(!/replay|previous/.test(String(e)))throw e;return String(e)}})()`);
+   assert.equal(dataFrom(start).length,0);cases.push({mode:row.mode,name:'process-restart-offline-and-replay',dataRequests:0,result:{restart,replayAfterRestart}});
+  }
+
  }finally{try{if(child)await stopChromiumChild(child,exited,pipe)}finally{srv.server.closeAllConnections();await new Promise(ok=>srv.server.close(ok));await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});}}
 }
 await writeFile(out,JSON.stringify({version:1,browser,scope:'actual signed archive update and offline IndexedDB restore',cases},null,2));console.log(JSON.stringify(cases.map(x=>({mode:x.mode,name:x.name,requests:x.dataRequests,bytes:x.bytes}))));

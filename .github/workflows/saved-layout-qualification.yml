@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: c40322c542a0588831f4f6ac856f791efe52ddfb
+          ref: cb7d35016ec082654118e2e6935f0355a81718b7
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -194,7 +194,7 @@ jobs:
       - name: AB5 actual Content Player Update Previous and packed browser parity
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           node --test scripts/content-addressables/ab5-build.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -211,6 +211,7 @@ jobs:
           $env:COCOS_FEATURE_TYPESCRIPT = $env:COCOS_SEMANTIC_TYPESCRIPT
           $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
           $env:COCOS_AB5_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab5-editor-preview.json'
+          $env:COCOS_AB8_EDITOR_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab8-native-migration.json'
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib infrastructure::build::export::actual_tests::actual_ab5_archive_queue_and_preview -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib presentation::panels::addressables::tests
@@ -248,6 +249,33 @@ jobs:
           Copy-Item (Join-Path $out 'report.json') (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab7-production.json')
           node scripts/content-addressables/ab7-browser.mjs $out (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab7-browser.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: AB8 actual boot lazy shared DLC migration and same-source benchmark
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          node --test scripts/content-addressables/ab8-migrate.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $env:RUNNER_TEMP 'ab0-loose-archives/clipped'
+          $pin = (Get-FileHash (Join-Path $source 'export-receipt.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $out = Join-Path $env:RUNNER_TEMP 'ab8-full-regression'
+          node scripts/content-addressables/ab8-demo.mjs $source $pin $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab8-browser.mjs $out (Join-Path $out 'browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab6-browser.mjs $out (Join-Path $out 'signed-browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab0-baseline-browser.mjs (Join-Path $out 'loose-source') (Join-Path $out 'loose-browser.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab8-cache-toggle.mjs (Join-Path $env:RUNNER_TEMP 'ab7-production') (Join-Path $out 'cache-toggle.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/content-addressables/ab8-evidence.mjs $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in @('report.json','browser.json','browser.png','signed-browser.json','loose-browser.json','cache-toggle.json','benchmark.json')) {
+            Copy-Item (Join-Path $out $name) (Join-Path $env:GITHUB_WORKSPACE ('layout-evidence/ab8-' + $name))
+          }
+          $migration = Get-Content -Raw layout-evidence/ab8-native-migration.json | ConvertFrom-Json
+          if ($migration.manifest.legacySourceRetained -ne $true -or $migration.manifest.looseFallback -ne $false) { throw 'AB8 native migration evidence missing' }
       - name: AB1 native saved Addressables migration and three-mode planner
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -583,6 +611,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload AB8 migration, full regression and benchmark evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab8-report.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab8-full-regression-windows
+          path: layout-evidence/ab8-*
       - name: Upload AB7 production, transport and memory evidence
         if: ${{ always() && hashFiles('layout-evidence/ab7-production.json') != '' }}
         uses: actions/upload-artifact@v4
