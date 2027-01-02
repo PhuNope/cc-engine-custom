@@ -42,6 +42,8 @@ jobs:
           COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
       - name: FC5 installed feature ABI, signed resource generation and rejection
         run: node --test scripts/feature-clipping/fc5-content.test.mjs
+      - name: AB0 addressable archive contract (shared golden vectors)
+        run: node --test scripts/content-addressables/ab0-contract.test.mjs scripts/content-addressables/ab0-source-audit.test.mjs
       - name: FC8 production packaging matrix, signature and rollback
         run: node --test scripts/feature-clipping/production-package.test.mjs
       - name: FC7 target coverage matrix fails closed

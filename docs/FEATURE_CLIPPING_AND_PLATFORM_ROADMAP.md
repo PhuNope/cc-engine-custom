@@ -85,3 +85,6 @@ Managed WebGL2 fixture gate: exact FC2 source review, actual ccbuild ESM and str
 
 ## FC8 — local production package
 [FC8 implementation](FC8_PRODUCTION_PACKAGING_PLAN.md): local clipped managed WebGL2 Release, Engine-owned SDK/device matrix, pinned receipt/compiler/ABI/capability/policy check, staged readback/rollback, optional offline Ed25519 manifest signature. Native SDK/device/packager and remote deployment remain gated. No tag/release/deploy.
+
+## AB0–AB8 — Addressable .data archive refinement (2027-01-02)
+[Addressable data bundle roadmap](ADDRESSABLE_DATA_BUNDLES_ROADMAP.md) extends FC4 physical resource closure, FC5 signed data compatibility, FC6 size/budget and FC8 production receipts with real content-packed archives and a generation-bound runtime loader. Pack mode must not alter logical bundle/asset identity or admit clipped features; measure actual bytes/requests, verify staged inventory, retain last good output. No new feature switch in this plan; native/device qualification separate.
