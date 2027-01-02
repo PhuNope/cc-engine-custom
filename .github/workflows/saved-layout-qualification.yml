@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: ae4eb32d26257bffd6e9e705b048b00db7551f32
+          ref: 6c29fa121144a0591b05b5fce97692dff0d082cf
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -114,6 +114,22 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::discovery::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf1_saved_bundle_scan -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF2 actual split planner, source ABI and native saved Addressables route
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_BF0_CCBUILD = Join-Path $env:GITHUB_WORKSPACE 'node_modules/@cocos/ccbuild'
+          node --test scripts/bundle-feature-stripping/bf2-split.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/bundle-feature-stripping/bf2-fixture.mjs (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf2')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF2_REPORT = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf2/custom/report.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::split::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf2_saved_split_plan -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -645,6 +661,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF2 split source plan evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf2/custom/report.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf2-bundle-split-plan-windows
+          path: layout-evidence/bf2/**/report.json
       - name: Upload BF1 saved bundle discovery evidence
         if: ${{ always() && hashFiles('layout-evidence/bf1/custom/report.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

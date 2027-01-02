@@ -35,6 +35,11 @@ jobs:
         run: node --test scripts/bundle-feature-stripping/bf1-discovery.test.mjs
         env:
           COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
+      - name: BF2 split source planner, ownership DAG and exact ABI
+        run: node --test scripts/bundle-feature-stripping/bf2-split.test.mjs
+        env:
+          COCOS_FEATURE_TYPESCRIPT: ${{ github.workspace }}/.ev1-host/node_modules/typescript
+          COCOS_BF0_CCBUILD: ${{ github.workspace }}/.bf0-host/node_modules/@cocos/ccbuild
       - name: FC1 full semantic project inventory and read-only CLI
         run: node --test scripts/feature-clipping/project-feature-plan.test.cjs scripts/feature-clipping/full-project-discovery.test.cjs
         env:

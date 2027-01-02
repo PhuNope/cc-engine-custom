@@ -10,6 +10,9 @@ import semantic from './full-project-semantic.cjs';
 const {fullProject}=full;
 import profiles from './feature-profiles.cjs';
 import {discover as discoverBundles,parseRequest as parseBundleRequest} from '../bundle-feature-stripping/bf1-discovery.mjs';
+import {inventory as inventoryEngine} from '../bundle-feature-stripping/bf0-inventory.mjs';
+import {planSplit} from '../bundle-feature-stripping/bf2-split.mjs';
+import {fileURLToPath} from 'node:url';
 import {planResources} from './resource-plan.mjs';
 const {profileCatalog,normalizeProfile,evaluateProfile}=profiles;
 const require=createRequire(import.meta.url);
@@ -19,7 +22,8 @@ if(args[0]==='--catalog'){
  if(args.length!==1)throw Error('Usage: node plan-project-cli.mjs --catalog');
  process.stdout.write(JSON.stringify(profileCatalog())+'\n');process.exit(0);
 }
-const bundleMode=args[0]==='--bundle-features';
+const splitMode=args[0]==='--bundle-split';
+const bundleMode=args[0]==='--bundle-features'||splitMode;
 const resourceMode=args[0]==='--resources';
 const profileMode=args[0]==='--profile'||resourceMode;
 const requestMode=profileMode||bundleMode;
@@ -143,7 +147,8 @@ async function capture(){
  return {files,excluded,directories,target};
 }
 const snapshot=await capture();
-const report=bundleMode?discoverBundles(snapshot,bundleRequest,ts):fullProject(snapshot,ts);
+let report=bundleMode?discoverBundles(snapshot,bundleRequest,ts):fullProject(snapshot,ts);
+if(splitMode){const engineRoot=fileURLToPath(new URL('../../',import.meta.url));const graph=await inventoryEngine(engineRoot,{typescriptRoot:resolve(compiler)});report=planSplit(report,graph.full,engineRoot);}
 // Detect a modified directory inventory, preserve policy or asset byte before
 // releasing the report. No writes, no publication/authorization.
 const second=await capture();
