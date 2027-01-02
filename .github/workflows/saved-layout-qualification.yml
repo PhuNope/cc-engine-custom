@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 154ff30dbb555eaa9064b1b7332642e3b8c3fd0a
+          ref: 36798a36458545d4705dfa2b568e7bfebbe8a4bf
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -175,6 +175,28 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::addressable_admission::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf5_sealed_binding_route -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF6 saved Engine Features policy, actual packed Build and Preview
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_SEMANTIC_NODE = $env:COCOS_MANAGED_GAME_NODE
+          $env:COCOS_SEMANTIC_TYPESCRIPT = $env:COCOS_FEATURE_TYPESCRIPT
+          $env:COCOS_FEATURE_PLAN_TOOL = Join-Path $env:GITHUB_WORKSPACE 'scripts/feature-clipping/plan-project-cli.mjs'
+          $env:COCOS_BF4_BF3 = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf3/compiled'
+          $env:COCOS_BF6_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf6'
+          $env:COCOS_BF6_STATIC_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf6-static'
+          node --test --test-concurrency=1 scripts/bundle-feature-stripping/bf6-policy.test.mjs scripts/bundle-feature-stripping/bf6-actual.test.mjs scripts/bundle-feature-stripping/bf6-static.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF6_EDITOR_OUTPUT = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf6-editor'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::content_addressables::planner::bf6_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib actual_bf6_saved_default_queue -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pin = (Get-Content (Join-Path $env:COCOS_BF6_EDITOR_OUTPUT 'report-pin.txt') -Raw).Trim()
+          node scripts/bundle-feature-stripping/bf6-browser.mjs (Join-Path $env:COCOS_BF6_EDITOR_OUTPUT 'player') $pin $env:COCOS_BF6_EDITOR_OUTPUT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -706,6 +728,15 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF6 saved Build Player and Preview evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf6/evidence/bf6-browser.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf6-saved-engine-features-player-windows
+          path: |
+            layout-evidence/bf6/
+            layout-evidence/bf6-editor/
+            layout-evidence/bf6-static/
       - name: Upload BF5 native Addressables feature admission evidence
         if: ${{ always() && hashFiles('layout-evidence/bf5/qualified/bf5-browser.json') != '' }}
         uses: actions/upload-artifact@v4

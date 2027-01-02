@@ -78,7 +78,7 @@ function declaredEntry(f,ctx){
 function compileFlags(selected,ctx,mode){const overrides={},intrinsics={};let conflicts=[];for(const id of selected){const f=ctx.features.get(id);for(const [name,src,dest] of [['constant',f.overrideConstants,overrides],['intrinsic',f.intrinsicFlags,intrinsics]])for(const [k,v] of Object.entries(src)){if(Object.hasOwn(dest,k)&&!eq(dest[k],v))conflicts.push(name+' '+k+' conflict');dest[k]=v;}}
  return {platform:'HTML5',moduleFormat:'esm',buildMode:mode,flags:{DEBUG:mode==='debug',NATIVE_CODE_BUNDLE_MODE:2},overrides,intrinsics,conflicts:sorted(conflicts)};}
 function candidate(mode,bf1,ctx,registryPin,root){
- const isLazy=mode==='bundle-lazy',selected=mode==='full-engine'?[...expandedFeatures]:mode==='project-clipped'?clippedCompiler(bf1):installedCompiler(bf1);
+ const isLazy=mode==='bundle-lazy',policy=isLazy?bf1.bf6:null,selected=policy?policy.selected:mode==='full-engine'?[...expandedFeatures]:mode==='project-clipped'?clippedCompiler(bf1):installedCompiler(bf1);
  const blockers=[];if(!bf1.discoveryComplete)blockers.push('BF1 Unknown/conflict must be resolved; no fallback');
  for(const f of selected)if(!ctx.features.has(f)||ctx.features.get(f).status==='unsupported')blockers.push('Unsupported compiler feature '+f);
  for(const f of bf1.installedRequired)if(mapping[f]?.status==='unsupported')blockers.push('Unsupported installed logical feature '+f);
@@ -88,7 +88,7 @@ function candidate(mode,bf1,ctx,registryPin,root){
  if(blockers.length)return empty;
  const entries=new Map(selected.map(id=>[id,declaredEntry(ctx.features.get(id),ctx)])),flags=compileFlags(selected,ctx,buildMode);
  if(flags.conflicts.length)return {...empty,blockers:flags.conflicts};
- const bootDemand=new Set(HOST_FEATURES);addAll(bootDemand,scopeCompiler(bf1.startup));
+ const bootDemand=new Set(HOST_FEATURES);addAll(bootDemand,scopeCompiler(bf1.startup));if(policy)addAll(bootDemand,policy.forceBoot);
  // Unattributed and explicit installed preserves stay resident rather than
  // inventing an unscoped lazy trigger. Constants/intrinsic flags also remain boot.
  for(const f of bf1.unscopedCompilerDemand)addAll(bootDemand,f.units);
@@ -107,7 +107,7 @@ function candidate(mode,bf1,ctx,registryPin,root){
  const byId=new Map(chunks.map(c=>[c.id,c]));
  const featureOwners=selected.map(id=>{const chunkId=p.owners.get(id),f=ctx.features.get(id);return{id,chunkId,units:entries.get(id).units,entrySources:entries.get(id).roots,placement:chunkId==='boot'?'resident':'deferred-candidate',reason:!isLazy?'static mode':bootDemand.has(id)?'startup/resident/constant/installed-preserve demand':chunkId==='boot'?'coalesced shared entry or static core closure':'candidate with source/init boundaries; BF3/BF4 required',blockers:f.blockers};});
  const requests=[bf1.startup,...bf1.bundles].map(b=>{
-  const requestedFeatures=(b.id==='startup'?sorted([...HOST_FEATURES,...scopeCompiler(b)]):scopeCompiler(b)).filter(x=>entries.has(x)),ids=new Set(['boot']);
+  const requestedFeatures=(policy?policy.scopes.find(s=>s.id===b.id).requested:b.id==='startup'?sorted([...HOST_FEATURES,...scopeCompiler(b)]):scopeCompiler(b)).filter(x=>entries.has(x)),ids=new Set(['boot']);
   function visit(id){if(ids.has(id))return;ids.add(id);for(const d of byId.get(id).dependencies)visit(d)}
   for(const f of requestedFeatures){visit(p.owners.get(f));for(const c of chunks)if(c.requestedBy.includes(f))visit(c.id);}
   return {id:b.id,requestedFeatures,chunks:p.order.filter(id=>ids.has(id)),sourceBytes:p.order.filter(id=>ids.has(id)).reduce((n,id)=>n+byId.get(id).sourceBytes,0)};
@@ -120,7 +120,7 @@ export function planSplit(bf1,full,root){
  const {fingerprint,...body}=bf1;check(hex(fingerprint)&&digest(body)===fingerprint&&bf1.version===1&&bf1.target==='web-webgl2'&&bf1.stripAllowed===false&&bf1.buildQualified===false&&bf1.lazyEnabled===false,'invalid BF1 input');
  const ctx=bindGraph(full,root,bf1),reg=registry(root,ctx.graph),modes=modeIds.map(mode=>candidate(mode,bf1,ctx,reg,root));
  const value={version:1,status:modes.some(m=>m.status==='blocked')?'review-required':'split-source-advisory',target:'web-webgl2',buildQualified:false,lazyEnabled:false,stripAllowed:false,
-  pins:{...bf1.pins,bf1Fingerprint:bf1.fingerprint},profile:bf1.profile,registry:reg,unknownCount:bf1.unknownCount,conflictCount:bf1.conflictCount,
+  pins:{...bf1.pins,bf1Fingerprint:bf1.fingerprint},profile:bf1.profile,...(bf1.bf6?{bf6:bf1.bf6}:{}),registry:reg,unknownCount:bf1.unknownCount,conflictCount:bf1.conflictCount,
   modes,limitations:['Full Engine is the existing managed WebGL2 FC6 baseline, not every native/unsupported compiler feature.','Source bytes are exact normalized LF unique Engine source bytes, not compiled/gzip/transfer size. Compiled startup and total bytes are null until BF3.','Paths and hashes identify source plans only. No executable manifest, registry artifacts, declaration ABI or lazy admission exists before BF3/BF4.','Opt-in preview only. No saved policy edits before BF6 and existing AB8 Build unchanged.']};
  const r={...value,fingerprint:digest(value)};validatePlan(r);check(Buffer.byteLength(canonical(r))<=8*1024*1024,'report quota');return r;
 }

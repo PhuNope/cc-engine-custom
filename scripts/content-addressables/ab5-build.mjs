@@ -10,6 +10,7 @@ import {stagePlayer,verifyPlayer,servePlayer} from './ab4-player.mjs';
 import {plan} from './ab1-planner.mjs';
 import {parseCanonical,LIMITS} from './ab0-contract.mjs';
 import {hash,canonical,check,cancel} from './ab2-archive.mjs';
+import {prepareBF6} from '../bundle-feature-stripping/bf6-stage.mjs';
 import {sourceQualification,measurePacked,validateMeasurement,WEB_DEFAULT} from './ab7-qualification.mjs';
 const SHA=/^[a-f0-9]{64}$/;
 const sha=s=>typeof s==='string'&&SHA.test(s);
@@ -30,11 +31,12 @@ function compareArchives(before,after){
 export async function verifyBuild(root,expected,{signal}={}){
  cancel(signal);check(isAbsolute(root)&&sha(expected),'AB5 independent report pin required');const st=await lstat(root);check(st.isDirectory()&&!st.isSymbolicLink(),'AB5 output must be plain');
  const bytes=await rawReport(root);check(hash(bytes)===expected,'AB5 report pin mismatch');const r=parseCanonical(bytes);
- check(shape(r,'version,status,kind,action,presetId,profileId,packageId,generation,packingMode,sourceReceiptSha256,sourceFingerprint,configFingerprint,planFingerprint,archiveReceiptSha256,playerReceiptSha256,playerBytes,archives,summary,previous,delta'+(Object.hasOwn(r,'qualification')?',qualification':''))&&r.version===1&&r.status==='local-archive-build-candidate'&&['content','player'].includes(r.kind)&&['content','player','update-previous'].includes(r.action)&&(r.action==='content'?r.kind==='content':r.kind==='player')&&slug(r.presetId)&&slug(r.profileId)&&slug(r.packageId)&&Number.isSafeInteger(r.generation)&&r.generation>0&&[r.sourceReceiptSha256,r.sourceFingerprint,r.configFingerprint,r.planFingerprint,r.archiveReceiptSha256].every(sha),'AB5 report schema');
+ check(shape(r,'version,status,kind,action,presetId,profileId,packageId,generation,packingMode,sourceReceiptSha256,sourceFingerprint,configFingerprint,planFingerprint,archiveReceiptSha256,playerReceiptSha256,playerBytes,archives,summary,previous,delta'+(Object.hasOwn(r,'qualification')?',qualification':'')+(Object.hasOwn(r,'bf6')?',bf6':''))&&r.version===1&&r.status==='local-archive-build-candidate'&&['content','player'].includes(r.kind)&&['content','player','update-previous'].includes(r.action)&&(r.action==='content'?r.kind==='content':r.kind==='player')&&slug(r.presetId)&&slug(r.profileId)&&slug(r.packageId)&&Number.isSafeInteger(r.generation)&&r.generation>0&&[r.sourceReceiptSha256,r.sourceFingerprint,r.configFingerprint,r.planFingerprint,r.archiveReceiptSha256].every(sha),'AB5 report schema');
  check(same((await readdir(root)).sort(),['ab5-report.json',r.kind==='content'?'content':'game'].sort()),'AB5 unexpected or missing output');
  let player=null;
  if(r.kind==='player'){check(sha(r.playerReceiptSha256),'AB5 player pin');const v=await verifyPlayer(join(root,'game'),r.playerReceiptSha256);player=v;check(v.receipt.archiveReceiptSha256===r.archiveReceiptSha256&&v.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&r.playerBytes===v.receipt.totalBytes,'AB5 player/source pin');}
  else check(r.playerReceiptSha256===null&&r.playerBytes===null,'AB5 content cannot claim a player');
+ if(r.bf6){check(r.bf6.version===1&&r.bf6.playerBuildQualified===false&&r.bf6.remoteExecutableAllowed===false&&[r.bf6.policySha256,r.bf6.savedRevision,r.bf6.bf2Fingerprint].every(sha),'BF6 report scope');if(player)check(same(JSON.parse(player.files.get('config.json')).bf6,r.bf6),'BF6 player/report mismatch');else check(r.bf6.status==='saved-engine-features-content','BF6 content report');}else if(player)check(!JSON.parse(player.files.get('config.json')).bf6,'BF6 missing output report');
  const content=r.kind==='content'?join(root,'content'):join(root,'game','content');
  const p=await verifyPackage(content,r.archiveReceiptSha256,{signal});
  check(p.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&p.catalog.packageId===r.packageId&&p.catalog.generation===r.generation&&p.catalog.packingMode===r.packingMode&&p.receipt.sourceFingerprint===r.sourceFingerprint&&p.receipt.planFingerprint===r.planFingerprint,'AB5 archive identity');
@@ -47,11 +49,12 @@ export async function verifyBuild(root,expected,{signal}={}){
  if(r.qualification)validateMeasurement(r.qualification,await measurePacked(root,r,r.qualification.source,player,r.qualification));
  return {report:r,reportSha256:expected,content};
 }
-export async function stageBuild({source,sourcePin,requestPath,output,action,previousRoot=null,previousPin=null},{signal}={}){
+export async function stageBuild({source,sourcePin,requestPath,output,action,previousRoot=null,previousPin=null,bf6Context=null},{signal}={}){
  cancel(signal);check([source,requestPath,output].every(isAbsolute)&&sha(sourcePin)&&['content','player','update-previous'].includes(action),'AB5 explicit inputs');
  const out=await realpath(output),input=await realpath(source);check(outside(out,input)&&outside(input,out),'AB5 output overlaps input');
  check((await lstat(output)).isDirectory()&&!(await lstat(output)).isSymbolicLink()&&(await readdir(output)).length===0,'AB5 requires empty owned stage');
  const requestBytes=await plain(requestPath,LIMITS.index),request=parseCanonical(requestBytes),advisory=plan(request),p=request.config.profiles.find(p=>p.id===request.profileId);
+ check(!!p.engineFeatures===!!bf6Context,'BF6 saved policy requires exact project/revision, no legacy fallback');
  check(!p.policies.some(x=>x.scope==='remote'),'AB5 remote delivery/update belongs to AB6');
  const sealed=await loadExport(source,sourcePin),presetId=sealed.receipt.preset.id;
  check(slug(presetId),'AB5 local managed export required');
@@ -65,14 +68,18 @@ export async function stageBuild({source,sourcePin,requestPath,output,action,pre
  }else check(previousRoot===null&&previousPin===null,'AB5 unexpected previous input');
  const packPath=join(out,kind==='content'?'content':'intermediate-archive');
  const archived=await buildArchivedExport(source,sourcePin,request,packPath,{signal});
- let playerPin=null,playerBytes=null;
+ let playerPin=null,playerBytes=null,bf6=null,prepared=null;
+ if(p.engineFeatures)prepared=await prepareBF6({...bf6Context,request,presetId,out,action,archive:packPath,archivePin:archived.receiptSha256});
  if(kind==='player'){
-  const built=await stagePlayer(source,sourcePin,packPath,archived.receiptSha256,join(out,'game'),{signal,persistData:p.web?.persistData??true});playerPin=built.pin;playerBytes=built.receipt.totalBytes;
+  const built=await stagePlayer(source,sourcePin,packPath,archived.receiptSha256,join(out,'game'),{signal,persistData:p.web?.persistData??true,bf6:prepared?.args??null});playerPin=built.pin;playerBytes=built.receipt.totalBytes;
+  if(prepared){prepared.recheck();bf6=JSON.parse(await readFile(join(out,'game','config.json'))).bf6;}
   await rm(packPath,{recursive:true}); // owned detached intermediate only
  }
+ if(prepared){if(kind==='content')bf6=prepared.summary;await prepared.cleanup();}
  if(previous)delta=compareArchives(previous,{archives:archived.pins.archives});
- const r={version:1,status:'local-archive-build-candidate',kind,action,presetId,profileId:p.id,packageId:p.packageId,generation:p.generation,packingMode:p.packingMode,sourceReceiptSha256:sourcePin,sourceFingerprint:request.sourceFingerprint,configFingerprint:advisory.configFingerprint,planFingerprint:advisory.fingerprint,archiveReceiptSha256:archived.receiptSha256,playerReceiptSha256:playerPin,playerBytes,archives:sorted(archived.pins.archives),summary:archived.summary,previous,delta};
- r.qualification=await measurePacked(out,r,sourceQualification(sealed,p.web??WEB_DEFAULT),kind==='player'?await verifyPlayer(join(out,'game'),playerPin):null);
+ const r={version:1,status:'local-archive-build-candidate',kind,action,presetId,profileId:p.id,packageId:p.packageId,generation:p.generation,packingMode:p.packingMode,sourceReceiptSha256:sourcePin,sourceFingerprint:request.sourceFingerprint,configFingerprint:advisory.configFingerprint,planFingerprint:advisory.fingerprint,archiveReceiptSha256:archived.receiptSha256,playerReceiptSha256:playerPin,playerBytes,archives:sorted(archived.pins.archives),summary:archived.summary,previous,delta,...(bf6?{bf6}:{})};
+ const qualificationSource=sourceQualification(sealed,p.web??WEB_DEFAULT);if(bf6){qualificationSource.fc8=null;qualificationSource.fc8BlockedReason='BF6 revised installed executable; BF8 production/device qualification separate';}
+ r.qualification=await measurePacked(out,r,qualificationSource,kind==='player'?await verifyPlayer(join(out,'game'),playerPin):null);
  // Do not trust original request file after the builder starts.
  cancel(signal);check((await plain(requestPath,LIMITS.index)).equals(requestBytes),'AB5 request changed');await loadExport(source,sourcePin);
  if(old)await verifyBuild(previousRoot,previousPin,{signal});
@@ -87,9 +94,10 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const ctl=new AbortController();for(const e of ['SIGINT','SIGTERM'])process.on(e,()=>ctl.abort());
  try{
   const [verb,...args]=process.argv.slice(2);
-  if(verb==='stage'&&(args.length===5||args.length===7)){
-   const [source,sourcePin,requestPath,output,action,previousRoot=null,previousPin=null]=args;
-   const r=await stageBuild({source,sourcePin,requestPath,output,action,previousRoot,previousPin},{signal:ctl.signal});process.stdout.write(canonical(r)+'\n');
+  if(verb==='stage'){
+   const marker=args.indexOf('--bf6');let bf6Context=null;if(marker!==-1){check(args.length===marker+4,'BF6 exact context args');const [project,typescript,savedRevision]=args.splice(marker+1,3);args.pop();bf6Context={project,typescript,savedRevision};}
+   check(args.length===5||args.length===7,'AB5 stage arguments');const [source,sourcePin,requestPath,output,action,previousRoot=null,previousPin=null]=args;
+   const r=await stageBuild({source,sourcePin,requestPath,output,action,previousRoot,previousPin,bf6Context},{signal:ctl.signal});process.stdout.write(canonical(r)+'\n');
   }else if(verb==='verify'&&args.length===2){const v=await verifyBuild(...args,{signal:ctl.signal});console.log(canonical({report:v.report,reportSha256:v.reportSha256}).toString());}
   else if(['serve','preview'].includes(verb)&&args.length===2){
    const {server,url}=await serveBuild(...args);console.log('AB5 verified packed player '+url+' (Ctrl+C to stop)');

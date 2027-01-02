@@ -8,14 +8,15 @@ import {loadExport} from '../managed-game/export-server.mjs';
 import {classify} from './ab0-source-audit.mjs';
 import {packageSnapshot} from './ab3-serve.mjs';
 import {hash,canonical,check,cancel} from './ab2-archive.mjs';
+import {applyBF6,verifyBF6Player} from '../bundle-feature-stripping/bf6-player.mjs';
 import {parseCanonical,LIMITS} from './ab0-contract.mjs';
 const modules=['ab0-wire.mjs','ab3-cache.mjs','ab3-metadata.mjs','ab3-provider.mjs','ab4-native-table.mjs','ab4-resource-package.mjs','ab6-contract.mjs','ab6-journal.mjs','ab6-session.mjs'];
 const htmlTypes={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',json:'application/json',wasm:'application/wasm'};
-const safe=p=>typeof p==='string'&&p.length<=240&&p.split('/').every(x=>/^[a-z0-9][a-z0-9._-]*$/.test(x)&&!x.endsWith('.')&&!/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/.test(x));
+const safe=p=>typeof p==='string'&&p.length<=240&&p.split('/').every(x=>(p.startsWith('engine/modules/')?/^[A-Za-z0-9][A-Za-z0-9._-]*$/:/^[a-z0-9][a-z0-9._-]*$/).test(x)&&!x.endsWith('.')&&!/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/.test(x));
 const sum=rows=>rows.reduce((n,r)=>n+r.bytes,0);
-const permitted=p=>p.startsWith('content/')&&(p.endsWith('.data')||['content/ab2-receipt.json','content/catalog.json','content/pins.json'].includes(p))||['config.json','index.html'].includes(p)||classify(p)==='executable-runtime'||classify(p)==='runtime-binary';
+const permitted=p=>p.startsWith('content/')&&(p.endsWith('.data')||['content/ab2-receipt.json','content/catalog.json','content/pins.json'].includes(p))||['config.json','index.html','bf4-admission.json','bf5-binding.json','bf6-graphics.json'].includes(p)||classify(p)==='executable-runtime'||classify(p)==='runtime-binary';
 async function readPlain(path,max){const st=await lstat(path);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=max,'AB4 invalid file');const bytes=await readFile(path);check(bytes.length===st.size,'AB4 file changed');return bytes;}
-export async function makePlayer(source,sourcePin,packageRoot,packagePin,{persistData=true}={}){
+export async function makePlayer(source,sourcePin,packageRoot,packagePin,{persistData=true,bf6=null}={}){
     check(typeof persistData==='boolean','AB7 invalid persistent cache choice');
     check(/^[a-f0-9]{64}$/.test(sourcePin)&&/^[a-f0-9]{64}$/.test(packagePin),'AB4 exact source and package pins required');
     const sealed=await loadExport(source,sourcePin),snapshot=await packageSnapshot(packageRoot,packagePin);
@@ -46,8 +47,9 @@ export async function makePlayer(source,sourcePin,packageRoot,packagePin,{persis
     if(files.has('camera-pipeline.mjs'))files.set('camera-pipeline.mjs',await readFile(new URL('../managed-game/crp-builtin/camera-pipeline.mjs',import.meta.url)));
     for(const name of modules)files.set(name,await readFile(new URL(name,import.meta.url)));
     for(const [p,b] of snapshot.files)files.set('content/'+p,b);
+    if(bf6){await applyBF6(files,cfg,bf6);files.set('config.json',canonical(cfg));}
     const inventory=[...files].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,b])=>({path,bytes:b.length,sha256:hash(b)}));
-    check(inventory.every(r=>safe(r.path)&&permitted(r.path))&&sum(inventory)<=LIMITS.file+64*1024*1024,'AB4 player inventory');
+    check(new Set(inventory.map(r=>r.path.toLowerCase())).size===inventory.length&&inventory.every(r=>safe(r.path)&&permitted(r.path))&&sum(inventory)<=LIMITS.file+64*1024*1024,'AB4 player inventory');
     const r={version:1,status:'archived-webgl2-player-candidate',sourceReceiptSha256:sourcePin,archiveReceiptSha256:packagePin,packageId:catalog.packageId,generation:catalog.generation,packingMode:catalog.packingMode,engineSha256:hash(files.get(cfg.entry.slice(1))),files:inventory,totalBytes:sum(inventory)};
     const raw=canonical(r);return {files,receipt:r,raw,pin:hash(raw)};
 }
@@ -56,20 +58,21 @@ export async function verifyPlayer(root,expectedPin){
     const st=await lstat(root);check(st.isDirectory()&&!st.isSymbolicLink(),'AB4 player root');
     const raw=await readPlain(join(root,'ab4-player.json'),LIMITS.index);check(hash(raw)===expectedPin,'AB4 player receipt pin');
     const r=parseCanonical(raw);check(r.version===1&&r.status==='archived-webgl2-player-candidate'&&Array.isArray(r.files)&&r.files.length<=8192&&/^[a-f0-9]{64}$/.test(r.archiveReceiptSha256),'AB4 player receipt');
-    const files=new Map();let last='',total=0;
-    for(const f of r.files){check(safe(f.path)&&permitted(f.path)&&f.path>last&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&f.bytes<=LIMITS.file,'AB4 file record');last=f.path;total+=f.bytes;check(total<=LIMITS.file+64*1024*1024,'AB4 total budget');
+    const files=new Map();let last='',total=0;const folded=new Set();
+    for(const f of r.files){check(safe(f.path)&&permitted(f.path)&&!folded.has(f.path.toLowerCase())&&f.path>last&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&f.bytes<=LIMITS.file,'AB4 file record');folded.add(f.path.toLowerCase());last=f.path;total+=f.bytes;check(total<=LIMITS.file+64*1024*1024,'AB4 total budget');
         let parent=root;for(const seg of f.path.split('/').slice(0,-1)){parent=join(parent,seg);const dir=await lstat(parent);check(dir.isDirectory()&&!dir.isSymbolicLink(),'AB4 linked directory');}
         const b=await readPlain(join(root,f.path),f.bytes);check(b.length===f.bytes&&hash(b)===f.sha256,'AB4 player file changed '+f.path);files.set(f.path,b);}
     const names=[];let visits=0;async function walk(dir,prefix='',depth=0){check(depth<=16,'AB4 inventory depth');for(const e of await readdir(dir,{withFileTypes:true})){check(++visits<=16384,'AB4 inventory quota');const p=prefix+e.name;check(safe(p)&&!e.isSymbolicLink(),'AB4 invalid inventory');if(e.isDirectory())await walk(join(dir,e.name),p+'/',depth+1);else{check(e.isFile(),'AB4 invalid file');names.push(p);}}}
     await walk(root);check(total===r.totalBytes&&names.length===files.size+1&&names.every(p=>p==='ab4-player.json'||files.has(p)),'AB4 loose or missing inventory');
     const cfg=JSON.parse(files.get('config.json'));check(cfg.ab4?.version===1&&(cfg.ab4.persistData===undefined||typeof cfg.ab4.persistData==='boolean')&&cfg.ab4.receiptSha256===r.archiveReceiptSha256&&cfg.ab4.packageId===r.packageId&&cfg.ab4.generation===r.generation&&hash(files.get(cfg.entry.slice(1)))===r.engineSha256,'AB4 config/engine pin');
     const p=await packageSnapshot(join(root,'content'),r.archiveReceiptSha256);check(p.verified.receipt.sourceReceiptSha256===r.sourceReceiptSha256&&p.verified.catalog.packageId===r.packageId&&p.verified.catalog.packingMode===r.packingMode&&p.verified.catalog.generation===r.generation,'AB4 archive identity');
+    if(cfg.bf6)verifyBF6Player(files,cfg,r,p.verified.catalog);else check(!files.has('bf4-admission.json')&&!files.has('bf5-binding.json'),'BF6 unexpected admission files');
     // Second verified snapshot must be identical to the first outer receipt.
     for(const [name,b] of p.files)check(files.get('content/'+name)?.equals(b),'AB4 archive changed between checks');
     return {files,receipt:r,pin:expectedPin};
 }
-export async function stagePlayer(source,sourcePin,packageRoot,packagePin,output,{signal,persistData=true}={}){
-    cancel(signal);check([source,packageRoot,output].every(isAbsolute),'AB4 absolute paths required');const p=await makePlayer(source,sourcePin,packageRoot,packagePin,{persistData});
+export async function stagePlayer(source,sourcePin,packageRoot,packagePin,output,{signal,persistData=true,bf6=null}={}){
+    cancel(signal);check([source,packageRoot,output].every(isAbsolute),'AB4 absolute paths required');const p=await makePlayer(source,sourcePin,packageRoot,packagePin,{persistData,bf6});
     const parentRequested=dirname(output),st=await lstat(parentRequested);check(st.isDirectory()&&!st.isSymbolicLink(),'AB4 output parent');const parent=resolve(await realpath(parentRequested)),dest=join(parent,basename(output));
     check(safe(basename(output)),'AB4 safe output name');
     for(const input of [source,packageRoot]){const inp=await realpath(input),r=relative(inp,dest),q=relative(dest,inp);check(r.startsWith('..'+sep)||r==='..'||isAbsolute(r),'AB4 output overlaps source');check(q.startsWith('..'+sep)||q==='..'||isAbsolute(q),'AB4 output overlaps source');}

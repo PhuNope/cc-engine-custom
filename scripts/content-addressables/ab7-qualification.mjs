@@ -39,7 +39,7 @@ export async function measurePacked(root,report,source,player=null,saved=null){
  check((report.kind==='player')===!!player,'AB7 player inventory');
  if(player){
   const cfg=JSON.parse(files.get('config.json'));check((cfg.ab4.persistData??true)===web.persistData,'AB7 config Web policy mismatch');
-  check(cfg.ab6?.abi===p.catalog.abi,'AB7 installed feature ABI mismatch');
+  check((cfg.bf6?cfg.bf6.archiveAbi:cfg.ab6?.abi)===p.catalog.abi,'AB7 installed feature ABI mismatch');
   if(source.fc8)check(source.fc8.engineSha256===player.receipt.engineSha256&&source.fc8.executableUpdate===false,'AB7 FC8 engine mismatch');
   files.set('ab4-player.json',await readFile(join(root,'game','ab4-player.json')));
  }
