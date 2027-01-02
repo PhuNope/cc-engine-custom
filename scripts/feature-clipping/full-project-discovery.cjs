@@ -91,7 +91,7 @@ function fullProject(snapshot,ts){
  }
 
  for(const r of base.references)if(r.source==='settings/project.json'&&r.target&&(/^(game_start_scene|export_presets:)/.test(r.location)))root(r.target,'saved-scene',r.source);
- for(const r of base.references)if(r.source==='settings/asset-bundles.json'&&r.target)root(r.target,'declared-bundle',r.source);
+ for(const r of base.references)if(r.source==='settings/asset-bundles.json'&&r.target)root(r.target,r.location.startsWith('addressable:')?'addressable-entry':'declared-bundle',r.source);
  if(!roots.some(r=>r.kind==='saved-scene'||r.kind==='additive-content')){
   const scenes=[...files.keys()].filter(p=>p.startsWith('assets/')&&/\.(scene|fire)$/i.test(p));for(const p of scenes)root(p,'all-saved-scenes','settings/project.json');
  }

@@ -98,3 +98,16 @@ test('FC5 local future package declaration preserves explicit roots and feature 
  assert.equal(p.rows.find(r=>r.path==='assets/drop.chunk').decision,'prune');
  const r=p.rows.find(r=>r.path==='assets/live.fnt');assert.ok(r.dependencies.includes(uuid('assets/live-page.png')));
 });
+
+test('AB1 versioned bundle settings preserve an explicit addressable even without selected pack',()=>{
+ const rows=files(),b=JSON.parse(rows.find(([p])=>p==='settings/asset-bundles.json')[1]);
+ const meta=require('../content-addressables/ab1-config.cjs').defaults();
+ meta.entries.push({uuid:uuid('assets/unneeded.png'),kind:'texture',address:'ui/unused',labels:['ui']});
+ rows.find(([p])=>p==='settings/asset-bundles.json')[1]=JSON.stringify({...b,version:2,addressables:meta});
+ const f=fixture(rows),p=f.plan(),kept=p.rows.find(r=>r.path==='assets/unneeded.png');
+ assert.equal(kept.decision,'keep');assert.equal(kept.reason.kind,'addressable-entry');
+ assert.equal(p.rows.find(r=>r.path==='assets/drop.chunk').decision,'prune');
+ meta.entries[0].uuid='00000000-0000-4000-8000-000000000099';
+ rows.find(([p])=>p==='settings/asset-bundles.json')[1]=JSON.stringify({...b,version:2,addressables:meta});
+ assert.throws(()=>fixture(rows),/missing|openFindings|reference|Expected values/i);
+});

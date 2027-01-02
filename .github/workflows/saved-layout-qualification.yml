@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: b3f9bc8671efec84fc1ccf8117f8e5ab0237b583
+          ref: 10cf5198d431f1168ceaa25e6e051ff08e2fbe75
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -143,6 +143,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $m = Get-Content -Raw layout-evidence/fc8-production-package.json | ConvertFrom-Json
           if ($m.status -ne 'local-production-candidate' -or $m.qualification.device -ne 'not-qualified' -or $m.qualification.deployment -ne 'not-authorized') { throw 'FC8 native package evidence missing or invalid' }
+      - name: AB1 native saved Addressables migration and three-mode planner
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          node --test scripts/content-addressables/ab1-planner.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash scripts/content-addressables/fixtures/ab1-golden.json -Algorithm SHA256).Hash -ne (Get-FileHash .game-editor/tests/fixtures/ab1/ab1-golden.json -Algorithm SHA256).Hash) { throw 'AB1 shared golden fixture drift' }
+          $env:COCOS_AB1_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/ab1-layout-plans.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles ab1_v1_migration_backup_collect_uuid_move_and_stale_conflict -- --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_ab1_saved_planner_three_modes -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: AB0 real prior loose V2 boot requests and shared Rust contract
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
         shell: pwsh
@@ -434,6 +447,12 @@ jobs:
             layout-evidence/fc5-worker.json
             layout-evidence/fc5-installed-editor.json
           if-no-files-found: ignore
+      - name: Upload AB1 saved layout plan evidence
+        if: ${{ always() && hashFiles('layout-evidence/ab1-layout-plans.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ab1-layout-plans-windows
+          path: layout-evidence/ab1-layout-plans.json
       - name: Upload AB0 prior loose baseline evidence
         if: ${{ always() && hashFiles('layout-evidence/ab0-loose-baseline.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

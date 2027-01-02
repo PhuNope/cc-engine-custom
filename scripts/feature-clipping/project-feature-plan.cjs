@@ -258,8 +258,13 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
  const bundlePath='settings/asset-bundles.json';
  if(byPath.has(bundlePath)){
   try{
-   const v=read(bundlePath);if(v.version!==1||!Array.isArray(v.bundles)||v.bundles.length>64||!Array.isArray(v.main_dependencies))throw Error('Invalid bundle config');
+   const v=read(bundlePath);if(![1,2].includes(v.version)||!Array.isArray(v.bundles)||v.bundles.length>64||!Array.isArray(v.main_dependencies))throw Error('Invalid bundle config');
    const names=new Set(['main']);for(const b of v.bundles){if(!object(b)||typeof b.id!=='string'||names.has(b.id)||!Array.isArray(b.dependencies))throw Error('Invalid bundle row');names.add(b.id);ref(b.root?.uuid,bundlePath,'bundle:'+b.id);}
+   if(v.version===2){
+    if(Object.keys(v).sort().join(',')!=='addressables,bundles,main_dependencies,version')throw Error('Invalid AB1 bundle settings shape');
+    require('../content-addressables/ab1-config.cjs').validateConfig(v.addressables,names);
+    for(const entry of v.addressables.entries)if(entry.address!==null||entry.labels.length)ref(entry.uuid,bundlePath,'addressable:'+entry.uuid);
+   }
    const graph=new Map([{id:'main',dependencies:v.main_dependencies},...v.bundles].map(b=>[b.id,b.dependencies]));
    for(const [id,deps] of graph){
     if(new Set(deps).size!==deps.length)issue('invalid-bundle-dependency',bundlePath,id,'duplicate dependency');
