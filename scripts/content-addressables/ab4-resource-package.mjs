@@ -18,7 +18,7 @@ export class ContentPackages {
     Unload(id){check(!this.#reserved.has(id),'generation replacement pending');const p=this.Get(id);p.Close();this.#packages.delete(id);}
 }
 export class ResourcePackage {
-    #provider;#description;#bundles;#assets;#addresses;#uuid;#runtime;#bundleRefs=new Map();#assetRefs=new Map();#pending=0;#closed=false;#cc;#mount;#nativeBase;#nativeBusy=Promise.resolve();#heldNative=new Map();#ownedNative=new Set();#oldBase;#leases=new WeakSet();
+    #provider;#description;#bundles;#assets;#addresses;#uuid;#runtime;#bundleRefs=new Map();#assetRefs=new Map();#pending=0;#closed=false;#cc;#mount;#nativeBase;#nativeBusy=Promise.resolve();#heldNative=new Map();#ownedNative=new Set();#oldBase;#leases=new WeakSet();#featureAdmission;
     constructor(provider){
         this.#provider=provider;this.#description=provider.Describe();
         const c=this.#description.catalog;
@@ -28,7 +28,7 @@ export class ResourcePackage {
     }
     Describe(){return structuredClone(this.#description);}
     async CacheStats(){return this.#provider.CacheStats?.()??null;}
-    Stats(){return {closed:this.#closed,pending:this.#pending,bundles:record(this.#bundleRefs),assets:record(this.#assetRefs),nativeAssets:this.#heldNative.size,transport:this.#provider.Stats()};}
+    Stats(){return {closed:this.#closed,pending:this.#pending,bundles:record(this.#bundleRefs),assets:record(this.#assetRefs),nativeAssets:this.#heldNative.size,transport:this.#provider.Stats(),...(this.#featureAdmission?{featureAdmission:this.#featureAdmission.Stats()}:{} )};}
     #open(signal){check(!this.#closed,'package closed');abort(signal);}
     #select(selector){
         check(selector&&Object.keys(selector).length===1,'explicit address, uuid or id selector required');
@@ -44,8 +44,9 @@ export class ResourcePackage {
     }
     async #operation(options,fn){this.#open(options.signal);this.#pending++;try{return await fn();}finally{this.#pending--;}}
     async #preload(ids,options){const archives=unique(ids.map(x=>this.#bundles.get(x).archiveId));await Promise.all(archives.map(a=>this.#provider.PreloadArchive(a,options)));this.#open(options.signal);}
-    async LoadBundle(id,options={}){return this.#operation(options,async()=>{const ids=this.#bundleClosure([id]);await this.#preload(ids,options);return this.#lease(ids,[],Object.freeze({id,bundles:ids.slice()}));});}
-    async Preload(selector,type,options={}){const row=this.#select(selector);check(row.type===type||nativeClass(row)===type,'asset type mismatch');const l=await this.LoadSource(selector,row.type,options);l.Release();}
+    async LoadBundle(id,options={}){return this.#operation(options,async()=>{const ids=this.#bundleClosure([id]);this.#featureAdmission?.Validate(ids);await this.#preload(ids,options);const features=await this.#featureAdmission?.Acquire(ids,options);try{this.#open(options.signal);return this.#lease(ids,[],Object.freeze({id,bundles:Object.freeze(ids.slice())}),()=>features?.Release());}catch(e){features?.Release();throw e;}});}
+    async PreloadFeatures(id,options={}){return this.#operation(options,async()=>{check(this.#featureAdmission,'BF5 feature admission not bound');const ids=this.#bundleClosure([id]);this.#featureAdmission.Validate(ids);const features=await this.#featureAdmission.Acquire(ids,options);try{this.#open(options.signal);return this.#lease(ids,[],features.Value,()=>features.Release());}catch(e){features.Release();throw e;}});}
+    async Preload(selector,type,options={}){const row=this.#select(selector);check(row.type===type||nativeClass(row)===type,'asset type mismatch');const l=await this.LoadSource(selector,row.type,options);try{if(options.preloadFeatures){check(this.#featureAdmission,'BF5 feature admission not bound');const ids=this.#bundleClosure(this.#assetClosure(row).map(a=>a.bundleId));this.#featureAdmission.Validate(ids);const f=await this.#featureAdmission.Acquire(ids,options);f.Release();}}finally{l.Release();}}
     async LoadSource(selector,type,options={}){
         return this.#operation(options,async()=>{const row=this.#select(selector);check(row.type===type,'asset type mismatch');const rows=this.#assetClosure(row),bundles=this.#bundleClosure(rows.map(a=>a.bundleId));
         let bytes;for(const a of rows){const b=await this.#provider.LoadSource(a.id,options);this.#open(options.signal);if(a===row)bytes=b;}
@@ -58,19 +59,20 @@ export class ResourcePackage {
     // The player owns one exact native import scope. Do not reset AssetManager
     // (which would destroy unrelated builtins). Native imports cannot be
     // interpreted from source:scene or source:prefab.
-    BindNative(cc,base){
+    BindNative(cc,base,{featureAdmission}={}){
         this.#open();check(!this.#cc&&cc?.assetManager&&typeof cc.mountVerifiedNativeEventImports==='function'&&typeof cc.validateNativeEventContentTables==='function','native AssetManager ABI unavailable/already bound');
         const u=new URL(base);check(!u.search&&!u.hash&&!u.username&&!u.password&&['http:','https:'].includes(u.protocol),'native scope URL');
-        this.#nativeBase=u.href.replace(/\/$/,'')+'/'+crypto.randomUUID();this.#mount=cc.mountVerifiedNativeEventImports(this.#nativeBase,[]);this.#cc=cc;this.#oldBase=cc.assetManager.generalImportBase;cc.assetManager.generalImportBase=this.#nativeBase;
+        this.#nativeBase=u.href.replace(/\/$/,'')+'/'+crypto.randomUUID();this.#mount=cc.mountVerifiedNativeEventImports(this.#nativeBase,[]);try{featureAdmission?.Attach(this.#description,cc);}catch(e){this.#mount.close();this.#mount=undefined;throw e;}this.#featureAdmission=featureAdmission;this.#cc=cc;this.#oldBase=cc.assetManager.generalImportBase;cc.assetManager.generalImportBase=this.#nativeBase;
     }
     async LoadAsset(selector,type,options={}){
         return this.#operation(options,async()=>{
             const row=this.#select(selector);check(nativeClass(row)&&nativeClass(row)===type,'native asset type mismatch');check(this.#cc,'native AssetManager not bound');
             const rows=this.#assetClosure(row),bundles=this.#bundleClosure(rows.map(a=>a.bundleId));
-            check(rows.every(x=>nativeClass(x)),'native closure contains raw source');
-            const entries=[];let nativeBytes=0;for(const a of rows){const b=await this.#provider.LoadSource(a.id,options);this.#open(options.signal);nativeBytes+=b.byteLength;check(nativeBytes<=64*1024*1024,'native closure byte quota');entries.push([a.uuid,inspectNativeTable(b,a,this.#uuid)]);}
+            check(rows.every(x=>nativeClass(x)),'native closure contains raw source');this.#featureAdmission?.Validate(bundles);
+            const entries=[];let nativeBytes=0;for(const a of rows){const b=await this.#provider.LoadSource(a.id,options);this.#open(options.signal);nativeBytes+=b.byteLength;check(nativeBytes<=64*1024*1024,'native closure byte quota');const inspected=inspectNativeTable(b,a,this.#uuid);this.#featureAdmission?.ValidateTable(a,inspected.table);entries.push([a.uuid,inspected]);}
             // All bytes and classes/managed graph/event references preflight
             // before any native deserialization, publication or lifecycle.
+            const featureLease=await this.#featureAdmission?.Acquire(bundles,options);let published=false;
             const previous=this.#nativeBusy;let unlock;this.#nativeBusy=new Promise(ok=>{unlock=ok;});await previous;
             try{
                 this.#open(options.signal);const cc=this.#cc,am=cc.assetManager;
@@ -106,9 +108,9 @@ export class ResourcePackage {
                     check(ctor&&value instanceof ctor&&value instanceof cc.Asset&&!value.isDefault,'native loader returned wrong type');
                     value.addRef();rootHeld=true;this.#open(options.signal);
                     for(const a of rows){const count=this.#heldNative.get(a.uuid)??0;this.#heldNative.set(a.uuid,count+1);}
-                    return this.#lease(bundles,rows.map(a=>a.id),value,()=>{value.decRef();for(const resource of direct)resource.decRef();for(const a of rows){const n=this.#heldNative.get(a.uuid)-1;if(n)this.#heldNative.set(a.uuid,n);else this.#heldNative.delete(a.uuid);}});
+                    const lease=this.#lease(bundles,rows.map(a=>a.id),value,()=>{try{value.decRef();for(const resource of direct)resource.decRef();for(const a of rows){const n=this.#heldNative.get(a.uuid)-1;if(n)this.#heldNative.set(a.uuid,n);else this.#heldNative.delete(a.uuid);}}finally{featureLease?.Release();}});published=true;return lease;
                 }catch(e){if(rootHeld)value.decRef();for(const resource of direct)resource.decRef();throw e;}
-            }finally{unlock();}
+            }finally{unlock();if(!published)featureLease?.Release();}
         });
     }
     async Instantiate(selector,options={}){

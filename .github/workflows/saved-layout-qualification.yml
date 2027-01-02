@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 6d6f9c11439897e65a74fda93fabc0e32c887b9d
+          ref: 154ff30dbb555eaa9064b1b7332642e3b8c3fd0a
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -160,6 +160,21 @@ jobs:
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::admission::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf4_sealed_route -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF5 actual archived native AssetManager feature admission and leases
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          $env:COCOS_BF4_BF3 = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf3/compiled'
+          $env:COCOS_BF5_EVIDENCE = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf5'
+          node --test scripts/bundle-feature-stripping/bf5-actual.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF5_RECEIPT = Join-Path $env:COCOS_BF5_EVIDENCE 'qualified/binding-per-bundle/bf5-receipt.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::addressable_admission::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf5_sealed_binding_route -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -691,6 +706,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF5 native Addressables feature admission evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf5/qualified/bf5-browser.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bf5-native-addressables-feature-admission-windows
+          path: layout-evidence/bf5/
       - name: Upload BF4 verified runtime and WebGL2 evidence
         if: ${{ always() && hashFiles('layout-evidence/bf4/qualified/bf4-receipt.json') != '' }}
         uses: actions/upload-artifact@v4

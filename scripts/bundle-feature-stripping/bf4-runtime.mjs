@@ -64,15 +64,18 @@ function featureAdapter(id,ns,cc){
  }
 }
 export class RuntimeFeatureRegistry {
- #map;#base;#abi;#options;#files=new Map();#blobs=new Map();#imports=new Map();#bundles=new Map();#ready=new Map();#featureReady=new Set();#queue=Promise.resolve();#boot=null;#inited=false;#poison=false;#closed=false;#stats={requests:0,retries:0,fileWaiters:0,imports:0,initialized:0,admitted:0};
+ #map;#base;#abi;#manifestSha;#options;#files=new Map();#blobs=new Map();#imports=new Map();#bundles=new Map();#ready=new Map();#featureReady=new Set();#queue=Promise.resolve();#boot=null;#inited=false;#poison=false;#closed=false;#stats={requests:0,retries:0,fileWaiters:0,imports:0,initialized:0,admitted:0};
  static async Open({base,expectedManifestSha256,expectedCompiledAbi,attempts=2,attemptTimeout=15000}){
   if(!hex(expectedManifestSha256)||!hex(expectedCompiledAbi)||!Number.isSafeInteger(attempts)||attempts<1||attempts>3||!Number.isSafeInteger(attemptTimeout)||attemptTimeout<100||attemptTimeout>60000)throw error('INVALID_REQUEST','installed pins/policy required');
   const url=new URL(base,location.href);if(url.origin!==location.origin||!url.pathname.endsWith('/')||url.search||url.hash||url.username||url.password)throw error('INVALID_REQUEST','same-origin installed base required');
   const raw=await boundedFetch(new URL('bf4-admission.json',url),MAX_MANIFEST,{timeout:attemptTimeout,expectedHash:expectedManifestSha256});
   const text=UTF8.decode(raw),m=JSON.parse(text);assert(canonical(m)===text,'noncanonical manifest');const {fingerprint,...body}=m;assert(await sha(ENC.encode(canonical(body)))===fingerprint,'manifest fingerprint mismatch');
-  const map=validate(m,expectedCompiledAbi);return new RuntimeFeatureRegistry(PRIVATE,map,url,expectedCompiledAbi,{attempts,attemptTimeout});
+  const map=validate(m,expectedCompiledAbi);return new RuntimeFeatureRegistry(PRIVATE,map,url,expectedCompiledAbi,expectedManifestSha256,{attempts,attemptTimeout});
  }
- constructor(token,map,base,abi,options){if(token!==PRIVATE)throw error('INVALID_MANIFEST','use pinned Open');this.#map=map;this.#base=base;this.#abi=abi;this.#options=options;}
+ constructor(token,map,base,abi,manifestSha,options){if(token!==PRIVATE)throw error('INVALID_MANIFEST','use pinned Open');this.#map=map;this.#base=base;this.#abi=abi;this.#manifestSha=manifestSha;this.#options=options;}
+ Describe(){return structuredClone({admissionSha256:this.#manifestSha,compiledAbiSha256:this.#abi,bundles:[...this.#map.bundles.values()],classRequirements:[...this.#map.classes.values()],featureOwners:[...this.#map.features.values()]});}
+ ValidateBundleIntent(intent){this.#checkActive();if(!this.#inited)throw error('BOOT_REQUIRED','CompleteBoot before bundle admission');const {b,classes}=this.#validateIntent(intent);this.#checkClasses(classes.filter(id=>this.#ready.has(this.#map.features.get(this.#map.classes.get(id).feature).chunkId)),new Map(),this.#ready.get('boot'));return Object.freeze({id:b.id});}
+ IsBootNamespace(cc){return this.#inited&&this.#ready.get('boot')===cc;}
  Stats(){return immutable({...this.#stats,verifiedFiles:this.#files.size,blobs:this.#blobs.size,readyChunks:this.#ready.size,readyFeatures:this.#featureReady.size,bootReady:this.#inited,poisoned:this.#poison,closed:this.#closed});}
  #checkActive(){if(this.#closed)throw error('CLOSED','registry closed');if(this.#poison)throw error('POISONED','new admission disabled after module evaluation/registry failure');}
  #verified(path){if(this.#files.has(path)){this.#stats.fileWaiters++;return this.#files.get(path);}
@@ -98,27 +101,34 @@ export class RuntimeFeatureRegistry {
   return{b,classes:[...classes]};
  }
  #checkClasses(classes,staged,cc){for(const id of classes){const c=this.#map.classes.get(id),chunk=this.#map.features.get(c.feature).chunkId,ns=staged.get(chunk)??this.#ready.get(chunk),ctor=ns?.[c.export];if(!classMatches(cc,ctor,c.kind)||resolveClass(cc,id)!==ctor)throw error('REGISTRY','class/type identity mismatch '+id);}}
- async AdmitBundle(intent,options={}){
+ async AdmitBundle(intent,options={}){return (await this.AdmitBundles([intent],options))[0];}
+ // All bundle intents are validated, verified and staged as one closure.
+ // A single caller cannot publish a partially admitted dependency set.
+ async AdmitBundles(intents,options={}){
   this.#checkActive();if(!this.#inited)throw error('BOOT_REQUIRED','CompleteBoot before bundle admission');
-  if(options.signal?.aborted)throw error('CANCELLED','caller cancelled');const {b,classes}=this.#validateIntent(intent),cc=this.#ready.get('boot');this.#checkClasses(classes.filter(id=>this.#ready.has(this.#map.features.get(this.#map.classes.get(id).feature).chunkId)),new Map(),cc);
-  // Prefetch eagerly, sharing requests across *different* pending bundles;
-  // serialize only actual evaluation/registration/atomic publish.
-  let flight=this.#bundles.get(b.id);if(!flight){flight={waiters:0,promise:null};const fetches=this.#prefetch(b.files);
+  if(options.signal?.aborted)throw error('CANCELLED','caller cancelled');
+  if(!Array.isArray(intents)||!intents.length||intents.length>128)throw error('INVALID_REQUEST','bundle closure quota');
+  const rows=intents.map(x=>this.#validateIntent(x)),cc=this.#ready.get('boot'),classes=sorted(rows.flatMap(x=>x.classes)),ids=sorted(rows.map(x=>x.b.id));
+  if(ids.length!==rows.length)throw error('INVALID_REQUEST','duplicate bundle intent');
+  this.#checkClasses(classes.filter(id=>this.#ready.has(this.#map.features.get(this.#map.classes.get(id).feature).chunkId)),new Map(),cc);
+  const key=JSON.stringify(ids),chunkIds=new Set(rows.flatMap(x=>x.b.chunks)),chunks=[...this.#map.chunks.keys()].filter(id=>chunkIds.has(id));
+  // Topological order is already guaranteed by validated per-route order;
+  // union it explicitly, never rely on manifest insertion order.
+  const order=[],seen=new Set();const visit=id=>{if(seen.has(id))return;seen.add(id);for(const d of this.#map.chunks.get(id).dependencies)visit(d);order.push(id);};chunks.forEach(visit);
+  let flight=this.#bundles.get(key);if(!flight){flight={waiters:0,promise:null};const fetches=this.#prefetch(sorted(rows.flatMap(x=>x.b.files)));
    flight.promise=(async()=>{await fetches;if(!flight.waiters)throw error('CANCELLED','all waiters cancelled before evaluation');const run=this.#queue.then(async()=>{
      this.#checkActive();if(!flight.waiters)throw error('CANCELLED','all waiters cancelled before evaluation');
      const staged=new Map(),newFeatures=[];let evaluated=false;
-     try{for(const id of b.chunks){if(this.#ready.has(id))continue;evaluated=true;const ns=await this.#import(id);staged.set(id,ns);}
+     try{for(const id of order){if(this.#ready.has(id))continue;evaluated=true;const ns=await this.#import(id);staged.set(id,ns);}
       for(const [id,ns] of staged)for(const f of this.#map.chunks.get(id).features){featureAdapter(f,ns,cc);newFeatures.push(f);}
-      // Validate every known class exposed by the newly admitted chunks,
-      // not just the first coalesced caller's requested classes.
       const known=[...this.#map.classes.values()].filter(c=>staged.has(this.#map.features.get(c.feature).chunkId)).map(c=>c.id);
       this.#checkClasses(known,staged,cc);for(const [id,ns] of staged){this.#ready.set(id,ns);this.#stats.initialized++;}for(const f of newFeatures)this.#featureReady.add(f);
-      this.#stats.admitted++;return immutable({id:b.id,compiledAbiSha256:this.#abi,features:immutable([...b.requiredFeatures]),chunks:immutable([...b.chunks])});
+      this.#stats.admitted+=ids.length;return true;
      }catch(e){if(evaluated)this.#poison=true;throw e;}
-    });this.#queue=run.catch(()=>{});return run;})();
-   this.#bundles.set(b.id,flight);flight.promise.catch(()=>{if(this.#bundles.get(b.id)===flight)this.#bundles.delete(b.id);});
+    });this.#queue=run.catch(()=>{});return run;})();this.#bundles.set(key,flight);flight.promise.catch(()=>{if(this.#bundles.get(key)===flight)this.#bundles.delete(key);});
   }
-  const result=await waitFor(flight.promise,flight,options);this.#checkClasses(classes,new Map(),cc);return result;
+  await waitFor(flight.promise,flight,options);this.#checkClasses(classes,new Map(),cc);
+  return immutable(rows.map(({b})=>immutable({id:b.id,compiledAbiSha256:this.#abi,features:immutable([...b.requiredFeatures]),chunks:immutable([...b.chunks])})));
  }
  GetReadyFeature(id){const owner=this.#map.features.get(id)?.chunkId;if(!owner||!this.#featureReady.has(id))return undefined;return this.#ready.get(owner);}
  async DeserializeNative(intent,table,options={}){

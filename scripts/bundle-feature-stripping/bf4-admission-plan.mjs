@@ -11,6 +11,8 @@ const require=createRequire(import.meta.url),hash=b=>createHash('sha256').update
 const eq=(a,b)=>canonical(a)===canonical(b);
 export const CLASS_FEATURES=Object.freeze({
  'cc.Scene':{feature:'base',export:'Scene',kind:'node'},'cc.Node':{feature:'base',export:'Node',kind:'node'},'cc.SceneAsset':{feature:'base',export:'SceneAsset',kind:'asset'},'cc.Component':{feature:'base',export:'Component',kind:'component'},
+ ...Object.fromEntries(['Asset','Prefab','JsonAsset','TextAsset','ManagedScriptableAsset','Material','Texture2D'].map(n=>['cc.'+n,{feature:'base',export:n,kind:'asset'}])),
+ 'cc.SpriteFrame':{feature:'2d',export:'SpriteFrame',kind:'asset'},
  'cc.Camera':{feature:'3d',export:'Camera',kind:'component'},'cc.Sprite':{feature:'2d',export:'Sprite',kind:'component'},'cc.Label':{feature:'2d',export:'Label',kind:'component'},
  'cc.UITransform':{feature:'2d',export:'UITransform',kind:'component'},'cc.Canvas':{feature:'ui',export:'Canvas',kind:'component'},'cc.Button':{feature:'ui',export:'Button',kind:'component'},
  'cc.Graphics':{feature:'graphics',export:'Graphics',kind:'component'},'cc.AudioSource':{feature:'audio',export:'AudioSource',kind:'component'},'cc.AudioClip':{feature:'audio',export:'AudioClip',kind:'asset'},
