@@ -45,7 +45,7 @@ function strictJson(value,ts){
 function snapshotIdentity(s){return JSON.stringify({excluded:sorted(s.excluded??[]),directories:sorted(s.directories??[]),files:s.files.map(f=>[f.path,f.bytes.length,hash(f.bytes)]).sort((a,b)=>order(a[0],b[0]))});}
 function assertSameSnapshot(first,second){if(snapshotIdentity(first)!==snapshotIdentity(second))throw Error('Project changed during FC1b audit; retry after Save All');}
 function featureList(x,label){if(!Array.isArray(x)||x.length>128||x.some(v=>typeof v!=='string'||!own(catalog.features,v))||new Set(x).size!==x.length)throw Error('Invalid feature list: '+label);return sorted(x);}
-function inspectProject({files,excluded=[],directories:directoryPaths=[],target='web-webgl2',onClassUse,onConverterUse},ts){
+function inspectProject({files,excluded=[],directories:directoryPaths=[],target='web-webgl2',onClassUse,onConverterUse,onEngineDemand},ts){
  if(ts.version!=='5.8.3')throw Error('FC1b requires pinned TypeScript 5.8.3');
  if(!Array.isArray(files)||files.length>MAX_FILES||!Array.isArray(excluded)||excluded.length>MAX_FILES||!Array.isArray(directoryPaths)||directoryPaths.length>MAX_FILES||!own(catalog.targets,target))throw Error('FC1b inventory or target limit');
  const byPath=new Map(), fold=new Set(), manifest=[], refs=[], witnesses=[], issues=[], custom=new Set(), usedCustom=[], moduleRefs=[];
@@ -63,7 +63,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
   witnesses.push({feature,source,location,kind,sha256:digests.get(source)});
  };
  const issue=(code,source,location,detail,reviewable=false)=>{limit();issues.push({code,source,location,detail:String(detail).slice(0,512),reviewable});};
- const classRoot=(id,p,loc)=>{if(typeof id!=='string'||!id||id.length>128){issue('invalid-class',p,loc,'Invalid class ID');return;}const roots=own(mapping.classes,id)?mapping.classes[id]:undefined;if(roots){for(const f of roots)witness(f,p,loc,'class');}else if(id.startsWith('cc.')||id.startsWith('v2.'))issue('unknown-engine-class',p,loc,id,true);else{limit();usedCustom.push({id,p,loc});if(onClassUse)onClassUse({id,source:p,location:loc});}};
+ const classRoot=(id,p,loc)=>{if(typeof id!=='string'||!id||id.length>128){issue('invalid-class',p,loc,'Invalid class ID');return;}const roots=own(mapping.classes,id)?mapping.classes[id]:undefined;if(roots){for(const f of roots)witness(f,p,loc,'class');onEngineDemand?.({subject:id,source:p,location:loc,kind:'class',features:roots});}else if(id.startsWith('cc.')||id.startsWith('v2.'))issue('unknown-engine-class',p,loc,id,true);else{limit();usedCustom.push({id,p,loc});if(onClassUse)onClassUse({id,source:p,location:loc});}};
  let policy={version:1,enable:[],disable:[],preserve:[],reviews:[]};
  if(byPath.has('settings/feature-preserve.json')){
   const p=read('settings/feature-preserve.json');
@@ -79,7 +79,7 @@ function inspectProject({files,excluded=[],directories:directoryPaths=[],target=
  }
  const preserve=[...policy.preserve];
  if(byPath.has('settings/feature-preserve.json'))for(const f of policy.preserve)witness(f,'settings/feature-preserve.json','preserve','preserve');
- const mark=(names,p,loc,kind='symbol')=>{for(const id of names){const roots=mapping.symbols[id];if(roots){for(const f of roots)witness(f,p,loc+':'+id,kind);}else issue('unknown-cc-symbol',p,loc,id,true);}};
+ const mark=(names,p,loc,kind='symbol')=>{for(const id of names){const roots=mapping.symbols[id];if(roots){for(const f of roots)witness(f,p,loc+':'+id,kind);onEngineDemand?.({subject:id,source:p,location:loc+':'+id,kind,features:roots});}else issue('unknown-cc-symbol',p,loc,id,true);}};
  // All captured runtime source modules are roots (not a claim of runtime reachability).
 
  const moduleEdge=(specifier,p,loc)=>{

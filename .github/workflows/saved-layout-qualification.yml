@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: PhuNope/cocos-editor-rust
-          ref: 794682c9dfd065d25401af0832130fc2fe4e0e68
+          ref: ae4eb32d26257bffd6e9e705b048b00db7551f32
           path: .game-editor
           persist-credentials: false
       - name: Pixel oracle and exact Windows dispatch negative controls
@@ -99,6 +99,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force layout-evidence | Out-Null
           node scripts/bundle-feature-stripping/bf0-inventory.mjs $env:GITHUB_WORKSPACE (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf0-capabilities.json') (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf0-full-source-graph.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: BF1 actual saved bundle discovery and native report validation
+        if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $env:COCOS_FEATURE_TYPESCRIPT = Join-Path $env:GITHUB_WORKSPACE '.game-editor/tools/semantic-index/node_modules/typescript'
+          node --test scripts/bundle-feature-stripping/bf1-discovery.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/bundle-feature-stripping/bf1-fixture.mjs (Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf1')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COCOS_BF1_REPORT = Join-Path $env:GITHUB_WORKSPACE 'layout-evidence/bf1/custom/report.json'
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --lib domain::bundle_feature_stripping::discovery::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.100.1-x86_64-pc-windows-msvc test --locked --manifest-path .game-editor/Cargo.toml --test asset_bundles actual_bf1_saved_bundle_scan -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: FC3/FC4/FC5 physical WebGL2 compiler, resources, signed patch and paired Editor queue
         if: ${{ !cancelled() && steps.host_setup.outcome == 'success' }}
@@ -630,6 +645,12 @@ jobs:
             layout-evidence/ab6-generation-report.json
             layout-evidence/ab6-browser.json
             layout-evidence/ab6-browser.png
+      - name: Upload BF1 saved bundle discovery evidence
+        if: ${{ always() && hashFiles('layout-evidence/bf1/custom/report.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bf1-bundle-feature-discovery-windows
+          path: layout-evidence/bf1/**/report.json
       - name: Upload BF0 actual source graph evidence
         if: ${{ always() && hashFiles('layout-evidence/bf0-capabilities.json') != '' }}
         uses: actions/upload-artifact@v4

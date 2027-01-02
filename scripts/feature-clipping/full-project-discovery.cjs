@@ -6,9 +6,9 @@ const {planFeatures}=require('./feature-plan.cjs');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0,sorted=a=>[...new Set(a)].sort(order);
 const uniq=a=>[...new Map(a.map(x=>[JSON.stringify(x),x])).values()].sort((a,b)=>order(JSON.stringify(a),JSON.stringify(b)));
-function fullProject(snapshot,ts){
+function fullProject(snapshot,ts,{onEngineDemand}={}){
  const uses=[],converterUses=[];
- const base=inspectProject({...snapshot,onClassUse:r=>uses.push(r),onConverterUse:r=>converterUses.push(r)},ts);
+ const base=inspectProject({...snapshot,onClassUse:r=>uses.push(r),onConverterUse:r=>converterUses.push(r),onEngineDemand},ts);
  const files=new Map(snapshot.files.map(f=>[f.path,Buffer.from(f.bytes)]));const policy=parsePolicy(files,ts);
  const semantic=analyzeSemantic(files,policy,ts),registry=semantic.registry,converterRegistry=semantic.converterRegistry,derivedClasses=semantic.derivedClasses;delete semantic.registry;delete semantic.converterRegistry;delete semantic.derivedClasses;
  const hashes=new Map(base.files.map(f=>[f.path,f.sha256]));
@@ -19,7 +19,7 @@ function fullProject(snapshot,ts){
  const root=(file,kind,source)=>{if(files.has(file))roots.push({file,kind,source});else if(base.directories.includes(file)){for(const p of files.keys())if(p.startsWith(file+'/')&&!p.endsWith('.meta'))roots.push({file:p,kind,source});}
   else issue('missing-selected-root',source,'root',file);};
  const read=p=>files.has(p)?strictJson(files.get(p).toString('utf8'),ts):undefined;
- for(const w of semantic.symbols)for(const feature of w.features)witnesses.push({feature,source:w.source,location:w.location+':'+w.symbol,kind:'semantic-symbol',sha256:hashes.get(w.source)});
+ for(const w of semantic.symbols){for(const feature of w.features)witnesses.push({feature,source:w.source,location:w.location+':'+w.symbol,kind:'semantic-symbol',sha256:hashes.get(w.source)});onEngineDemand?.({subject:w.symbol,source:w.source,location:w.location+':'+w.symbol,kind:'semantic-symbol',features:w.features});}
  for(const m of semantic.edges){
   if(m.runtime&&!m.typeOnly){edge(m.source,m.runtime,'runtime-import',m.location);modules.push({source:m.source,location:m.location,target:m.runtime});}
   if(m.types)edge(m.source,m.types,'type-import',m.location);
